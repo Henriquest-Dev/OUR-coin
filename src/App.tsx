@@ -1,0 +1,75 @@
+import { useEffect, useState } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
+import { MotionConfig } from "motion/react";
+import { auth } from "./lib/api.ts";
+import { DataProvider } from "./lib/store.tsx";
+import { QuickActionsProvider } from "./components/forms.tsx";
+import { Layout } from "./components/Layout.tsx";
+import { Mascot } from "./components/Mascot.tsx";
+import { Button } from "./components/ui.tsx";
+import { Home } from "./pages/Home.tsx";
+import { ClientDetail, Clients } from "./pages/Clients.tsx";
+import { LoanDetail, Loans } from "./pages/Loans.tsx";
+import { NewLoan } from "./pages/NewLoan.tsx";
+import { Cash, Reports } from "./pages/Money.tsx";
+import { Login, More, SettingsPage, Team } from "./pages/Other.tsx";
+import { Assistant } from "./pages/Assistant.tsx";
+
+function Loading({ error, retry }: { error?: string; retry: () => void }) {
+  return (
+    <div className="grid min-h-dvh place-items-center p-6 text-center">
+      <div className="flex flex-col items-center gap-3">
+        <Mascot mood={error ? "preocupado" : "pensativo"} size={120} className={error ? "" : "animate-wobble"} />
+        {error ? (
+          <>
+            <p className="max-w-sm font-bold text-coral-dark">{error}</p>
+            <Button onClick={retry}>Tentar outra vez</Button>
+          </>
+        ) : (
+          <p className="font-extrabold text-muted">A abrir o caderno…</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [authed, setAuthed] = useState(() => !!auth.get());
+  useEffect(() => {
+    const out = () => setAuthed(false);
+    window.addEventListener("caderno:logout", out);
+    return () => window.removeEventListener("caderno:logout", out);
+  }, []);
+
+  return (
+    <MotionConfig reducedMotion="user">
+      {!authed ? (
+        <Login onDone={() => setAuthed(true)} />
+      ) : (
+        <DataProvider fallback={(s) => <Loading {...s} />}>
+          <BrowserRouter>
+            <QuickActionsProvider>
+              <Routes>
+                <Route element={<Layout />}>
+                  <Route index element={<Home />} />
+                  <Route path="clientes" element={<Clients />} />
+                  <Route path="clientes/:id" element={<ClientDetail />} />
+                  <Route path="emprestimos" element={<Loans />} />
+                  <Route path="emprestimos/novo" element={<NewLoan />} />
+                  <Route path="emprestimos/:id" element={<LoanDetail />} />
+                  <Route path="caixa" element={<Cash />} />
+                  <Route path="relatorios" element={<Reports />} />
+                  <Route path="equipa" element={<Team />} />
+                  <Route path="assistente" element={<Assistant />} />
+                  <Route path="definicoes" element={<SettingsPage />} />
+                  <Route path="mais" element={<More />} />
+                  <Route path="*" element={<Home />} />
+                </Route>
+              </Routes>
+            </QuickActionsProvider>
+          </BrowserRouter>
+        </DataProvider>
+      )}
+    </MotionConfig>
+  );
+}

@@ -1,0 +1,79 @@
+import type { Db } from "../../shared/types.ts";
+import type { MutationInput, MutationOp } from "../../server/mutations.ts";
+
+const TOKEN_KEY = "caderno.token";
+
+export const auth = {
+  get: () => {
+    try {
+      return localStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (t: string | null) => {
+    try {
+      if (t) localStorage.setItem(TOKEN_KEY, t);
+      else localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* private mode: session lasts until reload */
+    }
+  },
+};
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const token = auth.get();
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Sem ligação à internet. Verifique a rede e tente outra vez.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "/login") {
+    auth.set(null);
+    window.dispatchEvent(new Event("caderno:logout"));
+  }
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `Erro ${res.status}`);
+  return data as T;
+}
+
+export const api = {
+  login: (password: string) => request<{ token: string }>("/login", { password }),
+  db: () => request<{ db: Db; ai: boolean }>("/db"),
+  mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
+  aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),
+  aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; error?: string }>(`/ai/job/${id}`),
+};
+
+/** Starts an AI job and polls until it finishes (the work runs in a background function). */
+export async function runAi<T>(body: unknown, signal?: AbortSignal): Promise<T> {
+  const { jobId } = await api.aiAsk(body);
+  const started = Date.now();
+  let delay = 900;
+  while (Date.now() - started < 5 * 60_000) {
+    if (signal?.aborted) throw new ApiError(0, "Cancelado");
+    await new Promise((r) => setTimeout(r, delay));
+    delay = Math.min(2500, delay + 300);
+    const job = await api.aiJob(jobId).catch((e) => {
+      if (e instanceof ApiError && e.status === 404) return { status: "pendente" as const };
+      throw e;
+    });
+    if (job.status === "pronto") return job.result as T;
+    if (job.status === "erro") throw new ApiError(500, job.error ?? "A IA falhou.");
+  }
+  throw new ApiError(504, "A IA demorou demasiado. Tente outra vez.");
+}

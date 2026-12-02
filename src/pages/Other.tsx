@@ -1,0 +1,255 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { ChevronRight, LogOut, MessageCircle, Pencil, Trash2, UserPlus } from "lucide-react";
+import type { Frequency, InterestMode } from "../../shared/types.ts";
+import { FREQUENCIES } from "../../shared/types.ts";
+import { collectorStats, dueToday } from "../../shared/finance.ts";
+import { formatMT, formatPhone, monthOf, waLink } from "../../shared/format.ts";
+import { useData } from "../lib/store.tsx";
+import { api, ApiError, auth } from "../lib/api.ts";
+import { CollectorSheet } from "../components/forms.tsx";
+import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented } from "../components/ui.tsx";
+import { Mascot } from "../components/Mascot.tsx";
+import { NAV, logout } from "../components/Layout.tsx";
+
+/* ───────── Equipa ───────── */
+
+export function Team() {
+  const { db, pf, mutate } = useData();
+  const [edit, setEdit] = useState<string | "novo" | null>(null);
+  const stats = collectorStats(db, monthOf(pf.today));
+  const due = dueToday(pf);
+  const listFor = (collectorId: string) => {
+    const mine = due.filter((d) => d.client.client.collectorId === collectorId);
+    const c = db.collectors.find((x) => x.id === collectorId)!;
+    return [
+      `Olá ${c.name.split(" ")[0]}! 👋 Lista de cobrança de hoje:`,
+      ``,
+      ...mine.map((d) => `• ${d.client.client.name} — ${formatMT(d.amount)}${d.daysLate > 0 ? ` (${d.daysLate}d atraso)` : ""} — ${formatPhone(d.client.client.phone)}${d.client.client.address ? ` — ${d.client.client.address}` : ""}`),
+      ``,
+      `Total: ${formatMT(mine.reduce((s, d) => s + d.amount, 0))}. Lembra-te: sempre com respeito. 🙏`,
+    ].join("\n");
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm("Remover este cobrador? Os clientes dele passam a ser teus.")) return;
+    await mutate("collector.delete", { id }, "Cobrador removido");
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-3xl font-black">Equipa</h1>
+        <Button small onClick={() => setEdit("novo")}>
+          <UserPlus className="size-4" strokeWidth={3} /> Cobrador
+        </Button>
+      </div>
+      {db.collectors.length === 0 ? (
+        <Empty title="Trabalhas sozinho?" text="Se tiveres cobradores, adiciona-os aqui: atribuis clientes, envias a lista do dia por WhatsApp e vês a comissão de cada um." mascot={<Mascot mood="pensativo" size={90} />}>
+          <Button onClick={() => setEdit("novo")}>Adicionar cobrador</Button>
+        </Empty>
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2">
+          {stats.map((s) => {
+            const todayCount = due.filter((d) => d.client.client.collectorId === s.collector.id).length;
+            return (
+              <li key={s.collector.id} className={`card p-5 ${s.collector.active ? "" : "opacity-60"}`}>
+                <div className="flex items-center gap-3">
+                  <Avatar name={s.collector.name} size={52} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-lg font-black">{s.collector.name}</p>
+                    <p className="text-sm font-bold text-muted">
+                      {s.clients} clientes · comissão {s.collector.commissionPercent}%{s.collector.active ? "" : " · inativo"}
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setEdit(s.collector.id)} className="text-muted hover:text-ink" aria-label="Editar">
+                    <Pencil className="size-5" />
+                  </button>
+                  <button type="button" onClick={() => remove(s.collector.id)} className="text-muted hover:text-coral" aria-label="Remover">
+                    <Trash2 className="size-5" />
+                  </button>
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-2xl bg-bg p-2">
+                    <p className="text-[0.7rem] font-extrabold text-muted uppercase">Cobrou no mês</p>
+                    <Money cents={s.collected} compact className="font-black text-leaf-dark" />
+                  </div>
+                  <div className="rounded-2xl bg-bg p-2">
+                    <p className="text-[0.7rem] font-extrabold text-muted uppercase">Comissão</p>
+                    <Money cents={s.commission} compact className="font-black" />
+                  </div>
+                  <div className="rounded-2xl bg-bg p-2">
+                    <p className="text-[0.7rem] font-extrabold text-muted uppercase">Hoje</p>
+                    <p className="font-black">{todayCount} cobranças</p>
+                  </div>
+                </div>
+                {todayCount > 0 && (
+                  <LinkButton href={waLink(s.collector.phone, listFor(s.collector.id))} small block className="mt-4">
+                    <MessageCircle className="size-4" strokeWidth={3} /> Enviar lista de hoje
+                  </LinkButton>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {edit && <CollectorSheet open onClose={() => setEdit(null)} collector={edit === "novo" ? undefined : db.collectors.find((c) => c.id === edit)} />}
+    </div>
+  );
+}
+
+/* ───────── Definições ───────── */
+
+export function SettingsPage() {
+  const { db, mutate, aiEnabled } = useData();
+  const s = db.settings;
+  const [f, setF] = useState({
+    businessName: s.businessName,
+    ownerName: s.ownerName,
+    ownerPhone: s.ownerPhone,
+    defaultRate: String(s.defaultRate),
+    defaultInstallments: String(s.defaultInstallments),
+    suggestedLateFeePercent: String(s.suggestedLateFeePercent),
+    rateWarningAnnualPercent: String(s.rateWarningAnnualPercent),
+  });
+  const [mode, setMode] = useState<InterestMode>(s.defaultInterestMode);
+  const [freq, setFreq] = useState<Frequency>(s.defaultFrequency);
+  const num = (v: string) => Number(v.replace(",", ".")) || 0;
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void mutate(
+      "settings.update",
+      {
+        businessName: f.businessName || "O meu Caderno",
+        ownerName: f.ownerName,
+        ownerPhone: f.ownerPhone,
+        defaultRate: num(f.defaultRate),
+        defaultInterestMode: mode,
+        defaultFrequency: freq,
+        defaultInstallments: Math.max(1, Math.round(num(f.defaultInstallments))),
+        suggestedLateFeePercent: num(f.suggestedLateFeePercent),
+        rateWarningAnnualPercent: num(f.rateWarningAnnualPercent),
+      },
+      "Definições guardadas ✓",
+    ).catch(() => {});
+  };
+  return (
+    <form onSubmit={submit} className="space-y-6">
+      <h1 className="text-3xl font-black">Definições</h1>
+      <section className="card grid gap-4 p-5 sm:grid-cols-2">
+        <Field label="Nome do negócio">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
+        <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
+        <Field label="O teu WhatsApp" hint="Para receberes o resumo do dia. Ex.: 84 123 4567">
+          {(id) => <input id={id} className="field" value={f.ownerPhone} onChange={set("ownerPhone")} inputMode="tel" />}
+        </Field>
+      </section>
+      <section className="card grid gap-4 p-5">
+        <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Juros (%)">{(id) => <input id={id} className="field" value={f.defaultRate} onChange={set("defaultRate")} inputMode="decimal" />}</Field>
+          <Field label="Nº de prestações">{(id) => <input id={id} className="field" value={f.defaultInstallments} onChange={set("defaultInstallments")} inputMode="numeric" />}</Field>
+          <Field label="Multa sugerida (%)" hint="Só uma sugestão; nunca é aplicada sozinha">
+            {(id) => <input id={id} className="field" value={f.suggestedLateFeePercent} onChange={set("suggestedLateFeePercent")} inputMode="decimal" />}
+          </Field>
+        </div>
+        <Field label="Tipo de juros">
+          {() => (
+            <Segmented
+              label="Tipo de juros"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "total", label: "Sobre o total" },
+                { value: "periodo", label: "Por prestação" },
+              ]}
+            />
+          )}
+        </Field>
+        <Field label="Frequência">
+          {() => <Segmented label="Frequência" value={freq} onChange={setFreq} options={(Object.keys(FREQUENCIES) as Frequency[]).map((x) => ({ value: x, label: FREQUENCIES[x].label }))} />}
+        </Field>
+        <Field label="Avisar quando a taxa anual passar de (%)">{(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}</Field>
+      </section>
+      <section className="card flex items-center gap-4 p-5">
+        <span className={`size-3 rounded-full ${aiEnabled ? "bg-leaf" : "bg-coral"}`} />
+        <p className="font-bold">{aiEnabled ? "Assistente IA ligado." : "Assistente IA desligado: falta ANTHROPIC_API_KEY no Netlify."}</p>
+      </section>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit">Guardar</Button>
+        <Button tone="white" onClick={logout}>
+          <LogOut className="size-4" /> Sair
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/* ───────── Mais (mobile) ───────── */
+
+export function More() {
+  return (
+    <div className="space-y-4">
+      <h1 className="text-3xl font-black">Mais</h1>
+      <ul className="card divide-y-2 divide-line">
+        {NAV.filter((n) => n.to !== "/").map((n) => (
+          <li key={n.to}>
+            <Link to={n.to} className="flex items-center gap-4 p-4 font-extrabold hover:bg-bg">
+              <span className={`grid size-11 place-items-center rounded-2xl ${n.ai ? "bg-grape-soft text-grape-dark" : "bg-sky-soft text-sky-dark"}`}>
+                <n.icon className="size-6" strokeWidth={2.5} />
+              </span>
+              <span className="flex-1">{n.label}</span>
+              <ChevronRight className="text-muted" />
+            </Link>
+          </li>
+        ))}
+        <li>
+          <button type="button" onClick={logout} className="flex w-full items-center gap-4 p-4 font-extrabold text-coral-dark hover:bg-bg">
+            <span className="grid size-11 place-items-center rounded-2xl bg-coral-soft">
+              <LogOut className="size-6" strokeWidth={2.5} />
+            </span>
+            Sair
+          </button>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+/* ───────── Login ───────── */
+
+export function Login({ onDone }: { onDone: () => void }) {
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      const { token } = await api.login(pw);
+      auth.set(token);
+      onDone();
+    } catch (e2) {
+      setErr(e2 instanceof ApiError ? e2.message : "Não foi possível entrar.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid min-h-dvh place-items-center bg-leaf p-4">
+      <form onSubmit={submit} className="card w-full max-w-sm p-6 text-center">
+        <Mascot mood={err ? "preocupado" : "feliz"} size={130} className="mx-auto -mt-20" />
+        <h1 className="mt-2 text-3xl font-black text-leaf-dark">caderno</h1>
+        <p className="mb-6 font-bold text-muted">O teu negócio de empréstimos, organizado.</p>
+        <label className="label text-left" htmlFor="pw">
+          Palavra-passe
+        </label>
+        <input id="pw" type="password" className="field" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus autoComplete="current-password" required />
+        {err && <p className="mt-2 text-sm font-bold text-coral-dark">{err}</p>}
+        <Button type="submit" block className="mt-5" disabled={busy || !pw}>
+          {busy ? "A entrar…" : "Entrar"}
+        </Button>
+      </form>
+    </div>
+  );
+}
