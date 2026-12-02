@@ -1,49 +1,53 @@
 @import "tailwindcss";
 
-/* Design tokens — playful, chunky, high-contrast (Duolingo-style 3D buttons and cards). */
+/*
+ * Design tokens — modern fintech: forest green + lime accent on a warm cream canvas,
+ * soft white cards, dark "balance" hero cards, pill controls.
+ * Token names are semantic roles (leaf = primary/money in, sky = selection/secondary,
+ * grape = AI/dark accent, sun = warning, coral = late/danger).
+ */
 @theme {
-  --color-bg: #f5f7fb;
+  --color-bg: #f2f1ec;
   --color-surface: #ffffff;
-  --color-line: #e3e7ef;
-  --color-line-strong: #cfd5e1;
-  --color-ink: #1f2a44;
-  --color-muted: #6a7389;
+  --color-line: #e8e6df;
+  --color-line-strong: #d6d3ca;
+  --color-ink: #0f1a15;
+  --color-muted: #6b736e;
 
-  --color-leaf: #1fa463; /* primary: money in */
-  --color-leaf-dark: #168a52;
-  --color-leaf-soft: #e3f6ea;
-  --color-sky: #3b6fe0; /* money out / info */
-  --color-sky-dark: #2c55b4;
-  --color-sky-soft: #e7eefc;
-  --color-sun: #ffb020; /* warning */
-  --color-sun-dark: #d98e00;
-  --color-sun-soft: #fff4da;
-  --color-coral: #ef4f4c; /* late / danger */
-  --color-coral-dark: #c83a37;
-  --color-coral-soft: #fde8e7;
-  --color-grape: #7c4dea; /* AI */
-  --color-grape-dark: #5f33c9;
-  --color-grape-soft: #efe8fd;
-  --color-pig: #ff8fb1;
-  --color-pig-dark: #e86a92;
+  --color-forest: #12382b; /* hero cards, dark surfaces */
+  --color-forest-2: #1b4a39;
+  --color-lime: #c4f06a; /* accent on dark */
+  --color-lime-dark: #a6d64a;
+  --color-lime-soft: #eef8d9;
 
-  --font-sans: "Nunito Variable", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-leaf: #1a8050; /* primary / money in */
+  --color-leaf-dark: #136640;
+  --color-leaf-soft: #e3f1e8;
+  --color-sky: #12382b; /* selection = forest */
+  --color-sky-dark: #12382b;
+  --color-sky-soft: #e4ece7;
+  --color-sun: #c98a12;
+  --color-sun-dark: #9c6a08;
+  --color-sun-soft: #fbf1db;
+  --color-coral: #d2453f;
+  --color-coral-dark: #b1342f;
+  --color-coral-soft: #fbe6e4;
+  --color-grape: #12382b; /* AI */
+  --color-grape-dark: #0b2419;
+  --color-grape-soft: #eef8d9;
+
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --animate-pop: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-  --animate-wobble: wobble 2.4s ease-in-out infinite;
-  --animate-flame: flame 1.2s ease-in-out infinite;
+  --animate-flame: flame 1.4s ease-in-out infinite;
 
   @keyframes pop {
-    0% { transform: scale(0.85); opacity: 0; }
+    0% { transform: scale(0.92); opacity: 0; }
     100% { transform: scale(1); opacity: 1; }
   }
-  @keyframes wobble {
-    0%, 100% { transform: rotate(-3deg); }
-    50% { transform: rotate(3deg); }
-  }
   @keyframes flame {
-    0%, 100% { transform: scale(1) rotate(-2deg); }
-    50% { transform: scale(1.12) rotate(3deg); }
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.12); }
   }
 }
 
@@ -56,74 +60,87 @@
     background: var(--color-bg);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-weight: 600;
+    font-weight: 500;
+    letter-spacing: -0.005em;
     -webkit-font-smoothing: antialiased;
   }
+  h1, h2, h3 { letter-spacing: -0.025em; }
   :focus-visible {
-    outline: 3px solid var(--color-sky);
+    outline: 2px solid var(--color-leaf);
     outline-offset: 2px;
-    border-radius: 12px;
+    border-radius: 14px;
   }
   input, select, textarea, button { font: inherit; }
-  ::selection { background: var(--color-leaf-soft); }
+  ::selection { background: var(--color-lime); color: var(--color-ink); }
 }
 
 @layer components {
-  /* 3D chunky button: coloured face, darker "lip" underneath that disappears on press */
+  /* Pill button */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border-radius: 16px;
-    padding: 0.8rem 1.2rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-size: 0.9rem;
-    border-bottom-width: 4px;
-    transition: transform 0.08s, border-bottom-width 0.08s, filter 0.15s;
+    border-radius: 999px;
+    padding: 0.85rem 1.35rem;
+    font-weight: 650;
+    font-size: 0.95rem;
+    transition: transform 0.12s, filter 0.15s, background-color 0.15s;
     user-select: none;
   }
-  .btn:hover:not(:disabled) { filter: brightness(1.05); }
-  .btn:active:not(:disabled) { transform: translateY(3px); border-bottom-width: 1px; margin-top: 3px; }
-  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .card {
     background: var(--color-surface);
-    border: 2px solid var(--color-line);
-    border-bottom-width: 4px;
-    border-radius: 20px;
+    border-radius: 26px;
+    box-shadow: 0 1px 2px rgb(15 26 21 / 0.04), 0 8px 24px -12px rgb(15 26 21 / 0.08);
   }
-  .card-press { transition: transform 0.1s, border-color 0.15s; }
-  .card-press:hover { border-color: var(--color-line-strong); }
-  .card-press:active { transform: translateY(2px); }
+  .card-press { transition: transform 0.12s, box-shadow 0.2s; }
+  .card-press:hover { box-shadow: 0 1px 2px rgb(15 26 21 / 0.05), 0 12px 28px -12px rgb(15 26 21 / 0.16); }
+  .card-press:active { transform: scale(0.985); }
+
+  /* dark balance card */
+  .hero {
+    background:
+      radial-gradient(120% 90% at 100% 0%, rgb(196 240 106 / 0.16), transparent 55%),
+      linear-gradient(160deg, var(--color-forest-2), var(--color-forest));
+    color: #fff;
+    border-radius: 28px;
+  }
 
   .field {
     width: 100%;
-    background: #f7f8fb;
-    border: 2px solid var(--color-line);
-    border-radius: 14px;
-    padding: 0.75rem 0.9rem;
-    font-weight: 700;
+    background: #f6f5f1;
+    border: 1.5px solid transparent;
+    border-radius: 16px;
+    padding: 0.8rem 1rem;
+    font-weight: 600;
     color: var(--color-ink);
     transition: border-color 0.15s, background 0.15s;
   }
-  .field:focus { outline: none; border-color: var(--color-sky); background: #fff; }
-  .field::placeholder { color: #a3aabb; font-weight: 600; }
+  .field:focus { outline: none; border-color: var(--color-leaf); background: #fff; }
+  .field::placeholder { color: #a5aba7; font-weight: 500; }
 
-  .label { display: block; font-size: 0.8rem; font-weight: 800; color: var(--color-muted); margin-bottom: 0.35rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--color-muted); margin-bottom: 0.4rem; }
 
   .chip {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     border-radius: 999px;
-    padding: 0.2rem 0.65rem;
-    font-size: 0.78rem;
-    font-weight: 800;
+    padding: 0.22rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 650;
     white-space: nowrap;
   }
+
+  /* segmented pill tabs (Spending / Income / Savings …) */
+  .tabs { display: flex; gap: 0.25rem; padding: 0.3rem; border-radius: 999px; background: #e9e7e0; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 1 0 auto; border-radius: 999px; padding: 0.5rem 1rem; font-size: 0.85rem; font-weight: 600; color: var(--color-muted); white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .tab[aria-pressed="true"], .tab[aria-checked="true"] { background: var(--color-forest); color: #fff; }
 
   .tabular { font-variant-numeric: tabular-nums; }
   .no-scrollbar { scrollbar-width: none; }

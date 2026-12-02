@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { motion } from "motion/react";
-import { Check, MessageCircle, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { AlertCircle, Check, MessageCircle, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { runAi } from "../lib/api.ts";
-import { Button, LinkButton, Money } from "../components/ui.tsx";
-import { Mascot } from "../components/Mascot.tsx";
+import { Button, IconBadge, LinkButton, Money, StateIcon } from "../components/ui.tsx";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
 type Block =
@@ -50,12 +49,14 @@ function Rich({ text }: { text: string }) {
 function Bubble({ who, children }: { who: "user" | "ai"; children: ReactNode }) {
   return who === "user" ? (
     <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-3xl rounded-br-lg border-b-4 border-sky-dark bg-sky px-4 py-3 font-bold text-white">{children}</div>
+      <div className="max-w-[85%] rounded-[24px] rounded-br-md bg-forest px-4 py-3 font-medium text-white">{children}</div>
     </div>
   ) : (
     <div className="flex items-end gap-2">
-      <Mascot size={40} className="shrink-0" />
-      <div className="max-w-[88%] min-w-0 rounded-3xl rounded-bl-lg border-2 border-b-4 border-line bg-white px-4 py-3 font-semibold">{children}</div>
+      <IconBadge tone="dark" size={34}>
+        <Sparkles />
+      </IconBadge>
+      <div className="card max-w-[88%] min-w-0 rounded-[24px] rounded-bl-md px-4 py-3">{children}</div>
     </div>
   );
 }
@@ -131,8 +132,8 @@ export function Assistant() {
     const i = block.input;
     if (block.name === "draft_whatsapp") {
       return (
-        <div className="mt-3 rounded-2xl border-2 border-leaf/40 bg-leaf-soft p-3">
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-leaf-dark uppercase">
+        <div className="mt-3 rounded-[20px] bg-leaf-soft p-3">
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-leaf-dark">
             <MessageCircle className="size-4" /> WhatsApp para {String(i.recipient_name)}
           </p>
           <p className="max-h-52 overflow-y-auto rounded-xl bg-white p-3 text-sm font-semibold whitespace-pre-wrap">{String(i.message)}</p>
@@ -151,18 +152,18 @@ export function Assistant() {
       const method = (Object.keys(PAYMENT_METHODS).includes(String(i.method)) ? i.method : "dinheiro") as PaymentMethod;
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(i.date)) && String(i.date) <= today() ? String(i.date) : today();
       return (
-        <div className="mt-3 rounded-2xl border-2 border-sky/40 bg-sky-soft p-3">
-          <p className="text-xs font-extrabold text-sky-dark uppercase">Registar pagamento?</p>
+        <div className="mt-3 rounded-[20px] bg-lime-soft p-3">
+          <p className="text-xs font-semibold text-forest">Registar pagamento?</p>
           {loan && client ? (
             <p className="mt-1 font-bold">
-              <Money cents={cents} className="font-black" /> de {client.client.name} · {PAYMENT_METHODS[method]} · {formatDate(date)}
+              <Money cents={cents} className="font-bold" /> de {client.client.name} · {PAYMENT_METHODS[method]} · {formatDate(date)}
               {i.note ? ` · ${String(i.note)}` : ""}
             </p>
           ) : (
             <p className="mt-1 font-bold text-coral-dark">Não encontrei este empréstimo.</p>
           )}
           {state ? (
-            <p className="mt-2 text-sm font-extrabold text-muted">{state.startsWith("Confirmado") ? "✓ Registado" : state.startsWith("Descartado") ? "Descartado" : state}</p>
+            <p className="mt-2 text-sm font-semibold text-muted">{state.startsWith("Confirmado") ? "✓ Registado" : state.startsWith("Descartado") ? "Descartado" : state}</p>
           ) : (
             loan && (
               <div className="mt-2 grid grid-cols-2 gap-2">
@@ -190,13 +191,13 @@ export function Assistant() {
       const cat = (String(i.category) in EXPENSE_CATEGORIES ? i.category : "outros") as ExpenseCategory;
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(i.date)) ? String(i.date) : today();
       return (
-        <div className="mt-3 rounded-2xl border-2 border-coral/40 bg-coral-soft p-3">
-          <p className="text-xs font-extrabold text-coral-dark uppercase">Registar despesa?</p>
+        <div className="mt-3 rounded-[20px] bg-coral-soft p-3">
+          <p className="text-xs font-semibold text-coral-dark">Registar despesa?</p>
           <p className="mt-1 font-bold">
-            <Money cents={cents} className="font-black" /> · {EXPENSE_CATEGORIES[cat]} · {String(i.description)} · {formatDate(date)}
+            <Money cents={cents} className="font-bold" /> · {EXPENSE_CATEGORIES[cat]} · {String(i.description)} · {formatDate(date)}
           </p>
           {state ? (
-            <p className="mt-2 text-sm font-extrabold text-muted">{state.startsWith("Confirmado") ? "✓ Registada" : "Descartada"}</p>
+            <p className="mt-2 text-sm font-semibold text-muted">{state.startsWith("Confirmado") ? "✓ Registada" : "Descartada"}</p>
           ) : (
             <div className="mt-2 grid grid-cols-2 gap-2">
               <Button
@@ -224,8 +225,8 @@ export function Assistant() {
   if (!aiEnabled) {
     return (
       <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
-        <Mascot mood="dormir" size={120} />
-        <h1 className="text-2xl font-black">O assistente está a dormir</h1>
+        <StateIcon kind="empty"><Sparkles /></StateIcon>
+        <h1 className="text-2xl font-bold">O assistente está a dormir</h1>
         <p className="font-bold text-muted">
           Para o ligar, adiciona a variável <code className="rounded bg-bg px-1">ANTHROPIC_API_KEY</code> no Netlify (Site configuration → Environment variables) e faz um novo deploy.
         </p>
@@ -238,11 +239,11 @@ export function Assistant() {
     <div className="mx-auto flex max-w-3xl flex-col">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-2xl border-b-4 border-grape-dark bg-grape text-white">
-            <Sparkles strokeWidth={2.5} />
-          </span>
+          <IconBadge tone="dark" size={48}>
+            <Sparkles />
+          </IconBadge>
           <div>
-            <h1 className="text-2xl leading-tight font-black">Assistente</h1>
+            <h1 className="text-2xl leading-tight font-bold">Assistente</h1>
             <p className="text-sm font-bold text-muted">Pergunta qualquer coisa sobre o teu negócio</p>
           </div>
         </div>
@@ -256,14 +257,14 @@ export function Assistant() {
       <div className="flex-1 space-y-4 pb-4">
         {msgs.length === 0 && (
           <div className="card flex flex-col items-center gap-4 p-6 text-center">
-            <Mascot mood="feliz" size={110} />
-            <p className="text-lg font-black">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
+            <StateIcon kind="ai"><Sparkles /></StateIcon>
+            <p className="text-lg font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
             <Button tone="grape" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} disabled={busy}>
               <Sparkles className="size-4" strokeWidth={3} /> Resumo do dia
             </Button>
             <div className="flex flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" onClick={() => ask(s)} className="rounded-2xl border-2 border-b-4 border-line bg-white px-3 py-2 text-sm font-bold hover:border-grape/40 hover:bg-grape-soft">
+                <button key={s} type="button" onClick={() => ask(s)} className="rounded-full bg-[#f0eee8] px-3.5 py-2 text-sm font-semibold hover:bg-lime-soft">
                   {s}
                 </button>
               ))}
@@ -300,10 +301,12 @@ export function Assistant() {
 
         {busy && (
           <div className="flex items-end gap-2" aria-live="polite">
-            <Mascot mood="pensativo" size={40} />
-            <div className="flex gap-1.5 rounded-3xl rounded-bl-lg border-2 border-b-4 border-line bg-white px-5 py-4">
+            <IconBadge tone="dark" size={34}>
+              <Sparkles />
+            </IconBadge>
+            <div className="card flex gap-1.5 rounded-[24px] rounded-bl-md px-5 py-4">
               {[0, 1, 2].map((i) => (
-                <motion.span key={i} className="size-2.5 rounded-full bg-grape" animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }} />
+                <motion.span key={i} className="size-2.5 rounded-full bg-forest" animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }} />
               ))}
               <span className="sr-only">A pensar…</span>
             </div>
@@ -311,14 +314,14 @@ export function Assistant() {
         )}
         {error && (
           <div className="flex items-center gap-3 rounded-2xl bg-coral-soft p-3 font-bold text-coral-dark">
-            <Mascot mood="preocupado" size={44} /> {error}
+            <AlertCircle className="size-5 shrink-0" /> {error}
           </div>
         )}
         <div ref={end} />
       </div>
 
-      <form onSubmit={submit} className="sticky bottom-24 flex gap-2 rounded-3xl border-2 border-b-4 border-line bg-white p-2 lg:bottom-4">
-        <input className="min-w-0 flex-1 rounded-2xl px-3 font-bold outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => setInput(e.target.value)} disabled={busy} aria-label="Mensagem para o assistente" />
+      <form onSubmit={submit} className="sticky bottom-28 flex gap-2 rounded-full bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.25)] lg:bottom-4">
+        <input className="min-w-0 flex-1 rounded-full px-4 font-medium outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => setInput(e.target.value)} disabled={busy} aria-label="Mensagem para o assistente" />
         <Button type="submit" tone="grape" small disabled={busy || !input.trim()} aria-label="Enviar">
           <Send className="size-5" strokeWidth={3} />
         </Button>

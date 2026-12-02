@@ -59,18 +59,18 @@ export function Cash() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-3xl font-black">Caixa</h1>
-      <section className="card overflow-hidden">
-        <div className="bg-leaf p-6 text-white">
-          <p className="text-sm font-extrabold tracking-wide uppercase opacity-90">Dinheiro disponível</p>
-          <p className="mt-1 text-4xl font-black">
+      <h1 className="text-3xl font-bold">Caixa</h1>
+      <section className="hero overflow-hidden p-2">
+        <div className="p-4 pb-5">
+          <p className="text-sm font-semibold text-white/70">Dinheiro disponível</p>
+          <p className="mt-2 text-[2.4rem] leading-none font-bold tracking-tight">
             <Money cents={k.cash} />
           </p>
-          <p className="mt-1 text-sm font-bold opacity-90">
+          <p className="mt-2 text-sm text-white/65">
             + {formatMT(k.capitalOnStreet)} emprestado na rua · {formatMT(k.receivable)} a receber
           </p>
         </div>
-        <div className="grid grid-cols-3 gap-2 p-4">
+        <div className="grid grid-cols-3 gap-2 rounded-[22px] bg-white/[0.07] p-2">
           <Button tone="white" small onClick={() => setSheet("aporte")}>
             <Plus className="size-4 text-leaf" strokeWidth={3} /> Pôr
           </Button>
@@ -90,25 +90,25 @@ export function Cash() {
         <Stat label="Saiu" value={<Money cents={outM} compact />} tone="coral" icon={<ArrowUpRight className="size-4" />} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 [&>*]:min-w-0 lg:grid-cols-[1.4fr_1fr]">
         <section>
           <SectionTitle>Movimentos</SectionTitle>
           {moves.length === 0 ? (
             <p className="card p-5 font-bold text-muted">Sem movimentos neste mês.</p>
           ) : (
-            <ul className="card divide-y-2 divide-line">
+            <ul className="card divide-y divide-line">
               {moves.map((x) => (
                 <li key={`${x.kind}-${x.id}`} className="flex items-center gap-3 p-3">
                   <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${x.amount >= 0 ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>
                     {x.amount >= 0 ? <ArrowDownLeft className="size-5" strokeWidth={3} /> : <ArrowUpRight className="size-5" strokeWidth={3} />}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-extrabold">{x.label}</p>
+                    <p className="truncate font-semibold">{x.label}</p>
                     <p className="text-xs font-bold text-muted">
                       {formatDate(x.date)} {x.sub ? `· ${x.sub}` : ""}
                     </p>
                   </div>
-                  <span className={`tabular font-black ${x.amount >= 0 ? "text-leaf-dark" : "text-ink"}`}>
+                  <span className={`tabular font-bold ${x.amount >= 0 ? "text-leaf-dark" : "text-ink"}`}>
                     {x.amount >= 0 ? "+" : "−"}
                     {formatMT(Math.abs(x.amount))}
                   </span>
@@ -138,11 +138,11 @@ export function MonthPicker({ month, setMonth, max }: { month: string; setMonth:
   const shift = (d: number) => setMonth(monthOf(d < 0 ? addDays(`${month}-01`, -1) : addDays(`${month}-28`, 5)));
   return (
     <div className="flex items-center justify-between gap-2">
-      <button type="button" onClick={() => shift(-1)} className="grid size-11 place-items-center rounded-2xl border-2 border-b-4 border-line bg-white" aria-label="Mês anterior">
+      <button type="button" onClick={() => shift(-1)} className="grid size-11 place-items-center rounded-full bg-white shadow-sm" aria-label="Mês anterior">
         <ChevronLeft strokeWidth={3} />
       </button>
-      <p className="text-lg font-black">{formatMonth(month)}</p>
-      <button type="button" onClick={() => shift(1)} disabled={month >= max} className="grid size-11 place-items-center rounded-2xl border-2 border-b-4 border-line bg-white disabled:opacity-40" aria-label="Mês seguinte">
+      <p className="text-lg font-bold">{formatMonth(month)}</p>
+      <button type="button" onClick={() => shift(1)} disabled={month >= max} className="grid size-11 place-items-center rounded-full bg-white shadow-sm disabled:opacity-40" aria-label="Mês seguinte">
         <ChevronRight strokeWidth={3} />
       </button>
     </div>
@@ -209,7 +209,7 @@ export function Reports() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-black">Relatórios</h1>
+        <h1 className="text-3xl font-bold">Relatórios</h1>
         <div className="flex gap-2">
           <Button tone="white" small onClick={exportPayments}>
             <Download className="size-4" /> Pagamentos CSV
@@ -233,10 +233,10 @@ export function Reports() {
         <CashflowChart data={cashflow(db, lastDay, days)} />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 [&>*]:min-w-0 lg:grid-cols-2">
         <section>
           <SectionTitle>Resumo</SectionTitle>
-          <dl className="card divide-y-2 divide-line">
+          <dl className="card divide-y divide-line">
             {[
               ["Pagamentos recebidos", r.payments],
               ["Empréstimos novos", r.loansOpened],
@@ -245,7 +245,7 @@ export function Reports() {
             ].map(([k2, v]) => (
               <div key={k2} className="flex justify-between p-3 font-bold">
                 <dt className="text-muted">{k2}</dt>
-                <dd className="font-black">{v}</dd>
+                <dd className="font-bold">{v}</dd>
               </div>
             ))}
           </dl>
@@ -267,7 +267,7 @@ export function Reports() {
           {late.length === 0 ? (
             <p className="card p-5 font-bold text-muted">Sem atrasos. 🎉</p>
           ) : (
-            <ul className="card divide-y-2 divide-line">
+            <ul className="card divide-y divide-line">
               {late.map((d) => (
                 <li key={d.loan.loan.id} className="flex justify-between gap-3 p-3 font-bold">
                   <span className="truncate">{d.client.client.name}</span>

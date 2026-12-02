@@ -93,7 +93,7 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`animate-pop pointer-events-auto max-w-md rounded-2xl border-b-4 px-4 py-3 text-sm font-extrabold text-white shadow-lg ${
+            className={`animate-pop pointer-events-auto max-w-md rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${
               t.kind === "ok" ? "border-leaf-dark bg-leaf" : "border-coral-dark bg-coral"
             }`}
           >

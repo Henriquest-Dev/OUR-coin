@@ -6,8 +6,7 @@ import { isOpen } from "../../shared/finance.ts";
 import { formatMT, parseMT, today, waLink } from "../../shared/format.ts";
 import { receiptMessage } from "../../shared/messages.ts";
 import { useData } from "../lib/store.tsx";
-import { Button, Field, LinkButton, Segmented, Sheet } from "./ui.tsx";
-import { Mascot } from "./Mascot.tsx";
+import { Button, Field, LinkButton, Segmented, Sheet, StateIcon } from "./ui.tsx";
 
 /* ───────── shared bits ───────── */
 
@@ -15,7 +14,7 @@ function MoneyInput({ id, value, onChange, autoFocus }: { id: string; value: str
   return (
     <div className="relative">
       <input id={id} className="field pr-12 text-lg" inputMode="decimal" autoComplete="off" placeholder="0" value={value} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} />
-      <span className="absolute top-1/2 right-4 -translate-y-1/2 font-black text-muted">MT</span>
+      <span className="absolute top-1/2 right-4 -translate-y-1/2 font-bold text-muted">MT</span>
     </div>
   );
 }
@@ -81,8 +80,8 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
     return (
       <Sheet open={open} onClose={close} title="Pagamento registado">
         <div className="flex flex-col items-center gap-2 py-2 text-center">
-          <Mascot mood="festa" size={120} />
-          <p className="text-3xl font-black text-leaf-dark">{p ? formatMT(p.amount) : ""}</p>
+          <StateIcon kind="ok"><Check strokeWidth={3} /></StateIcon>
+          <p className="mt-2 text-3xl font-bold tracking-tight">{p ? formatMT(p.amount) : ""}</p>
           {v && <p className="font-bold text-muted">{v.balance > 0 ? `Falta ${formatMT(v.balance)} neste empréstimo` : "🎉 Empréstimo totalmente pago!"}</p>}
         </div>
         <div className="mt-5 grid gap-3">

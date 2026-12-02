@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowLeft, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { annualRate, isOpen, type InstallmentState, type LoanStatus } from "../../shared/finance.ts";
 import { FREQUENCIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { formatDate, formatMT, relativeDay, waLink } from "../../shared/format.ts";
 import { reminderMessage, statementMessage } from "../../shared/messages.ts";
 import { useData } from "../lib/store.tsx";
 import { ChargeSheet, useQuick } from "../components/forms.tsx";
-import { Avatar, Button, Empty, LinkButton, Money, ProgressBar, SectionTitle, StatusChip } from "../components/ui.tsx";
-import { Mascot } from "../components/Mascot.tsx";
+import { Avatar, Button, Empty, LinkButton, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
 
 type Filter = "abertos" | "atrasado" | "quitado" | "fechados" | "todos";
 
@@ -40,14 +39,14 @@ export function Loans() {
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-black">Empréstimos</h1>
+          <h1 className="text-3xl font-bold">Empréstimos</h1>
           {clientId && <p className="font-bold text-muted">de {pf.clientById.get(clientId)?.client.name}</p>}
         </div>
         <Button small tone="sky" onClick={() => nav(`/emprestimos/novo${clientId ? `?cliente=${clientId}` : ""}`)}>
           <Plus className="size-4" strokeWidth={3} /> Novo
         </Button>
       </div>
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+      <div className="tabs">
         {(
           [
             ["abertos", "Abertos"],
@@ -62,7 +61,7 @@ export function Loans() {
             type="button"
             aria-pressed={filter === f}
             onClick={() => setFilter(f)}
-            className={`shrink-0 rounded-2xl border-2 border-b-4 px-4 py-2 text-sm font-extrabold ${filter === f ? "border-sky bg-sky-soft text-sky-dark" : "border-line bg-white text-muted"}`}
+            className="tab"
           >
             {label}
           </button>
@@ -74,7 +73,7 @@ export function Loans() {
         </p>
       )}
       {list.length === 0 ? (
-        <Empty title="Nada por aqui" text="Os empréstimos que registares aparecem nesta lista." mascot={<Mascot mood="dormir" size={88} />}>
+        <Empty title="Nada por aqui" text="Os empréstimos que registares aparecem nesta lista." mascot={<StateIcon kind="empty"><BookOpen /></StateIcon>}>
           <Button tone="sky" onClick={() => nav("/emprestimos/novo")}>
             Novo empréstimo
           </Button>
@@ -89,7 +88,7 @@ export function Loans() {
                   <div className="flex items-center gap-3">
                     <Avatar name={c?.client.name ?? "?"} size={42} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-black">{c?.client.name}</p>
+                      <p className="truncate font-bold">{c?.client.name}</p>
                       <p className="text-sm font-bold text-muted">
                         {formatMT(l.loan.principal)} · {l.loan.installments}× {FREQUENCIES[l.loan.frequency].label.toLowerCase()}
                       </p>
@@ -102,7 +101,7 @@ export function Loans() {
                       {l.nextDue && isOpen(l) ? `Próxima ${relativeDay(l.nextDue.date, pf.today)}` : `Pago ${formatMT(l.paid)}`}
                     </span>
                     <span>
-                      falta <Money cents={l.balance} className="font-black" />
+                      falta <Money cents={l.balance} className="font-bold" />
                     </span>
                   </div>
                 </Link>
@@ -123,15 +122,15 @@ function PathNode({ inst, today }: { inst: InstallmentState; today: string }) {
     s === "pago" ? "bg-leaf border-leaf-dark text-white" : s === "atrasado" ? "bg-coral border-coral-dark text-white" : s === "hoje" ? "bg-sun border-sun-dark text-ink" : s === "parcial" ? "bg-sky-soft border-sky text-sky-dark" : "bg-white border-line-strong text-muted";
   return (
     <div className="flex items-center gap-3">
-      <span className={`grid size-12 shrink-0 place-items-center rounded-full border-2 border-b-[5px] text-lg font-black ${style}`}>{s === "pago" ? <Check strokeWidth={4} /> : inst.n}</span>
+      <span className={`grid size-12 shrink-0 place-items-center rounded-full border-2 text-lg font-bold ${style}`}>{s === "pago" ? <Check strokeWidth={4} /> : inst.n}</span>
       <div className="min-w-0 flex-1">
-        <p className="font-extrabold">
+        <p className="font-semibold">
           {formatDate(inst.dueDate, { weekday: "short", day: "numeric", month: "short" })}{" "}
           <span className="text-sm font-bold text-muted">· {s === "pago" ? `pago ${formatDate(inst.paidAt!)}` : relativeDay(inst.dueDate, today)}</span>
         </p>
         {inst.paid > 0 && inst.remaining > 0 && <p className="text-xs font-bold text-sky-dark">pago {formatMT(inst.paid)}, falta {formatMT(inst.remaining)}</p>}
       </div>
-      <Money cents={inst.amount} className={`font-black ${s === "pago" ? "text-muted line-through" : ""}`} />
+      <Money cents={inst.amount} className={`font-bold ${s === "pago" ? "text-muted line-through" : ""}`} />
     </div>
   );
 }
@@ -145,7 +144,7 @@ export function LoanDetail() {
   const [more, setMore] = useState(false);
   const [notes, setNotes] = useState<string | null>(null);
   const v = id ? pf.loanById.get(id) : undefined;
-  if (!v) return <Empty title="Empréstimo não encontrado" mascot={<Mascot mood="pensativo" size={80} />} />;
+  if (!v) return <Empty title="Empréstimo não encontrado" mascot={<StateIcon kind="empty"><BookOpen /></StateIcon>} />;
   const c = pf.clientById.get(v.loan.clientId)!;
   const l = v.loan;
   const payments = db.payments.filter((p) => p.loanId === l.id).sort((a, b) => b.date.localeCompare(a.date));
@@ -170,7 +169,7 @@ export function LoanDetail() {
 
   return (
     <div className="space-y-6">
-      <button type="button" onClick={() => nav(-1)} className="flex items-center gap-1 font-extrabold text-muted hover:text-ink">
+      <button type="button" onClick={() => nav(-1)} className="flex items-center gap-1 font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-5" /> Voltar
       </button>
 
@@ -179,7 +178,7 @@ export function LoanDetail() {
           <Link to={`/clientes/${c.client.id}`} className="flex min-w-0 flex-1 items-center gap-3">
             <Avatar name={c.client.name} size={56} />
             <div className="min-w-0">
-              <p className="truncate text-xl font-black">{c.client.name}</p>
+              <p className="truncate text-xl font-bold">{c.client.name}</p>
               <p className="text-sm font-bold text-muted">
                 Emprestado {formatDate(l.startDate, { day: "numeric", month: "long", year: "numeric" })}
               </p>
@@ -190,7 +189,7 @@ export function LoanDetail() {
 
         <div className="mt-5">
           <div className="mb-2 flex items-end justify-between">
-            <p className="text-3xl font-black">
+            <p className="text-3xl font-bold">
               <Money cents={v.paid} className="text-leaf-dark" />
             </p>
             <p className="font-bold text-muted">de {formatMT(v.totalDue)}</p>
@@ -206,8 +205,8 @@ export function LoanDetail() {
             ["Em aberto", formatMT(v.balance)],
           ].map(([k, val]) => (
             <div key={k} className="rounded-2xl bg-bg p-3">
-              <dt className="text-xs font-extrabold text-muted uppercase">{k}</dt>
-              <dd className="font-black">{val}</dd>
+              <dt className="text-xs font-semibold text-muted">{k}</dt>
+              <dd className="font-bold">{val}</dd>
             </div>
           ))}
         </dl>
@@ -217,7 +216,7 @@ export function LoanDetail() {
         </p>
 
         {open && (
-          <div className="mt-5 grid gap-2 sm:grid-cols-3">
+          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1">
             <Button onClick={() => quick.open("payment", { loanId: l.id })}>
               <HandCoins className="size-5" strokeWidth={3} /> Recebi
             </Button>
@@ -231,7 +230,7 @@ export function LoanDetail() {
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 [&>*]:min-w-0 lg:grid-cols-[1.2fr_1fr]">
         <section>
           <SectionTitle>Prestações</SectionTitle>
           <ol className="card relative space-y-4 p-5">
@@ -243,12 +242,12 @@ export function LoanDetail() {
             ))}
             {l.charges.map((ch) => (
               <li key={ch.id} className="relative flex items-center gap-3">
-                <span className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-b-[5px] border-sun-dark bg-sun-soft font-black text-sun-dark">+</span>
+                <span className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-sun-dark bg-sun-soft font-bold text-sun-dark">+</span>
                 <div className="flex-1">
-                  <p className="font-extrabold">{ch.note}</p>
+                  <p className="font-semibold">{ch.note}</p>
                   <p className="text-xs font-bold text-muted">{formatDate(ch.date)}</p>
                 </div>
-                <Money cents={ch.amount} className="font-black" />
+                <Money cents={ch.amount} className="font-bold" />
                 {open && (
                   <button type="button" className="text-muted hover:text-coral" aria-label="Remover" onClick={() => mutate("loan.removeCharge", { loanId: l.id, chargeId: ch.id }, "Removido")}>
                     <XCircle className="size-5" />
@@ -265,18 +264,18 @@ export function LoanDetail() {
             {payments.length === 0 ? (
               <p className="card p-4 font-bold text-muted">Ainda sem pagamentos.</p>
             ) : (
-              <ul className="card divide-y-2 divide-line">
+              <ul className="card divide-y divide-line">
                 {payments.map((p) => (
                   <li key={p.id} className="flex items-center gap-3 p-3">
                     <div className="flex-1">
-                      <p className="font-extrabold">{formatDate(p.date, { day: "numeric", month: "short", year: "numeric" })}</p>
+                      <p className="font-semibold">{formatDate(p.date, { day: "numeric", month: "short", year: "numeric" })}</p>
                       <p className="text-xs font-bold text-muted">
                         {PAYMENT_METHODS[p.method]}
                         {p.collectorId ? ` · ${db.collectors.find((x) => x.id === p.collectorId)?.name ?? ""}` : ""}
                         {p.note ? ` · ${p.note}` : ""}
                       </p>
                     </div>
-                    <Money cents={p.amount} className="font-black text-leaf-dark" />
+                    <Money cents={p.amount} className="font-bold text-leaf-dark" />
                     <button type="button" className="text-muted hover:text-coral" aria-label="Apagar pagamento" onClick={() => removePayment(p.id)}>
                       <Trash2 className="size-4" />
                     </button>
@@ -298,7 +297,7 @@ export function LoanDetail() {
           </div>
 
           <div className="card p-3">
-            <button type="button" onClick={() => setMore((x) => !x)} className="flex w-full items-center gap-2 p-1 font-extrabold text-muted" aria-expanded={more}>
+            <button type="button" onClick={() => setMore((x) => !x)} className="flex w-full items-center gap-2 p-1 font-semibold text-muted" aria-expanded={more}>
               <MoreHorizontal className="size-5" /> Mais ações
             </button>
             {more && (

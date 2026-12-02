@@ -1,236 +1,324 @@
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { AlertTriangle, Check, ChevronRight, Flame, HandCoins, Landmark, MessageCircle, PiggyBank, Send, Sparkles, TrendingUp, Wallet } from "lucide-react";
-import { cashflow, dueToday, upcoming } from "../../shared/finance.ts";
-import { formatDate, formatMT, relativeDay, waLink } from "../../shared/format.ts";
+import { ArrowDownLeft, Banknote, Bell, ChevronRight, Eye, EyeOff, Flame, HandCoins, Leaf, MessageCircle, Receipt, Search, Send, Sparkles, TrendingDown, TrendingUp, UserPlus, Check } from "lucide-react";
+import { cashflow, dueToday, isOpen, monthReport, upcoming } from "../../shared/finance.ts";
+import { addDays, addMonths, formatDate, formatMT, initials, monthOf, relativeDay, waLink } from "../../shared/format.ts";
 import { dailyReportMessage, reminderMessage } from "../../shared/messages.ts";
 import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
-import { Avatar, Button, LinkButton, Money, ProgressBar, Ring, SectionTitle, Stat } from "../components/ui.tsx";
-import { Mascot, type Mood } from "../components/Mascot.tsx";
-import { CashflowChart } from "../components/charts.tsx";
+import { Avatar, IconBadge, LinkButton, Money, ProgressBar, SectionTitle } from "../components/ui.tsx";
+import { CashflowChart, Donut, TrendBars } from "../components/charts.tsx";
+
+const HIDE_KEY = "caderno.hide";
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Africa/Maputo" }).format(new Date()));
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
+/** "160 178,32 MT" with the cents smaller, like a banking balance. */
+function BigMoney({ cents, hidden }: { cents: number; hidden: boolean }) {
+  if (hidden) return <span className="tracking-widest">••••••</span>;
+  const [int, dec] = formatMT(cents).replace(" MT", "").split(",");
+  return (
+    <span className="tabular">
+      {int}
+      <span className="text-[0.55em] opacity-70">,{dec ?? "00"}</span>
+      <span className="ml-2 text-[0.42em] font-semibold opacity-70">MT</span>
+    </span>
+  );
+}
+
 export function Home() {
   const { db, pf, k, m } = useData();
   const quick = useQuick();
   const nav = useNavigate();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleHidden = () => {
+    setHidden((h) => {
+      try {
+        localStorage.setItem(HIDE_KEY, h ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !h;
+    });
+  };
+  const [tab, setTab] = useState<"carteira" | "fluxo" | "tendencia">("carteira");
+
   const due = dueToday(pf);
   const next = upcoming(pf, 7);
-  const name = db.settings.ownerName.split(" ")[0];
+  const owner = db.settings.ownerName || db.settings.businessName;
+  const month = monthOf(pf.today);
+  // month-to-date vs the same days of last month (a fair comparison early in the month)
+  const prevMonth = monthOf(addDays(`${month}-01`, -1));
+  const dayNum = pf.today.slice(8, 10);
+  const prevSame = db.payments.filter((p) => monthOf(p.date) === prevMonth && p.date.slice(8, 10) <= dayNum).reduce((s, p) => s + p.amount, 0);
+  const growth = prevSame > 0 ? Math.round(((k.receivedMonth - prevSame) / prevSame) * 100) : null;
+
+  // portfolio split by risk (ordered: healthy → worst)
+  const open = pf.loans.filter(isOpen);
+  const slices = [
+    { label: "Em dia", value: open.filter((l) => l.daysLate === 0).reduce((s, l) => s + l.balance, 0), color: "#168F57" },
+    { label: "Atraso até 30 dias", value: open.filter((l) => l.daysLate > 0 && l.daysLate <= 30).reduce((s, l) => s + l.balance, 0), color: "#C98A12" },
+    { label: "Atraso +30 dias", value: open.filter((l) => l.daysLate > 30).reduce((s, l) => s + l.balance, 0), color: "#D2453F" },
+  ];
+  const trend = Array.from({ length: 6 }, (_, i) => {
+    const ym = monthOf(addMonths(`${month}-01`, i - 5));
+    return { label: new Intl.DateTimeFormat("pt-PT", { month: "short", timeZone: "UTC" }).format(new Date(`${ym}-15T00:00:00Z`)).replace(".", ""), value: monthReport(db, pf, ym).received };
+  });
+
+  const insight =
+    db.loans.length === 0
+      ? { tone: "lime" as const, title: "Vamos começar", text: "Põe o capital no caixa e regista o primeiro cliente." }
+      : k.par30 > 0.15
+        ? { tone: "coral" as const, title: `${(k.par30 * 100).toFixed(0)}% da carteira com +30 dias de atraso`, text: "Pede ao assistente um plano de cobrança para estes clientes." }
+        : m.target > 0 && m.progress >= 1
+          ? { tone: "lime" as const, title: "Meta de hoje cumprida! 🎉", text: `Recebeste ${formatMT(m.collected)} hoje. Continua assim.` }
+          : growth !== null && growth >= 0
+            ? { tone: "lime" as const, title: `Recebeste ${growth}% mais do que no mês passado`, text: "Ótimo ritmo de cobrança este mês." }
+            : { tone: "lime" as const, title: `${due.length} ${due.length === 1 ? "cobrança" : "cobranças"} para hoje`, text: "Começa pelos atrasos mais antigos." };
+
+  const actions = [
+    { label: "Recebi", icon: <HandCoins />, run: () => quick.open("payment"), lime: true },
+    { label: "Emprestar", icon: <Banknote />, run: () => nav("/emprestimos/novo") },
+    { label: "Cliente", icon: <UserPlus />, run: () => quick.open("client") },
+    { label: "Despesa", icon: <Receipt />, run: () => quick.open("expense") },
+  ];
 
   const setup = [
-    { done: db.cash.length > 0, label: "Pôr o capital inicial no caixa", run: () => quick.open("cash") },
-    { done: db.clients.length > 0, label: "Adicionar o primeiro cliente", run: () => quick.open("client") },
-    { done: db.loans.length > 0, label: "Registar o primeiro empréstimo", run: () => nav("/emprestimos/novo") },
-    { done: !!db.settings.ownerPhone, label: "Pôr o teu WhatsApp nas definições", run: () => nav("/definicoes") },
+    { done: db.cash.length > 0, label: "Capital no caixa", run: () => quick.open("cash") },
+    { done: db.clients.length > 0, label: "Primeiro cliente", run: () => quick.open("client") },
+    { done: db.loans.length > 0, label: "Primeiro empréstimo", run: () => nav("/emprestimos/novo") },
+    { done: !!db.settings.ownerPhone, label: "O teu WhatsApp", run: () => nav("/definicoes") },
   ];
-  const setupDone = setup.every((s) => s.done);
-
-  const mood: Mood = !setupDone && db.loans.length === 0 ? "feliz" : m.progress >= 1 && m.target > 0 ? "festa" : k.lateClients > 0 && due.some((d) => d.daysLate > 7) ? "preocupado" : "feliz";
-  const bubble =
-    db.loans.length === 0
-      ? "Olá! Eu sou o Cofrinho. Vamos organizar o teu negócio passo a passo?"
-      : due.length === 0
-        ? "Hoje não há nada para cobrar. Bom dia para conseguir clientes novos! 🙌"
-        : m.progress >= 1
-          ? "Meta de hoje cumprida! Que máquina. 🎉"
-          : `Hoje tens ${due.length} ${due.length === 1 ? "cobrança" : "cobranças"}: ${formatMT(m.target - m.collected)} por receber.`;
+  const setupLeft = setup.filter((s) => !s.done);
 
   return (
     <div className="space-y-6">
-      {/* hero */}
-      <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <div className="card relative overflow-hidden p-5">
-          <p className="text-sm font-extrabold tracking-wide text-muted uppercase">{formatDate(pf.today, { weekday: "long", day: "numeric", month: "long" })}</p>
-          <h1 className="mt-1 text-3xl font-black">
-            {greeting()}
-            {name ? `, ${name}` : ""}!
-          </h1>
-          <div className="mt-4 flex items-end gap-3">
-            <Mascot mood={mood} size={104} className="shrink-0" />
-            <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="relative mb-6 rounded-2xl border-2 border-line bg-bg px-4 py-3 font-bold">
-              <span className="absolute bottom-3 -left-[9px] size-4 rotate-45 border-b-2 border-l-2 border-line bg-bg" />
-              {bubble}
-            </motion.div>
-          </div>
+      {/* header */}
+      <header className="flex items-center gap-3">
+        <span className="grid size-12 place-items-center rounded-full bg-forest font-bold text-lime">{initials(owner) || "C"}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-muted">{greeting()} 👋</p>
+          <p className="truncate text-lg leading-tight font-bold tracking-tight">{db.settings.ownerName || db.settings.businessName}</p>
         </div>
+        <Link to="/clientes" className="grid size-11 place-items-center rounded-full bg-white shadow-sm" aria-label="Procurar clientes">
+          <Search className="size-5" />
+        </Link>
+        <Link to="/assistente" className="relative grid size-11 place-items-center rounded-full bg-white shadow-sm" aria-label="Assistente e alertas">
+          <Bell className="size-5" />
+          {k.lateClients > 0 && <span className="absolute top-2.5 right-3 size-2 rounded-full bg-coral ring-2 ring-white" />}
+        </Link>
+      </header>
 
-        {/* daily mission */}
-        <div className="card flex items-center gap-5 p-5">
-          <Ring value={m.target > 0 ? m.progress : 0} size={124}>
-            <div>
-              <p className="text-2xl leading-none font-black">{m.target > 0 ? `${Math.round(m.progress * 100)}%` : "—"}</p>
-              <p className="text-[0.7rem] font-extrabold text-muted uppercase">da meta</p>
-            </div>
-          </Ring>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-extrabold tracking-wide text-muted uppercase">Meta de hoje</p>
-            <p className="text-xl font-black">
-              <Money cents={m.collected} className="text-leaf-dark" /> <span className="text-base text-muted">de</span> <Money cents={m.target} />
-            </p>
-            <div className="mt-3 flex items-center gap-2 rounded-2xl bg-sun-soft px-3 py-2">
-              <Flame className={`size-6 shrink-0 ${m.streak > 0 ? "animate-flame fill-sun text-sun-dark" : "text-muted"}`} strokeWidth={2.5} />
-              <p className="text-sm leading-tight font-extrabold">
-                {m.streak > 0 ? `${m.streak} ${m.streak === 1 ? "dia" : "dias"} de cobrança perfeita` : "Cobra tudo hoje para começar a sequência"}
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* onboarding path */}
-      {!setupDone && (
-        <section className="card p-5">
-          <SectionTitle>Primeiros passos</SectionTitle>
-          <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {setup.map((s, i) => (
-              <li key={s.label}>
-                <button type="button" onClick={s.run} disabled={s.done} className={`card card-press flex w-full items-center gap-3 p-3 text-left ${s.done ? "opacity-70" : ""}`}>
-                  <span className={`grid size-11 shrink-0 place-items-center rounded-full border-b-4 text-lg font-black text-white ${s.done ? "border-leaf-dark bg-leaf" : "border-sky-dark bg-sky"}`}>
-                    {s.done ? <Check strokeWidth={4} /> : i + 1}
-                  </span>
-                  <span className={`font-extrabold ${s.done ? "text-muted line-through" : ""}`}>{s.label}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      {/* KPIs */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Caixa" icon={<Wallet className="size-4" />} value={<Money cents={k.cash} compact />} tone={k.cash < 0 ? "coral" : "ink"} sub="dinheiro disponível" />
-        <Stat label="Na rua" icon={<Landmark className="size-4" />} value={<Money cents={k.capitalOnStreet} compact />} tone="sky" sub={`${k.activeLoans} empréstimos ativos`} />
-        <Stat label="Em atraso" icon={<AlertTriangle className="size-4" />} value={<Money cents={k.overdue} compact />} tone={k.overdue > 0 ? "coral" : "leaf"} sub={`${k.lateClients} ${k.lateClients === 1 ? "cliente" : "clientes"}`} />
-        <Stat label="Lucro do mês" icon={<TrendingUp className="size-4" />} value={<Money cents={k.profitMonth} compact />} tone={k.profitMonth >= 0 ? "leaf" : "coral"} sub={`recebido ${formatMT(k.receivedMonth, { compact: true })}`} />
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        {/* collect today */}
-        <section>
-          <SectionTitle
-            action={
-              due.length > 0 && (
-                <span className="chip bg-coral-soft text-coral-dark">
-                  {due.length} {due.length === 1 ? "pendente" : "pendentes"}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.25fr_1fr]">
+        <div className="min-w-0 space-y-6">
+          {/* balance hero */}
+          <section className="hero relative overflow-hidden p-6">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-2 text-sm font-semibold text-white/75">
+                <span className="grid size-7 place-items-center rounded-full bg-white/12">
+                  <ArrowDownLeft className="size-4 text-lime" />
                 </span>
-              )
-            }
-          >
-            Cobrar hoje
-          </SectionTitle>
-          {due.length === 0 ? (
-            <div className="card flex items-center gap-4 p-5">
-              <Mascot mood="festa" size={72} />
-              <p className="font-bold text-muted">Ninguém para cobrar hoje. Tudo em dia! ✨</p>
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {due.map((d, i) => (
-                <motion.li key={d.loan.loan.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }} className="card p-4">
-                  <div className="flex items-center gap-3">
-                    <Link to={`/clientes/${d.client.client.id}`} className="flex min-w-0 flex-1 items-center gap-3">
-                      <Avatar name={d.client.client.name} />
-                      <div className="min-w-0">
-                        <p className="truncate font-black">{d.client.client.name}</p>
-                        <p className={`text-sm font-bold ${d.daysLate > 0 ? "text-coral-dark" : "text-muted"}`}>
-                          {d.daysLate > 0 ? `${d.daysLate} ${d.daysLate === 1 ? "dia" : "dias"} de atraso` : "vence hoje"}
-                        </p>
-                      </div>
-                    </Link>
-                    <Money cents={d.amount} className="text-lg font-black" />
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <LinkButton href={waLink(d.client.client.phone, reminderMessage(db, d.client, d.loan))} tone="white" small>
-                      <MessageCircle className="size-4 text-leaf" strokeWidth={3} /> Lembrar
-                    </LinkButton>
-                    <Button small onClick={() => quick.open("payment", { loanId: d.loan.loan.id, amount: d.amount })}>
-                      <HandCoins className="size-4" strokeWidth={3} /> Recebi
-                    </Button>
-                  </div>
-                </motion.li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <div className="space-y-6">
-          {/* send report */}
-          <section className="card overflow-hidden">
-            <div className="flex items-center gap-3 bg-grape-soft p-4">
-              <span className="grid size-11 place-items-center rounded-2xl border-b-4 border-grape-dark bg-grape text-white">
-                <Sparkles className="size-6" strokeWidth={2.5} />
+                Caixa disponível
+                <button type="button" onClick={toggleHidden} className="text-white/70 hover:text-white" aria-label={hidden ? "Mostrar valores" : "Esconder valores"}>
+                  {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </p>
+              <span className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold" title="Dias seguidos com toda a cobrança feita">
+                <Flame className={`size-3.5 ${m.streak > 0 ? "animate-flame fill-lime text-lime" : "text-white/60"}`} /> {m.streak} {m.streak === 1 ? "dia" : "dias"}
               </span>
-              <div>
-                <p className="font-black">Resumo do dia</p>
-                <p className="text-sm font-bold text-muted">Recebe tudo no teu WhatsApp</p>
-              </div>
             </div>
-            <div className="grid gap-2 p-4">
-              {db.settings.ownerPhone ? (
-                <LinkButton href={waLink(db.settings.ownerPhone, dailyReportMessage(db, pf, k, m))} tone="leaf" block small>
-                  <Send className="size-4" strokeWidth={3} /> Enviar resumo para mim
-                </LinkButton>
-              ) : (
-                <Button tone="white" small block onClick={() => nav("/definicoes")}>
-                  Pôr o meu WhatsApp
-                </Button>
-              )}
-              <Button tone="grape" small block onClick={() => nav("/assistente?resumo=1")}>
-                <Sparkles className="size-4" strokeWidth={3} /> Análise com IA
-              </Button>
+            <p className="mt-3 text-[2.6rem] leading-none font-bold tracking-tight">
+              <BigMoney cents={k.cash} hidden={hidden} />
+            </p>
+            {growth !== null && (
+              <p className="mt-3 flex items-center gap-2 text-sm text-white/70">
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${growth >= 0 ? "bg-lime text-forest" : "bg-coral text-white"}`}>
+                  {growth >= 0 ? <TrendingUp className="size-3.5" /> : <TrendingDown className="size-3.5" />} {growth >= 0 ? "+" : ""}
+                  {growth}%
+                </span>
+                vs mês passado (mesmos dias)
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-3 gap-2 rounded-[20px] bg-white/[0.07] p-3 text-sm">
+              {[
+                ["Na rua", k.capitalOnStreet],
+                ["A receber", k.receivable],
+                ["Lucro do mês", k.profitMonth],
+              ].map(([label, v]) => (
+                <div key={label as string}>
+                  <p className="text-xs text-white/60">{label}</p>
+                  <p className="tabular font-bold">{hidden ? "•••" : formatMT(v as number, { compact: true })}</p>
+                </div>
+              ))}
             </div>
           </section>
 
-          {/* upcoming */}
-          <section>
-            <SectionTitle>Próximos 7 dias</SectionTitle>
-            {next.length === 0 ? (
-              <p className="card p-4 font-bold text-muted">Sem prestações nos próximos dias.</p>
+          {/* quick actions */}
+          <section className="grid grid-cols-4 gap-2">
+            {actions.map((a) => (
+              <button key={a.label} type="button" onClick={a.run} className="group flex flex-col items-center gap-2">
+                <span className={`grid size-16 place-items-center rounded-full shadow-sm transition group-active:scale-95 [&>svg]:size-6 ${a.lime ? "bg-lime text-forest" : "bg-white text-forest"}`}>{a.icon}</span>
+                <span className="text-[0.8rem] font-semibold">{a.label}</span>
+              </button>
+            ))}
+          </section>
+
+          {/* daily goal — lime card */}
+          <section className="rounded-[26px] bg-lime p-5 text-forest">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold opacity-75">Meta de cobrança de hoje</p>
+                <p className="mt-1 text-2xl font-bold tracking-tight">
+                  {hidden ? "•••" : formatMT(m.collected)} <span className="text-base font-semibold opacity-60">/ {hidden ? "•••" : formatMT(m.target)}</span>
+                </p>
+              </div>
+              <span className="rounded-full bg-forest px-3 py-1 text-sm font-bold text-lime">{m.target > 0 ? `${Math.round(m.progress * 100)}%` : "—"}</span>
+            </div>
+            {/* dotted track like a slider */}
+            <div className="relative mt-4 flex items-center gap-1.5" aria-hidden>
+              {Array.from({ length: 24 }, (_, i) => (
+                <span key={i} className={`h-2 flex-1 rounded-full ${i / 24 < m.progress ? "bg-forest" : "bg-forest/20"}`} />
+              ))}
+            </div>
+            {setupLeft.length > 0 && (
+              <div className="mt-4 rounded-[20px] bg-white/55 p-3">
+                <p className="mb-2 text-sm font-bold">
+                  Configuração ({setup.length - setupLeft.length} de {setup.length})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {setup.map((s) => (
+                    <button key={s.label} type="button" disabled={s.done} onClick={s.run} className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold ${s.done ? "bg-forest/10 text-forest/50 line-through" : "bg-forest text-white"}`}>
+                      {s.done && <Check className="size-3.5" />} {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* collect today — transaction list */}
+          <section className="card p-5">
+            <SectionTitle action={due.length > 0 && <span className="chip bg-coral-soft text-coral-dark">{due.length} pendentes</span>}>Cobrar hoje</SectionTitle>
+            {due.length > 0 && <p className="-mt-2 mb-2 text-sm text-muted">Toca num cliente para registar o pagamento.</p>}
+            {due.length === 0 ? (
+              <p className="py-4 text-center text-muted">Ninguém para cobrar hoje. Tudo em dia ✨</p>
             ) : (
-              <ul className="card divide-y-2 divide-line">
-                {next.slice(0, 8).map((n) => (
-                  <li key={n.loan.loan.id}>
-                    <Link to={`/emprestimos/${n.loan.loan.id}`} className="flex items-center gap-3 p-3 hover:bg-bg">
-                      <Avatar name={n.client.client.name} size={36} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-extrabold">{n.client.client.name}</p>
-                        <p className="text-xs font-bold text-muted">
-                          {relativeDay(n.dueDate, pf.today)} · {formatDate(n.dueDate, { weekday: "short", day: "numeric" })}
-                        </p>
-                      </div>
-                      <Money cents={n.amount} className="font-black" />
-                      <ChevronRight className="size-4 text-muted" />
+              <ul className="-mx-2">
+                {due.map((d, i) => (
+                  <motion.li key={d.loan.loan.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }} className="flex items-center gap-2 rounded-[20px] p-2 hover:bg-[#f7f6f2]">
+                    <Link to={`/clientes/${d.client.client.id}`} aria-label={`Ficha de ${d.client.client.name}`}>
+                      <Avatar name={d.client.client.name} />
                     </Link>
-                  </li>
+                    <button type="button" onClick={() => quick.open("payment", { loanId: d.loan.loan.id, amount: d.amount })} className="flex min-w-0 flex-1 items-center gap-2 px-1 text-left" aria-label={`Registar pagamento de ${d.client.client.name}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">{d.client.client.name}</span>
+                        <span className={`block text-sm ${d.daysLate > 0 ? "text-coral-dark" : "text-muted"}`}>{d.daysLate > 0 ? `${d.daysLate} ${d.daysLate === 1 ? "dia" : "dias"} de atraso` : "Vence hoje"}</span>
+                      </span>
+                      <Money cents={d.amount} className="font-bold" />
+                    </button>
+                    <a href={waLink(d.client.client.phone, reminderMessage(db, d.client, d.loan))} target="_blank" rel="noopener noreferrer" className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-leaf hover:bg-leaf-soft" aria-label={`Lembrar ${d.client.client.name} no WhatsApp`}>
+                      <MessageCircle className="size-[1.1rem]" />
+                    </a>
+                  </motion.li>
                 ))}
               </ul>
             )}
           </section>
+        </div>
 
-          {/* PAR meter */}
-          <section className="card p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="flex items-center gap-2 text-sm font-extrabold tracking-wide text-muted uppercase">
-                <PiggyBank className="size-4" /> Carteira em risco (+30 dias)
-              </p>
-              <p className={`text-lg font-black ${k.par30 > 0.15 ? "text-coral-dark" : k.par30 > 0.05 ? "text-sun-dark" : "text-leaf-dark"}`}>{(k.par30 * 100).toFixed(1)}%</p>
+        <div className="min-w-0 space-y-6">
+          {/* upcoming — horizontal cards */}
+          <section>
+            <SectionTitle action={<Link to="/emprestimos" className="text-sm font-semibold text-muted hover:text-ink">Ver todos</Link>}>Próximos vencimentos</SectionTitle>
+            {next.length === 0 ? (
+              <p className="card p-5 text-muted">Sem prestações nos próximos 7 dias.</p>
+            ) : (
+              <div className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
+                {next.slice(0, 8).map((n, i) => (
+                  <Link key={n.loan.loan.id} to={`/emprestimos/${n.loan.loan.id}`} className={`w-44 shrink-0 snap-start rounded-[24px] p-4 ${i === 0 ? "bg-forest text-white" : "bg-white shadow-sm"}`}>
+                    <span className={`grid size-10 place-items-center rounded-full text-sm font-bold ${i === 0 ? "bg-lime text-forest" : "bg-[#f0eee8] text-forest"}`}>{initials(n.client.client.name)}</span>
+                    <p className="mt-3 truncate font-semibold">{n.client.client.name}</p>
+                    <p className="tabular text-lg font-bold">{formatMT(n.amount)}</p>
+                    <p className={`mt-1 text-xs ${i === 0 ? "text-white/65" : "text-muted"}`}>
+                      {relativeDay(n.dueDate, pf.today)} · {formatDate(n.dueDate)}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* insight banner */}
+          <Link to="/assistente" className="flex items-center gap-3 rounded-[24px] bg-[#e6eee3] p-4 transition hover:brightness-[0.98]">
+            <IconBadge tone={insight.tone === "coral" ? "coral" : "dark"}>{insight.tone === "coral" ? <Sparkles /> : <Leaf />}</IconBadge>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{insight.title}</p>
+              <p className="text-sm text-muted">{insight.text}</p>
             </div>
-            <ProgressBar value={k.par30} tone={k.par30 > 0.15 ? "coral" : k.par30 > 0.05 ? "sun" : "leaf"} />
-            <p className="mt-2 text-xs font-bold text-muted">{k.par30 > 0.15 ? "⚠️ Risco alto: muito dinheiro parado em atrasos longos." : k.par30 > 0.05 ? "Atenção aos atrasos longos." : "✓ Carteira saudável."}</p>
+            <ChevronRight className="size-5 text-muted" />
+          </Link>
+
+          {/* analytics */}
+          <section className="card p-5">
+            <div className="tabs mb-5" role="group" aria-label="Análise">
+              {(
+                [
+                  ["carteira", "Carteira"],
+                  ["fluxo", "Fluxo 30 dias"],
+                  ["tendencia", "Tendência"],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} type="button" className="tab" aria-pressed={tab === v} onClick={() => setTab(v)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {tab === "carteira" && <Donut slices={slices} center={formatMT(k.receivable, { compact: true })} sub="a receber" size={190} />}
+            {tab === "fluxo" && <CashflowChart data={cashflow(db, pf.today, 30)} />}
+            {tab === "tendencia" && (
+              <>
+                <p className="mb-4 text-sm text-muted">Recebido por mês</p>
+                <TrendBars data={trend} />
+              </>
+            )}
+          </section>
+
+          {/* risk + report to WhatsApp */}
+          <section className="card space-y-4 p-5">
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-sm font-semibold text-muted">Carteira em risco (+30 dias)</p>
+                <p className={`font-bold ${k.par30 > 0.15 ? "text-coral-dark" : k.par30 > 0.05 ? "text-sun-dark" : "text-leaf-dark"}`}>{(k.par30 * 100).toFixed(1)}%</p>
+              </div>
+              <ProgressBar value={k.par30} tone={k.par30 > 0.15 ? "coral" : k.par30 > 0.05 ? "sun" : "leaf"} />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {db.settings.ownerPhone ? (
+                <LinkButton href={waLink(db.settings.ownerPhone, dailyReportMessage(db, pf, k, m))} tone="white" small>
+                  <Send className="size-4 shrink-0" /> <span className="whitespace-nowrap">Resumo WhatsApp</span>
+                </LinkButton>
+              ) : (
+                <Link to="/definicoes" className="btn bg-white !px-4 !py-2.5 !text-sm text-ink shadow-sm">
+                  Pôr o meu WhatsApp
+                </Link>
+              )}
+              <Link to="/assistente?resumo=1" className="btn bg-forest !px-4 !py-2.5 !text-sm text-white">
+                <Sparkles className="size-4 text-lime" /> Análise IA
+              </Link>
+            </div>
           </section>
         </div>
       </div>
-
-      <section className="card p-5">
-        <SectionTitle>Últimos 30 dias</SectionTitle>
-        <CashflowChart data={cashflow(db, pf.today, 30)} />
-      </section>
     </div>
   );
 }

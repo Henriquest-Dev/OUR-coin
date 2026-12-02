@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { ChevronRight, LogOut, MessageCircle, Pencil, Trash2, UserPlus } from "lucide-react";
+import { ArrowRight, ChevronRight, LogOut, MessageCircle, Pencil, Trash2, UserPlus, UsersRound } from "lucide-react";
 import type { Frequency, InterestMode } from "../../shared/types.ts";
 import { FREQUENCIES } from "../../shared/types.ts";
 import { collectorStats, dueToday } from "../../shared/finance.ts";
@@ -8,9 +8,8 @@ import { formatMT, formatPhone, monthOf, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { api, ApiError, auth } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
-import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented } from "../components/ui.tsx";
-import { Mascot } from "../components/Mascot.tsx";
-import { NAV, logout } from "../components/Layout.tsx";
+import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
+import { BrandMark, NAV, logout } from "../components/Layout.tsx";
 
 /* ───────── Equipa ───────── */
 
@@ -38,13 +37,13 @@ export function Team() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-black">Equipa</h1>
+        <h1 className="text-3xl font-bold">Equipa</h1>
         <Button small onClick={() => setEdit("novo")}>
           <UserPlus className="size-4" strokeWidth={3} /> Cobrador
         </Button>
       </div>
       {db.collectors.length === 0 ? (
-        <Empty title="Trabalhas sozinho?" text="Se tiveres cobradores, adiciona-os aqui: atribuis clientes, envias a lista do dia por WhatsApp e vês a comissão de cada um." mascot={<Mascot mood="pensativo" size={90} />}>
+        <Empty title="Trabalhas sozinho?" text="Se tiveres cobradores, adiciona-os aqui: atribuis clientes, envias a lista do dia por WhatsApp e vês a comissão de cada um." mascot={<StateIcon kind="empty"><UsersRound /></StateIcon>}>
           <Button onClick={() => setEdit("novo")}>Adicionar cobrador</Button>
         </Empty>
       ) : (
@@ -56,7 +55,7 @@ export function Team() {
                 <div className="flex items-center gap-3">
                   <Avatar name={s.collector.name} size={52} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-lg font-black">{s.collector.name}</p>
+                    <p className="truncate text-lg font-bold">{s.collector.name}</p>
                     <p className="text-sm font-bold text-muted">
                       {s.clients} clientes · comissão {s.collector.commissionPercent}%{s.collector.active ? "" : " · inativo"}
                     </p>
@@ -70,16 +69,16 @@ export function Team() {
                 </div>
                 <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-2xl bg-bg p-2">
-                    <p className="text-[0.7rem] font-extrabold text-muted uppercase">Cobrou no mês</p>
-                    <Money cents={s.collected} compact className="font-black text-leaf-dark" />
+                    <p className="text-[0.7rem] font-semibold text-muted">Cobrou no mês</p>
+                    <Money cents={s.collected} compact className="font-bold text-leaf-dark" />
                   </div>
                   <div className="rounded-2xl bg-bg p-2">
-                    <p className="text-[0.7rem] font-extrabold text-muted uppercase">Comissão</p>
-                    <Money cents={s.commission} compact className="font-black" />
+                    <p className="text-[0.7rem] font-semibold text-muted">Comissão</p>
+                    <Money cents={s.commission} compact className="font-bold" />
                   </div>
                   <div className="rounded-2xl bg-bg p-2">
-                    <p className="text-[0.7rem] font-extrabold text-muted uppercase">Hoje</p>
-                    <p className="font-black">{todayCount} cobranças</p>
+                    <p className="text-[0.7rem] font-semibold text-muted">Hoje</p>
+                    <p className="font-bold">{todayCount} cobranças</p>
                   </div>
                 </div>
                 {todayCount > 0 && (
@@ -135,7 +134,7 @@ export function SettingsPage() {
   };
   return (
     <form onSubmit={submit} className="space-y-6">
-      <h1 className="text-3xl font-black">Definições</h1>
+      <h1 className="text-3xl font-bold">Definições</h1>
       <section className="card grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Nome do negócio">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
@@ -189,12 +188,12 @@ export function SettingsPage() {
 export function More() {
   return (
     <div className="space-y-4">
-      <h1 className="text-3xl font-black">Mais</h1>
-      <ul className="card divide-y-2 divide-line">
+      <h1 className="text-3xl font-bold">Mais</h1>
+      <ul className="card divide-y divide-line overflow-hidden">
         {NAV.filter((n) => n.to !== "/").map((n) => (
           <li key={n.to}>
-            <Link to={n.to} className="flex items-center gap-4 p-4 font-extrabold hover:bg-bg">
-              <span className={`grid size-11 place-items-center rounded-2xl ${n.ai ? "bg-grape-soft text-grape-dark" : "bg-sky-soft text-sky-dark"}`}>
+            <Link to={n.to} className="flex items-center gap-4 p-4 font-semibold hover:bg-bg">
+              <span className={`grid size-11 place-items-center rounded-full ${n.ai ? "bg-forest text-lime" : "bg-[#f0eee8] text-forest"}`}>
                 <n.icon className="size-6" strokeWidth={2.5} />
               </span>
               <span className="flex-1">{n.label}</span>
@@ -203,8 +202,8 @@ export function More() {
           </li>
         ))}
         <li>
-          <button type="button" onClick={logout} className="flex w-full items-center gap-4 p-4 font-extrabold text-coral-dark hover:bg-bg">
-            <span className="grid size-11 place-items-center rounded-2xl bg-coral-soft">
+          <button type="button" onClick={logout} className="flex w-full items-center gap-4 p-4 font-semibold text-coral-dark hover:bg-bg">
+            <span className="grid size-11 place-items-center rounded-full bg-coral-soft">
               <LogOut className="size-6" strokeWidth={2.5} />
             </span>
             Sair
@@ -236,18 +235,45 @@ export function Login({ onDone }: { onDone: () => void }) {
     }
   };
   return (
-    <div className="grid min-h-dvh place-items-center bg-leaf p-4">
-      <form onSubmit={submit} className="card w-full max-w-sm p-6 text-center">
-        <Mascot mood={err ? "preocupado" : "feliz"} size={130} className="mx-auto -mt-20" />
-        <h1 className="mt-2 text-3xl font-black text-leaf-dark">caderno</h1>
-        <p className="mb-6 font-bold text-muted">O teu negócio de empréstimos, organizado.</p>
-        <label className="label text-left" htmlFor="pw">
+    <div className="hero flex min-h-dvh flex-col !rounded-none px-6 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:grid lg:grid-cols-2 lg:items-center lg:gap-16 lg:px-16">
+      <div className="mx-auto w-full max-w-md lg:mx-0">
+        <div className="flex items-center gap-3">
+          <BrandMark size={44} />
+          <span className="text-xl font-bold tracking-tight">Caderno</span>
+        </div>
+        <h1 className="mt-10 text-[2.75rem] leading-[1.05] font-bold tracking-tight lg:text-6xl">
+          O teu dinheiro,
+          <br />
+          <span className="text-lime">bem cuidado.</span>
+        </h1>
+        <p className="mt-4 max-w-sm text-white/70">Clientes, empréstimos, cobranças e caixa num só lugar — com um assistente que te avisa de tudo.</p>
+        {/* decorative stat stack */}
+        <div className="relative mt-10 hidden h-44 sm:block" aria-hidden>
+          <div className="absolute top-6 left-10 w-60 rotate-[-6deg] rounded-[22px] bg-white/10 p-4 backdrop-blur">
+            <p className="text-xs text-white/60">Cobrado hoje</p>
+            <p className="text-2xl font-bold">12 450 MT</p>
+          </div>
+          <div className="absolute top-0 left-0 w-56 rounded-[22px] bg-lime p-4 text-forest shadow-xl">
+            <p className="text-xs font-semibold opacity-70">Meta do dia</p>
+            <p className="text-2xl font-bold">86%</p>
+            <div className="mt-2 flex gap-1">
+              {Array.from({ length: 14 }, (_, i) => (
+                <span key={i} className={`h-1.5 flex-1 rounded-full ${i < 12 ? "bg-forest" : "bg-forest/20"}`} />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      <form onSubmit={submit} className="mx-auto mt-auto w-full max-w-md rounded-[28px] bg-white p-6 text-ink lg:mt-0">
+        <h2 className="text-xl font-bold tracking-tight">Entrar</h2>
+        <p className="mb-5 text-sm text-muted">Usa a palavra-passe do teu Caderno.</p>
+        <label className="label" htmlFor="pw">
           Palavra-passe
         </label>
         <input id="pw" type="password" className="field" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus autoComplete="current-password" required />
-        {err && <p className="mt-2 text-sm font-bold text-coral-dark">{err}</p>}
+        {err && <p className="mt-2 text-sm font-semibold text-coral-dark">{err}</p>}
         <Button type="submit" block className="mt-5" disabled={busy || !pw}>
-          {busy ? "A entrar…" : "Entrar"}
+          {busy ? "A entrar…" : "Entrar"} <ArrowRight className="size-4" />
         </Button>
       </form>
     </div>

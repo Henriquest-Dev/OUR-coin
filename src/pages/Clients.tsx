@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ArrowLeft, Banknote, ChevronRight, MessageCircle, Pencil, Phone, Search, Trash2, UserPlus } from "lucide-react";
+import { ArrowLeft, Banknote, ChevronRight, MessageCircle, Pencil, Phone, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { isOpen, type ClientView } from "../../shared/finance.ts";
 import { formatDate, formatMT, formatPhone, waLink } from "../../shared/format.ts";
 import { PAYMENT_METHODS } from "../../shared/types.ts";
 import { useData } from "../lib/store.tsx";
 import { ClientSheet, useQuick } from "../components/forms.tsx";
-import { Avatar, Button, Empty, GradeBadge, LinkButton, Money, ProgressBar, SectionTitle, StatusChip } from "../components/ui.tsx";
-import { Mascot } from "../components/Mascot.tsx";
+import { Avatar, Button, Empty, GradeBadge, LinkButton, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
 
 type Filter = "todos" | "atraso" | "ativos" | "sem";
 
@@ -36,7 +35,7 @@ export function Clients() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-black">Clientes</h1>
+        <h1 className="text-3xl font-bold">Clientes</h1>
         <Button onClick={() => quick.open("client")} small>
           <UserPlus className="size-4" strokeWidth={3} /> Novo
         </Button>
@@ -47,7 +46,7 @@ export function Clients() {
         <input className="field pl-12" placeholder="Procurar por nome, telefone ou bairro" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Procurar clientes" />
       </div>
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+      <div className="tabs">
         {(
           [
             ["todos", "Todos"],
@@ -61,7 +60,7 @@ export function Clients() {
             type="button"
             onClick={() => setFilter(f)}
             aria-pressed={filter === f}
-            className={`shrink-0 rounded-2xl border-2 border-b-4 px-4 py-2 text-sm font-extrabold transition ${filter === f ? "border-sky bg-sky-soft text-sky-dark" : "border-line bg-white text-muted"}`}
+            className="tab"
           >
             {label} <span className="opacity-60">{counts[f]}</span>
           </button>
@@ -69,7 +68,7 @@ export function Clients() {
       </div>
 
       {pf.clients.length === 0 ? (
-        <Empty title="Ainda sem clientes" text="Adiciona o primeiro cliente para começar a registar empréstimos." mascot={<Mascot mood="pensativo" size={96} />}>
+        <Empty title="Ainda sem clientes" text="Adiciona o primeiro cliente para começar a registar empréstimos." mascot={<StateIcon kind="empty"><Users /></StateIcon>}>
           <Button onClick={() => quick.open("client")}>Adicionar cliente</Button>
         </Empty>
       ) : list.length === 0 ? (
@@ -81,7 +80,7 @@ export function Clients() {
               <Link to={`/clientes/${c.client.id}`} className="card card-press flex items-center gap-3 p-4">
                 <Avatar name={c.client.name} size={48} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-black">
+                  <p className="truncate font-bold">
                     {c.client.name}
                     {c.client.nickname && <span className="font-bold text-muted"> · {c.client.nickname}</span>}
                   </p>
@@ -92,7 +91,7 @@ export function Clients() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <Money cents={c.balance} className={`font-black ${c.balance === 0 ? "text-muted" : ""}`} />
+                  <Money cents={c.balance} className={`font-bold ${c.balance === 0 ? "text-muted" : ""}`} />
                   <p className="text-xs font-bold text-muted">em aberto</p>
                 </div>
               </Link>
@@ -111,7 +110,7 @@ export function ClientDetail() {
   const quick = useQuick();
   const [edit, setEdit] = useState(false);
   const c: ClientView | undefined = id ? pf.clientById.get(id) : undefined;
-  if (!c) return <Empty title="Cliente não encontrado" mascot={<Mascot mood="pensativo" size={80} />} />;
+  if (!c) return <Empty title="Cliente não encontrado" mascot={<StateIcon kind="empty"><Search /></StateIcon>} />;
 
   const open = c.loans.filter(isOpen);
   const loanIds = new Set(c.loans.map((l) => l.loan.id));
@@ -136,7 +135,7 @@ export function ClientDetail() {
 
   return (
     <div className="space-y-6">
-      <button type="button" onClick={() => nav(-1)} className="flex items-center gap-1 font-extrabold text-muted hover:text-ink">
+      <button type="button" onClick={() => nav(-1)} className="flex items-center gap-1 font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-5" /> Voltar
       </button>
 
@@ -144,7 +143,7 @@ export function ClientDetail() {
         <div className="flex flex-wrap items-center gap-4">
           <Avatar name={c.client.name} size={72} />
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-black">{c.client.name}</h1>
+            <h1 className="text-2xl font-bold">{c.client.name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <GradeBadge grade={c.grade} />
               {c.score !== null && <span className="chip bg-bg text-muted">{c.score}/100 pontos</span>}
@@ -154,28 +153,28 @@ export function ClientDetail() {
             <LinkButton href={waLink(c.client.phone, `Olá ${c.client.name.split(" ")[0]}! `)} tone="leaf" small>
               <MessageCircle className="size-4" strokeWidth={3} /> WhatsApp
             </LinkButton>
-            <a href={`tel:+${c.client.phone}`} className="btn border-2 border-b-4 border-line-strong bg-white !px-3 !py-2 text-ink" aria-label="Ligar">
+            <a href={`tel:+${c.client.phone}`} className="btn border-2 border-line-strong bg-white !px-3 !py-2 text-ink" aria-label="Ligar">
               <Phone className="size-4" strokeWidth={3} />
             </a>
           </div>
         </div>
         <div className="mt-5 grid grid-cols-3 gap-3 text-center">
           <div className="rounded-2xl bg-bg p-3">
-            <p className="text-xs font-extrabold text-muted uppercase">Em aberto</p>
-            <Money cents={c.balance} className="text-lg font-black" />
+            <p className="text-xs font-semibold text-muted">Em aberto</p>
+            <Money cents={c.balance} className="text-lg font-bold" />
           </div>
           <div className="rounded-2xl bg-bg p-3">
-            <p className="text-xs font-extrabold text-muted uppercase">Já pagou</p>
-            <Money cents={c.totalPaid} className="text-lg font-black text-leaf-dark" />
+            <p className="text-xs font-semibold text-muted">Já pagou</p>
+            <Money cents={c.totalPaid} className="text-lg font-bold text-leaf-dark" />
           </div>
           <div className="rounded-2xl bg-bg p-3">
-            <p className="text-xs font-extrabold text-muted uppercase">Emprestado</p>
-            <Money cents={c.totalBorrowed} className="text-lg font-black text-sky-dark" />
+            <p className="text-xs font-semibold text-muted">Emprestado</p>
+            <Money cents={c.totalBorrowed} className="text-lg font-bold text-sky-dark" />
           </div>
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 [&>*]:min-w-0 lg:grid-cols-[1.3fr_1fr]">
         <section>
           <SectionTitle
             action={
@@ -197,7 +196,7 @@ export function ClientDetail() {
                     <Link to={`/emprestimos/${l.loan.id}`} className="block">
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <p className="font-black">
+                          <p className="font-bold">
                             <Money cents={l.loan.principal} /> <span className="font-bold text-muted">· {formatDate(l.loan.startDate, { day: "numeric", month: "short", year: "numeric" })}</span>
                           </p>
                           <p className="text-sm font-bold text-muted">
@@ -225,17 +224,17 @@ export function ClientDetail() {
             {payments.length === 0 ? (
               <p className="card p-5 font-bold text-muted">Ainda sem pagamentos.</p>
             ) : (
-              <ul className="card divide-y-2 divide-line">
+              <ul className="card divide-y divide-line">
                 {payments.slice(0, 30).map((p) => (
                   <li key={p.id} className="flex items-center justify-between gap-3 p-3">
                     <div>
-                      <p className="font-extrabold">{formatDate(p.date, { day: "numeric", month: "short", year: "numeric" })}</p>
+                      <p className="font-semibold">{formatDate(p.date, { day: "numeric", month: "short", year: "numeric" })}</p>
                       <p className="text-xs font-bold text-muted">
                         {PAYMENT_METHODS[p.method]}
                         {p.note ? ` · ${p.note}` : ""}
                       </p>
                     </div>
-                    <Money cents={p.amount} className="font-black text-leaf-dark" />
+                    <Money cents={p.amount} className="font-bold text-leaf-dark" />
                   </li>
                 ))}
               </ul>
@@ -253,12 +252,12 @@ export function ClientDetail() {
           >
             Ficha
           </SectionTitle>
-          <dl className="card divide-y-2 divide-line">
+          <dl className="card divide-y divide-line">
             {info
               .filter(([, v]) => v)
               .map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 p-3">
-                  <dt className="text-sm font-extrabold text-muted">{k}</dt>
+                  <dt className="text-sm font-semibold text-muted">{k}</dt>
                   <dd className="text-right font-bold">{v}</dd>
                 </div>
               ))}
@@ -269,7 +268,7 @@ export function ClientDetail() {
             </Button>
           )}
           {c.loans.length > 0 && (
-            <Link to={`/emprestimos?cliente=${c.client.id}`} className="mt-3 flex items-center gap-1 text-sm font-extrabold text-sky-dark">
+            <Link to={`/emprestimos?cliente=${c.client.id}`} className="mt-3 flex items-center gap-1 text-sm font-semibold text-sky-dark">
               Ver todos os empréstimos <ChevronRight className="size-4" />
             </Link>
           )}

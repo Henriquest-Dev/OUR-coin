@@ -8,8 +8,7 @@ import { addPeriods, annualRate, buildSchedule, interestFor } from "../../shared
 import { formatDate, formatMT, parseMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { ClientSheet } from "../components/forms.tsx";
-import { Avatar, Button, Field, GradeBadge, LinkButton, Money, ProgressBar, Segmented } from "../components/ui.tsx";
-import { Mascot } from "../components/Mascot.tsx";
+import { Avatar, Button, Field, GradeBadge, LinkButton, Money, ProgressBar, Segmented, StateIcon } from "../components/ui.tsx";
 
 const QUICK = [500, 1000, 2000, 5000, 10000, 20000];
 const STEPS = ["Cliente", "Valor", "Condições", "Rever"];
@@ -75,8 +74,8 @@ export function NewLoan() {
     ].join("\n");
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 py-10 text-center">
-        <Mascot mood="festa" size={150} />
-        <h1 className="text-3xl font-black text-leaf-dark">Empréstimo registado!</h1>
+        <StateIcon kind="ok"><Check strokeWidth={3} /></StateIcon>
+        <h1 className="text-3xl font-bold tracking-tight">Empréstimo registado!</h1>
         <p className="font-bold text-muted">
           {formatMT(principal)} para {client.client.name}. Primeira prestação em {formatDate(due, { day: "numeric", month: "long" })}.
         </p>
@@ -98,7 +97,7 @@ export function NewLoan() {
           {step > 0 ? <ArrowLeft strokeWidth={3} /> : <X strokeWidth={3} />}
         </button>
         <ProgressBar value={(step + 1) / STEPS.length} className="flex-1" />
-        <span className="text-sm font-black text-muted">
+        <span className="text-sm font-bold text-muted">
           {step + 1}/{STEPS.length}
         </span>
       </div>
@@ -107,16 +106,16 @@ export function NewLoan() {
         <motion.div key={step} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.2 }}>
           {step === 0 && (
             <section className="space-y-4">
-              <h1 className="text-2xl font-black">Para quem é o empréstimo?</h1>
+              <h1 className="text-2xl font-bold">Para quem é o empréstimo?</h1>
               <div className="relative">
                 <Search className="absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
                 <input className="field pl-12" placeholder="Procurar cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Procurar cliente" autoFocus />
               </div>
               <button type="button" onClick={() => setNewClient(true)} className="card card-press flex w-full items-center gap-3 border-dashed p-4 text-left">
-                <span className="grid size-11 place-items-center rounded-2xl border-b-4 border-grape-dark bg-grape text-white">
+                <span className="grid size-11 place-items-center rounded-2xl border-grape-dark bg-grape text-white">
                   <UserPlus strokeWidth={2.5} />
                 </span>
-                <span className="font-black">Novo cliente</span>
+                <span className="font-bold">Novo cliente</span>
               </button>
               <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto">
                 {clients.map((c) => (
@@ -130,7 +129,7 @@ export function NewLoan() {
                       className={`card card-press flex w-full items-center gap-3 p-3 text-left ${clientId === c.client.id ? "!border-sky bg-sky-soft" : ""}`}
                     >
                       <Avatar name={c.client.name} size={40} />
-                      <span className="min-w-0 flex-1 truncate font-black">{c.client.name}</span>
+                      <span className="min-w-0 flex-1 truncate font-bold">{c.client.name}</span>
                       {c.balance > 0 && <span className="text-sm font-bold text-muted">deve {formatMT(c.balance)}</span>}
                       <GradeBadge grade={c.grade} />
                     </button>
@@ -142,7 +141,7 @@ export function NewLoan() {
 
           {step === 1 && client && (
             <section className="space-y-5">
-              <h1 className="text-2xl font-black">Quanto vais emprestar a {client.client.name.split(" ")[0]}?</h1>
+              <h1 className="text-2xl font-bold">Quanto vais emprestar a {client.client.name.split(" ")[0]}?</h1>
               {(client.grade === "C" || client.grade === "D" || client.daysLate > 0) && (
                 <p className="flex items-start gap-2 rounded-2xl bg-coral-soft p-3 text-sm font-bold text-coral-dark">
                   <AlertTriangle className="size-5 shrink-0" />
@@ -150,12 +149,12 @@ export function NewLoan() {
                 </p>
               )}
               <div className="relative">
-                <input className="field py-5 pr-16 text-center text-4xl font-black" inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus aria-label="Valor" />
-                <span className="absolute top-1/2 right-5 -translate-y-1/2 text-xl font-black text-muted">MT</span>
+                <input className="field py-5 pr-16 text-center text-4xl font-bold" inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus aria-label="Valor" />
+                <span className="absolute top-1/2 right-5 -translate-y-1/2 text-xl font-bold text-muted">MT</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {QUICK.map((v) => (
-                  <button key={v} type="button" onClick={() => setAmount(String(v))} className="rounded-2xl border-2 border-b-4 border-line bg-white py-3 font-black hover:border-line-strong active:translate-y-0.5">
+                  <button key={v} type="button" onClick={() => setAmount(String(v))} className="rounded-full bg-white py-3 font-semibold shadow-sm hover:bg-lime-soft active:scale-95">
                     {formatMT(v * 100)}
                   </button>
                 ))}
@@ -169,7 +168,7 @@ export function NewLoan() {
 
           {step === 2 && (
             <section className="space-y-5">
-              <h1 className="text-2xl font-black">Como vai ser pago?</h1>
+              <h1 className="text-2xl font-bold">Como vai ser pago?</h1>
               <Field label="Frequência das prestações">
                 {() => (
                   <Segmented
@@ -210,33 +209,33 @@ export function NewLoan() {
 
           {step === 3 && client && (
             <section className="space-y-5">
-              <h1 className="text-2xl font-black">Confirma o acordo</h1>
+              <h1 className="text-2xl font-bold">Confirma o acordo</h1>
               <div className="card p-5">
                 <div className="flex items-center gap-3">
                   <Avatar name={client.client.name} />
-                  <p className="font-black">{client.client.name}</p>
+                  <p className="font-bold">{client.client.name}</p>
                 </div>
                 <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-2xl bg-sky-soft p-3">
-                    <p className="text-xs font-extrabold text-sky-dark uppercase">Empresta</p>
-                    <Money cents={principal} className="font-black" />
+                    <p className="text-xs font-semibold text-sky-dark">Empresta</p>
+                    <Money cents={principal} className="font-bold" />
                   </div>
                   <div className="rounded-2xl bg-sun-soft p-3">
-                    <p className="text-xs font-extrabold text-sun-dark uppercase">Juros</p>
-                    <Money cents={interest} className="font-black" />
+                    <p className="text-xs font-semibold text-sun-dark">Juros</p>
+                    <Money cents={interest} className="font-bold" />
                   </div>
                   <div className="rounded-2xl bg-leaf-soft p-3">
-                    <p className="text-xs font-extrabold text-leaf-dark uppercase">Recebe</p>
-                    <Money cents={principal + interest} className="font-black" />
+                    <p className="text-xs font-semibold text-leaf-dark">Recebe</p>
+                    <Money cents={principal + interest} className="font-bold" />
                   </div>
                 </div>
-                <ul className="mt-4 divide-y-2 divide-line">
+                <ul className="mt-4 divide-y divide-line">
                   {schedule.map((i) => (
                     <li key={i.n} className="flex justify-between py-2 font-bold">
                       <span>
                         {i.n}ª · {formatDate(i.dueDate, { weekday: "short", day: "numeric", month: "short" })}
                       </span>
-                      <Money cents={i.amount} className="font-black" />
+                      <Money cents={i.amount} className="font-bold" />
                     </li>
                   ))}
                 </ul>

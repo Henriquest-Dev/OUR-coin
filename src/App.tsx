@@ -5,8 +5,9 @@ import { auth } from "./lib/api.ts";
 import { DataProvider } from "./lib/store.tsx";
 import { QuickActionsProvider } from "./components/forms.tsx";
 import { Layout } from "./components/Layout.tsx";
-import { Mascot } from "./components/Mascot.tsx";
-import { Button } from "./components/ui.tsx";
+import { BrandMark } from "./components/Layout.tsx";
+import { Button, StateIcon } from "./components/ui.tsx";
+import { WifiOff } from "lucide-react";
 import { Home } from "./pages/Home.tsx";
 import { ClientDetail, Clients } from "./pages/Clients.tsx";
 import { LoanDetail, Loans } from "./pages/Loans.tsx";
@@ -19,14 +20,14 @@ function Loading({ error, retry }: { error?: string; retry: () => void }) {
   return (
     <div className="grid min-h-dvh place-items-center p-6 text-center">
       <div className="flex flex-col items-center gap-3">
-        <Mascot mood={error ? "preocupado" : "pensativo"} size={120} className={error ? "" : "animate-wobble"} />
+        {error ? <StateIcon kind="error"><WifiOff /></StateIcon> : <span className="animate-pulse"><BrandMark size={64} /></span>}
         {error ? (
           <>
             <p className="max-w-sm font-bold text-coral-dark">{error}</p>
             <Button onClick={retry}>Tentar outra vez</Button>
           </>
         ) : (
-          <p className="font-extrabold text-muted">A abrir o caderno…</p>
+          <p className="font-semibold text-muted">A abrir o Caderno…</p>
         )}
       </div>
     </div>

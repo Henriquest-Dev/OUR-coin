@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.10.0",
-    "@fontsource-variable/nunito": "^5.3.0",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@netlify/blobs": "11.1.9",
     "lucide-react": "^0.511.0",
     "motion": "^12.43.0",

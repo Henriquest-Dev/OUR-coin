@@ -6,7 +6,9 @@ Valores em meticais (MT), telefones +258, fuso horário de Maputo.
 
 ## O que tem
 
-- **Início ao estilo Duolingo:** o mascote Cofrinho, a meta do dia com anel de progresso e uma sequência 🔥 de dias com a cobrança toda feita.
+- **Início ao estilo das apps de banco modernas:** cartão escuro com o caixa (com botão para esconder valores), ações rápidas em círculos, a meta do dia num cartão lima e uma sequência 🔥 de dias com a cobrança toda feita.
+  - Análise com separadores: carteira por risco (gráfico em anel), fluxo dos últimos 30 dias e tendência dos últimos 6 meses.
+  - Próximos vencimentos em cartões deslizantes e um aviso inteligente sobre o estado do negócio.
   - Lista "Cobrar hoje" com botões **Lembrar** (WhatsApp) e **Recebi**.
   - Indicadores: caixa, dinheiro na rua, atrasos, lucro do mês e carteira em risco (PAR30).
 - **Clientes:** ficha completa (BI, morada, fiador, cobrador), histórico e nota de confiança A–D calculada pelo historial de pagamentos.
@@ -14,7 +16,7 @@ Valores em meticais (MT), telefones +258, fuso horário de Maputo.
   - Juros por prestação ou sobre o total, prestações diárias, semanais, quinzenais ou mensais.
   - Taxa anual equivalente sempre visível, com aviso quando é muito alta.
   - O acordo é enviado ao cliente por WhatsApp.
-  - Na ficha, as prestações aparecem num "caminho" ao estilo Duolingo.
+  - Na ficha, cada prestação aparece numa linha do tempo com o seu estado.
   - Multas só são adicionadas à mão e ficam visíveis no extrato.
   - Um empréstimo pode ser dado como perdido, cancelado ou reaberto.
 - **Pagamentos:** registados em segundos (Dinheiro, M-Pesa, e-Mola, mKesh, Banco), com recibo por WhatsApp.
