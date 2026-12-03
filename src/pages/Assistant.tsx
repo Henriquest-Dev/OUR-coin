@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { motion } from "motion/react";
-import { AlertCircle, Check, MessageCircle, RotateCcw, Send, Sun, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { AlertCircle, AudioLines, Check, MessageCircle, Mic, RotateCcw, Send, Sun, X } from "lucide-react";
 import { AssistantIcon } from "../components/brand.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
-import { runAi } from "../lib/api.ts";
+import { api, runAi } from "../lib/api.ts";
+import { VoiceMode } from "../components/VoiceMode.tsx";
 import { Button, IconBadge, LinkButton, Money, StateIcon } from "../components/ui.tsx";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
@@ -63,7 +64,8 @@ function Bubble({ who, children }: { who: "user" | "ai"; children: ReactNode }) 
 }
 
 export function Assistant() {
-  const { db, pf, aiEnabled, mutate } = useData();
+  const { db, pf, aiEnabled, voice, mutate } = useData();
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const initial = useRef(load());
   const [msgs, setMsgs] = useState<Msg[]>(initial.current.msgs ?? []);
@@ -82,20 +84,22 @@ export function Assistant() {
     end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [msgs, tools, busy]);
 
-  const ask = async (text: string) => {
-    if (busy) return;
-    setError(null);
-    // answer any pending tool calls from the last assistant turn first (required by the API)
+  /** Builds the next user turn: answers any pending tool calls first (the API requires it), then the text. */
+  const nextTurn = (text: string): Msg[] => {
     const last = msgs.at(-1);
     const pending = last?.role === "assistant" && Array.isArray(last.content) ? (last.content.filter((b) => b.type === "tool_use") as { id: string }[]) : [];
     const results: Block[] = pending.map((t) => ({ type: "tool_result", tool_use_id: t.id, content: tools[t.id] ?? "O cartão foi mostrado ao dono, que ainda não agiu." }));
-    const userMsg: Msg = { role: "user", content: results.length ? [...results, { type: "text", text }] : text };
-    const next = [...msgs, userMsg];
+    return [...msgs, { role: "user", content: results.length ? [...results, { type: "text", text }] : text }];
+  };
+
+  const ask = async (text: string) => {
+    if (busy) return;
+    setError(null);
+    const next = nextTurn(text);
     setMsgs(next);
     setInput("");
     setBusy(true);
     try {
-      // the full assistant content (incl. thinking blocks) is kept verbatim: history stays append-only
       const r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next });
       setMsgs((m) => [...m, { role: "assistant", content: r.content }]);
     } catch (e) {
@@ -104,6 +108,26 @@ export function Assistant() {
       setInput(text);
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Voice turn: fast synchronous reply (no background job), shared with the chat history. */
+  const askVoice = async (text: string): Promise<{ text: string; hasTools: boolean } | null> => {
+    const next = nextTurn(text);
+    setMsgs(next);
+    try {
+      const r = await api.voiceReply(next);
+      const content = r.content as Block[];
+      setMsgs((m) => [...m, { role: "assistant", content }]);
+      const spoken = content
+        .filter((b) => b.type === "text")
+        .map((b) => (b as { text: string }).text)
+        .join(" ");
+      return { text: spoken || "Deixei uma proposta no ecrã.", hasTools: content.some((b) => b.type === "tool_use") };
+    } catch (e) {
+      setMsgs(next.slice(0, -1));
+      setError((e as Error).message);
+      return { text: (e as Error).message, hasTools: false };
     }
   };
 
@@ -229,7 +253,7 @@ export function Assistant() {
         <StateIcon kind="empty"><AssistantIcon /></StateIcon>
         <h1 className="text-2xl font-bold">O assistente está a dormir</h1>
         <p className="font-bold text-muted">
-          Para o ligar, adiciona a variável <code className="rounded bg-bg px-1">ANTHROPIC_API_KEY</code> no Netlify (Site configuration → Environment variables) e faz um novo deploy.
+          Para o ligar, adiciona a variável <code className="rounded bg-bg px-1">OPENROUTER_API_KEY</code> no Netlify (Site configuration → Environment variables) e faz um novo deploy.
         </p>
         <p className="text-sm font-bold text-muted">Enquanto isso, o resumo do dia continua disponível no Início.</p>
       </div>
@@ -248,11 +272,18 @@ export function Assistant() {
             <p className="text-sm font-bold text-muted">Clientes, cobranças, caixa e lucro</p>
           </div>
         </div>
-        {msgs.length > 0 && (
-          <Button tone="white" small onClick={reset}>
-            <RotateCcw className="size-4" /> Nova
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {msgs.length > 0 && (
+            <Button tone="white" small onClick={reset} aria-label="Nova conversa">
+              <RotateCcw className="size-4" /> <span className="hidden sm:inline">Nova</span>
+            </Button>
+          )}
+          {voice.tts && (
+            <Button tone="sky" small onClick={() => setVoiceOpen(true)}>
+              <AudioLines className="size-4" /> Falar
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 space-y-4 pb-4">
@@ -323,10 +354,19 @@ export function Assistant() {
 
       <form onSubmit={submit} className="sticky bottom-28 flex gap-2 rounded-full bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.25)] lg:bottom-4">
         <input className="min-w-0 flex-1 rounded-full px-4 font-medium outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => setInput(e.target.value)} disabled={busy} aria-label="Mensagem para o assistente" />
-        <Button type="submit" tone="grape" small disabled={busy || !input.trim()} aria-label="Enviar">
-          <Send className="size-5" strokeWidth={3} />
-        </Button>
+        {voice.tts && !input.trim() ? (
+          <Button tone="sky" small onClick={() => setVoiceOpen(true)} aria-label="Conversa por voz">
+            <Mic className="size-5" />
+          </Button>
+        ) : (
+          <Button type="submit" tone="grape" small disabled={busy || !input.trim()} aria-label="Enviar">
+            <Send className="size-5" strokeWidth={3} />
+          </Button>
+        )}
       </form>
+      <AnimatePresence>
+        {voiceOpen && <VoiceMode onClose={() => setVoiceOpen(false)} ask={askVoice} serverStt={voice.stt} onShowChat={() => setVoiceOpen(false)} />}
+      </AnimatePresence>
     </div>
   );
 }

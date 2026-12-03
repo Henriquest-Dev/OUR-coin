@@ -6,8 +6,11 @@ import { storageFromEnv } from "../../server/select.ts";
 const env = (): ApiEnv => ({
   APP_PASSWORD: Netlify.env.get("APP_PASSWORD"),
   SESSION_SECRET: Netlify.env.get("SESSION_SECRET"),
-  ANTHROPIC_API_KEY: Netlify.env.get("ANTHROPIC_API_KEY"),
+  OPENROUTER_API_KEY: Netlify.env.get("OPENROUTER_API_KEY"),
   AI_MODEL: Netlify.env.get("AI_MODEL"),
+  TTS_MODEL: Netlify.env.get("TTS_MODEL"),
+  OPENROUTER_STT_MODEL: Netlify.env.get("OPENROUTER_STT_MODEL"),
+  URL: Netlify.env.get("URL"),
 });
 
 export default async (req: Request) => {

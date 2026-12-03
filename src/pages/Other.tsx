@@ -181,7 +181,7 @@ export function SettingsPage() {
       </section>
       <section className="card flex items-center gap-4 p-5">
         <span className={`size-3 rounded-full ${aiEnabled ? "bg-leaf" : "bg-coral"}`} />
-        <p className="font-bold">{aiEnabled ? "Assistente ligado." : "Assistente desligado: falta ANTHROPIC_API_KEY no Netlify."}</p>
+        <p className="font-bold">{aiEnabled ? "Assistente ligado." : "Assistente desligado: falta OPENROUTER_API_KEY no Netlify."}</p>
       </section>
       <div className="flex flex-wrap gap-3">
         <Button type="submit">Guardar</Button>

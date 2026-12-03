@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
-import { buildSnapshot, validateAiRequest } from "./ai.ts";
+import { buildSnapshot, toOpenAI, validateAiRequest } from "./ai.ts";
 import { emptyDb } from "../shared/types.ts";
 
 describe("ai", () => {
@@ -17,5 +17,18 @@ describe("ai", () => {
     expect(() => validateAiRequest({ kind: "chat", messages: [] })).toThrow();
     expect(() => validateAiRequest({ kind: "chat", messages: [{ role: "system", content: "x" }] })).toThrow();
     expect(validateAiRequest({ kind: "chat", messages: [{ role: "user", content: "olá" }] }).kind).toBe("chat");
+  });
+  it("converts block history to OpenAI messages, including tool calls and results", () => {
+    const out = toOpenAI([
+      { role: "user", content: "Lembra a Ana" },
+      { role: "assistant", content: [{ type: "text", text: "Feito." }, { type: "tool_use", id: "t1", name: "draft_whatsapp", input: { phone: "258841234567" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "Enviado" }, { type: "text", text: "Obrigado" }] },
+    ]);
+    expect(out).toEqual([
+      { role: "user", content: "Lembra a Ana" },
+      { role: "assistant", content: "Feito.", tool_calls: [{ id: "t1", type: "function", function: { name: "draft_whatsapp", arguments: '{"phone":"258841234567"}' } }] },
+      { role: "tool", tool_call_id: "t1", content: "Enviado" },
+      { role: "user", content: "Obrigado" },
+    ]);
   });
 });

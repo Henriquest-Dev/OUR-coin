@@ -1,14 +1,24 @@
 import { applyMutation } from "./mutations.ts";
 import { issueToken, safeEqual, signInternal, verifyToken } from "./auth.ts";
 import { HttpError, updateDb, type Storage } from "./storage.ts";
-import { runAiJob, validateAiRequest, DEFAULT_MODEL } from "./ai.ts";
+import { AiError, complete, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
 export interface ApiEnv {
   APP_PASSWORD?: string;
   SESSION_SECRET?: string;
-  ANTHROPIC_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
   AI_MODEL?: string;
+  TTS_MODEL?: string;
+  OPENROUTER_STT_MODEL?: string;
+  /** public URL of the site (Netlify sets URL) */
+  URL?: string;
 }
+
+export function aiConfig(env: ApiEnv): AiConfig {
+  return { apiKey: env.OPENROUTER_API_KEY, model: env.AI_MODEL, ttsModel: env.TTS_MODEL, sttModel: env.OPENROUTER_STT_MODEL, siteUrl: env.URL };
+}
+
+const AI_OFF = "A IA não está configurada: falta OPENROUTER_API_KEY nas variáveis de ambiente do Netlify.";
 
 export interface ApiDeps {
   store: Storage;
@@ -48,7 +58,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
 
     if (path === "/db" && req.method === "GET") {
       const { db } = await store.readDb();
-      return json({ db, ai: Boolean(env.ANTHROPIC_API_KEY), storage: store.kind });
+      return json({ db, ai: Boolean(env.OPENROUTER_API_KEY), voice: { tts: Boolean(env.OPENROUTER_API_KEY), stt: Boolean(env.OPENROUTER_API_KEY && env.OPENROUTER_STT_MODEL) }, storage: store.kind });
     }
 
     if (path === "/mutate" && req.method === "POST") {
@@ -62,7 +72,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     }
 
     if (path === "/ai/ask" && req.method === "POST") {
-      if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "A IA não está configurada: falta ANTHROPIC_API_KEY nas variáveis de ambiente do Netlify.");
+      if (!env.OPENROUTER_API_KEY) throw new HttpError(503, AI_OFF);
       let request;
       try {
         request = validateAiRequest(await req.json());
@@ -82,9 +92,39 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       return json({ status: job.status, result: job.result, error: job.error });
     }
 
+    /* ── voice: short synchronous calls so the conversation feels live ── */
+
+    if (path === "/voice/reply" && req.method === "POST") {
+      if (!env.OPENROUTER_API_KEY) throw new HttpError(503, AI_OFF);
+      const body = (await req.json().catch(() => ({}))) as { messages?: unknown };
+      let messages;
+      try {
+        messages = validateMessages(body.messages);
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
+      const { db } = await store.readDb();
+      return json(await complete(aiConfig(env), db, messages, { voice: true }));
+    }
+
+    if (path === "/voice/speak" && req.method === "POST") {
+      if (!env.OPENROUTER_API_KEY) throw new HttpError(503, AI_OFF);
+      const { text, voice } = (await req.json().catch(() => ({}))) as { text?: string; voice?: string };
+      if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "Texto vazio");
+      const audio = await speak(aiConfig(env), text, voice === "masculina" ? "masculina" : ("feminina" as VoiceGender));
+      return new Response(audio, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
+    }
+
+    if (path === "/voice/transcribe" && req.method === "POST") {
+      const { audio, format } = (await req.json().catch(() => ({}))) as { audio?: string; format?: string };
+      if (typeof audio !== "string" || audio.length > 8_000_000) throw new HttpError(400, "Áudio inválido ou demasiado longo");
+      return json({ text: await transcribe(aiConfig(env), audio, format === "mp3" ? "mp3" : "wav") });
+    }
+
     throw new HttpError(404, "Rota não encontrada");
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if (e instanceof AiError) return json({ error: e.message }, 502);
     console.error(e);
     return json({ error: "Erro interno. Tente outra vez." }, 500);
   }
@@ -95,5 +135,5 @@ export async function handleAiWorker(req: Request, store: Storage, env: ApiEnv):
   const jobId = req.headers.get("x-job-id") ?? "";
   const sig = req.headers.get("x-job-sig") ?? "";
   if (!env.SESSION_SECRET || !jobId || !(await safeEqual(sig, await signInternal(env.SESSION_SECRET, jobId), env.SESSION_SECRET))) return;
-  await runAiJob(store, jobId, env.ANTHROPIC_API_KEY, env.AI_MODEL || DEFAULT_MODEL);
+  await runAiJob(store, jobId, aiConfig(env));
 }

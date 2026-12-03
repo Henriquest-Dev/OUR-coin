@@ -1,11 +1,13 @@
-import Anthropic from "@anthropic-ai/sdk";
 import type { Db } from "../shared/types.ts";
 import { EXPENSE_CATEGORIES, FREQUENCIES, PAYMENT_METHODS } from "../shared/types.ts";
 import { buildPortfolio, collectorStats, dueToday, isOpen, kpis, mission, monthReport, upcoming } from "../shared/finance.ts";
 import { addDays, monthOf, today } from "../shared/format.ts";
 import type { AiJob, Storage } from "./storage.ts";
 
-export const DEFAULT_MODEL = "claude-opus-5-5";
+/** Defaults — all overridable with environment variables (see README). */
+export const DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
+export const DEFAULT_TTS_MODEL = "fish-audio/s3-pro:free";
+const OPENROUTER = "https://openrouter.ai/api/v1";
 
 const mt = (cents: number) => Math.round(cents) / 100;
 
@@ -102,6 +104,7 @@ const SYSTEM = `És o assistente de gestão do OurCoin, uma app usada por um peq
 O que fazes:
 - Respondes a perguntas sobre clientes, empréstimos, pagamentos, atrasos, caixa, despesas, cobradores e lucro, usando SÓ os dados do bloco <dados>. Se um dado não estiver lá, diz que não tens essa informação. Nunca inventes números.
 - Fazes contas e resumos (ex.: quem pagar primeiro, quanto entra esta semana, quem tem risco).
+- Os campos "id" servem só para as ferramentas: nunca os mostres ao dono; refere-te aos clientes pelo nome.
 - Escreves mensagens de WhatsApp com a ferramenta draft_whatsapp. Lembretes de cobrança são sempre educados e respeitosos: sem ameaças, sem humilhação, sem expor a dívida a terceiros, sem pressão sobre familiares ou fiadores. Se te pedirem uma mensagem ameaçadora ou para envergonhar alguém, recusa com simpatia e oferece uma versão firme mas respeitosa.
 - Quando o dono te pede para registar um pagamento ou uma despesa, usa propose_payment ou propose_expense. Isto só cria uma proposta: o dono confirma na app. Nunca digas que já ficou registado.
 - No "resumo do dia", segue esta ordem: dinheiro de hoje e meta; quem cobrar hoje (mais atrasados primeiro); próximos dias; alertas (atrasos longos, caixa baixo, PAR30 alto); 1–2 sugestões concretas. Termina com uma chamada a draft_whatsapp para o número do dono, com o resumo pronto a enviar, se o dono tiver WhatsApp configurado.
@@ -109,13 +112,36 @@ O que fazes:
 Formato: frases curtas, listas com "•", valores como "1 250 MT", datas como "3 dez". Sem tabelas Markdown. Não uses emojis, exceto nas mensagens de WhatsApp para clientes (no máximo um).
 Não dás aconselhamento jurídico; se o dono perguntar sobre juros muito altos ou cobrança, lembra que deve confirmar as regras com um jurista ou o Banco de Moçambique.`;
 
-const TOOLS: Anthropic.Beta.BetaTool[] = [
+const VOICE_RULES = `MODO DE VOZ: a tua resposta vai ser lida em voz alta.
+- Responde em no máximo 3 frases curtas (até 60 palavras), faladas de forma natural. Para listas longas, diz só os 2 ou 3 mais importantes e oferece mais detalhe.
+- Nada de listas, "•", asteriscos, markdown, emojis ou tabelas.
+- Escreve valores como "3 466 meticais" e datas como "3 de dezembro".
+- Só digas que deixaste algo no ecrã se tiveres mesmo chamado uma ferramenta (mensagem de WhatsApp, pagamento, despesa); nesse caso diz numa frase que a proposta está no ecrã para confirmar.
+- Nunca leias códigos internos (ids como "l2" ou "c5"); usa o nome do cliente e o valor.`;
+
+/* ───────────── message model (the client stores these blocks) ───────────── */
+
+export type Block =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
+  | { type: "tool_result"; tool_use_id: string; content: string };
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string | Block[];
+}
+
+interface Tool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+const TOOLS: Tool[] = [
   {
     name: "draft_whatsapp",
     description:
       "Prepara uma mensagem de WhatsApp para o dono enviar com um toque (abre o WhatsApp com o texto escrito). Use para lembretes a clientes, recibos, mensagens a cobradores ou o resumo para o próprio dono. Uma chamada por destinatário.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
@@ -129,8 +155,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "propose_payment",
     description: "Propõe registar um pagamento recebido num empréstimo. O dono confirma na app antes de ficar registado.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
@@ -146,8 +171,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "propose_expense",
     description: "Propõe registar uma despesa do negócio. O dono confirma na app antes de ficar registada.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
@@ -161,69 +185,190 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
-export type AiRequest = { kind: "chat"; messages: Anthropic.Beta.BetaMessageParam[] } | { kind: "briefing" };
+export interface AiConfig {
+  apiKey?: string;
+  model?: string;
+  ttsModel?: string;
+  sttModel?: string;
+  /** public site URL, sent to OpenRouter for attribution */
+  siteUrl?: string;
+}
 
-export function validateAiRequest(body: unknown): AiRequest {
-  const b = body as { kind?: string; messages?: unknown };
-  if (b?.kind === "briefing") return { kind: "briefing" };
-  if (b?.kind !== "chat" || !Array.isArray(b.messages)) throw new Error("Pedido inválido");
-  const msgs = b.messages as { role?: string; content?: unknown }[];
+export type AiRequest = { kind: "chat"; messages: ChatMessage[] } | { kind: "briefing" };
+
+export function validateMessages(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) throw new Error("Pedido inválido");
+  const msgs = raw as { role?: string; content?: unknown }[];
   if (msgs.length === 0 || msgs.length > 80) throw new Error("A conversa está demasiado longa. Comece uma nova conversa.");
   if (JSON.stringify(msgs).length > 400_000) throw new Error("A conversa está demasiado longa. Comece uma nova conversa.");
   for (const m of msgs) if ((m.role !== "user" && m.role !== "assistant") || m.content == null) throw new Error("Mensagem inválida");
   if (msgs.at(-1)!.role !== "user") throw new Error("A última mensagem tem de ser do utilizador");
-  return { kind: "chat", messages: msgs as Anthropic.Beta.BetaMessageParam[] };
+  return msgs as ChatMessage[];
 }
+
+export function validateAiRequest(body: unknown): AiRequest {
+  const b = body as { kind?: string; messages?: unknown };
+  if (b?.kind === "briefing") return { kind: "briefing" };
+  if (b?.kind !== "chat") throw new Error("Pedido inválido");
+  return { kind: "chat", messages: validateMessages(b.messages) };
+}
+
+/* ───────────── OpenRouter (OpenAI-compatible) ───────────── */
+
+type OAMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+/** Our block history → OpenAI chat messages. */
+export function toOpenAI(messages: ChatMessage[]): OAMessage[] {
+  const out: OAMessage[] = [];
+  for (const m of messages) {
+    const blocks: Block[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+    if (m.role === "assistant") {
+      const text = blocks.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map((b) => b.text).join("\n");
+      const calls = blocks.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
+      out.push({
+        role: "assistant",
+        content: text || null,
+        ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) } })) } : {}),
+      });
+    } else {
+      for (const b of blocks) if (b.type === "tool_result") out.push({ role: "tool", tool_call_id: b.tool_use_id, content: String(b.content) });
+      const text = blocks.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map((b) => b.text).join("\n");
+      if (text) out.push({ role: "user", content: text });
+    }
+  }
+  return out;
+}
+
+function parseArgs(raw: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(raw || "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Strips leftovers some models leave in visible text (thinking tags, markdown emphasis in voice). */
+function cleanText(t: string, voice: boolean): string {
+  let s = t.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  if (voice) s = s.replace(/[*_#`•]/g, "").replace(/\n+/g, " ").trim();
+  return s;
+}
+
+export class AiError extends Error {}
+
+async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  if (!cfg.apiKey) throw new AiError("A IA não está configurada: falta a variável OPENROUTER_API_KEY no Netlify.");
+  let res: Response;
+  try {
+    res = await fetch(`${OPENROUTER}${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${cfg.apiKey}`,
+        "content-type": "application/json",
+        "x-title": "OurCoin",
+        ...(cfg.siteUrl ? { "http-referer": cfg.siteUrl } : {}),
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch {
+    throw new AiError("Não foi possível contactar a IA. Tente outra vez.");
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    const m = err.error?.message ?? "";
+    if (res.status === 401) throw new AiError("A chave da IA (OPENROUTER_API_KEY) é inválida.");
+    if (res.status === 402) throw new AiError("A conta do OpenRouter não tem saldo para este modelo.");
+    if (res.status === 429) throw new AiError("O modelo gratuito está com muitos pedidos. Tente daqui a um minuto.");
+    throw new AiError(`Erro da IA (${res.status})${m ? `: ${m.slice(0, 160)}` : ""}`);
+  }
+  return res;
+}
+
+export interface ModelReply {
+  content: Block[];
+  stop_reason: string;
+}
+
+/** One assistant turn: returns text and tool calls as blocks (tools are executed by the owner in the app). */
+export async function complete(cfg: AiConfig, db: Db, messages: ChatMessage[], opts: { voice?: boolean } = {}): Promise<ModelReply> {
+  const system = `${SYSTEM}${opts.voice ? `\n\n${VOICE_RULES}` : ""}\n\n<dados>\n${buildSnapshot(db)}\n</dados>`;
+  const res = await openrouter(cfg, "/chat/completions", {
+    model: cfg.model || DEFAULT_MODEL,
+    messages: [{ role: "system", content: system }, ...toOpenAI(messages)],
+    tools: TOOLS.map((t) => ({ type: "function", function: t })),
+    tool_choice: "auto",
+    max_tokens: opts.voice ? 400 : 4000,
+    // voice needs a fast first word; text chat can afford to think
+    reasoning: opts.voice ? { enabled: false } : { effort: "medium", exclude: true },
+  });
+  const data = (await res.json()) as {
+    choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
+    error?: { message?: string };
+  };
+  const msg = data.choices?.[0]?.message;
+  if (!msg) throw new AiError(data.error?.message ? `Erro da IA: ${data.error.message.slice(0, 160)}` : "A IA não devolveu resposta. Tente outra vez.");
+  const content: Block[] = [];
+  const text = cleanText(msg.content ?? "", !!opts.voice);
+  if (text) content.push({ type: "text", text });
+  for (const c of msg.tool_calls ?? []) {
+    if (TOOLS.some((t) => t.name === c.function.name)) content.push({ type: "tool_use", id: c.id || crypto.randomUUID(), name: c.function.name, input: parseArgs(c.function.arguments) });
+  }
+  if (!content.length) content.push({ type: "text", text: "Desculpa, não consegui responder. Podes repetir?" });
+  return { content, stop_reason: data.choices?.[0]?.finish_reason ?? "stop" };
+}
+
+/* ───────────── voice ───────────── */
+
+export type VoiceGender = "masculina" | "feminina";
+const VOICE_STYLE: Record<VoiceGender, string> = {
+  masculina: "Voz masculina adulta, grave, calma e confiante. Português com sotaque de Moçambique, ritmo natural de conversa.",
+  feminina: "Voz feminina adulta, calorosa, clara e simpática. Português com sotaque de Moçambique, ritmo natural de conversa.",
+};
+
+/** Text → speech (MP3 bytes). One sentence or short paragraph per call keeps latency low. */
+export async function speak(cfg: AiConfig, text: string, voice: VoiceGender): Promise<ArrayBuffer> {
+  const input = cleanText(text, true).slice(0, 600);
+  if (!input) throw new AiError("Texto vazio");
+  const res = await openrouter(cfg, "/audio/speech", {
+    model: cfg.ttsModel || DEFAULT_TTS_MODEL,
+    input,
+    instructions: VOICE_STYLE[voice],
+    response_format: "mp3",
+  });
+  return res.arrayBuffer();
+}
+
+/** Speech → text on the server (needs a paid STT model; the browser's recogniser is used otherwise). */
+export async function transcribe(cfg: AiConfig, audioBase64: string, format: "wav" | "mp3"): Promise<string> {
+  if (!cfg.sttModel) throw new AiError("A transcrição no servidor está desligada (defina OPENROUTER_STT_MODEL).");
+  const res = await openrouter(cfg, "/audio/transcriptions", { model: cfg.sttModel, input_audio: { data: audioBase64, format }, language: "pt" });
+  const d = (await res.json()) as { text?: string };
+  return (d.text ?? "").trim();
+}
+
+/* ───────────── background job (text chat) ───────────── */
 
 const BRIEFING_PROMPT = "Faz o resumo do dia de hoje para mim.";
 
 /** Runs one AI job end-to-end and stores the result. Never throws (errors are stored on the job). */
-export async function runAiJob(store: Storage, jobId: string, apiKey: string | undefined, model = DEFAULT_MODEL): Promise<void> {
+export async function runAiJob(store: Storage, jobId: string, cfg: AiConfig): Promise<void> {
   const job = await store.getJob(jobId);
   if (!job || job.status !== "pendente") return;
   const finish = (patch: Partial<AiJob>) => store.setJob({ ...job, request: undefined, ...patch });
   try {
-    if (!apiKey) throw new Error("A IA não está configurada: falta a variável ANTHROPIC_API_KEY no Netlify.");
     const req = job.request as AiRequest;
     const { db } = await store.readDb();
-    const messages: Anthropic.Beta.BetaMessageParam[] = req.kind === "briefing" ? [{ role: "user", content: BRIEFING_PROMPT }] : req.messages;
-
-    const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 10 * 60 * 1000 });
-    const supportsFallback = /^claude-(opus|sonnet-5-5|fable)/.test(model);
-    const response = await client.beta.messages.create({
-      model,
-      max_tokens: 16000,
-      ...(supportsFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-      output_config: { effort: "low" },
-      system: [
-        { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
-        { type: "text", text: `<dados>\n${buildSnapshot(db)}\n</dados>`, cache_control: { type: "ephemeral" } },
-      ],
-      tools: TOOLS,
-      messages,
-    });
-
-    if (response.stop_reason === "refusal") {
-      await finish({ status: "erro", error: "O assistente não pode ajudar com este pedido. Tente reformular." });
-      return;
-    }
-    await finish({
-      status: "pronto",
-      result: { content: response.content, stop_reason: response.stop_reason, prompt: req.kind === "briefing" ? BRIEFING_PROMPT : undefined },
-    });
+    const messages: ChatMessage[] = req.kind === "briefing" ? [{ role: "user", content: BRIEFING_PROMPT }] : req.messages;
+    const reply = await complete(cfg, db, messages);
+    await finish({ status: "pronto", result: { content: reply.content, stop_reason: reply.stop_reason } });
   } catch (e) {
-    const msg =
-      e instanceof Anthropic.AuthenticationError
-        ? "A chave da IA (ANTHROPIC_API_KEY) é inválida."
-        : e instanceof Anthropic.RateLimitError
-          ? "A IA está com muitos pedidos. Tente daqui a um minuto."
-          : e instanceof Anthropic.APIError
-            ? `Erro da IA (${e.status ?? "rede"}). Tente outra vez.`
-            : e instanceof Error
-              ? e.message
-              : "Erro desconhecido";
     console.error("AI job failed", jobId, e);
-    await finish({ status: "erro", error: msg });
+    await finish({ status: "erro", error: e instanceof AiError ? e.message : "A IA falhou. Tente outra vez." });
   }
 }
 

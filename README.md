@@ -25,7 +25,7 @@ Valores em meticais (MT), telefones +258, fuso horário de Maputo.
   - Exportação CSV de pagamentos e empréstimos.
   - Cópia de segurança e restauro dos dados.
 - **Equipa:** cobradores com comissão, clientes atribuídos e a lista de cobrança do dia enviada por WhatsApp.
-- **Assistente IA (Claude):** responde a perguntas sobre os dados reais e faz o resumo do dia.
+- **Assistente assistente (OpenRouter):** responde a perguntas sobre os dados reais e faz o resumo do dia.
   - Escreve lembretes e mensagens com um botão para abrir no WhatsApp.
   - Propõe pagamentos e despesas que tu confirmas com um toque; nunca regista nada sozinho.
 - **Resumo do dia no teu WhatsApp:** funciona mesmo sem IA.
@@ -70,22 +70,28 @@ Em **Site configuration → Environment variables**, cria:
 | --- | --- | --- |
 | `APP_PASSWORD` | sim | A palavra-passe para entrar na app. |
 | `SESSION_SECRET` | sim | Um texto aleatório e longo (32+ caracteres). Assina as sessões. Gera um, por exemplo, com `openssl rand -hex 32`. |
-| `ANTHROPIC_API_KEY` | para o assistente | Chave da API da Anthropic (console.anthropic.com). Sem ela, a app funciona toda menos o assistente. |
-| `AI_MODEL` | não | Modelo do assistente. Por defeito `claude-opus-5-5`. Para gastar menos, usa `claude-haiku-5-5`. |
+| `OPENROUTER_API_KEY` | para o assistente | Chave da API do OpenRouter (openrouter.ai/keys). Sem ela, a app funciona toda menos o assistente e a voz. |
+| `AI_MODEL` | não | Modelo do assistente. Por defeito `nvidia/nemotron-3-ultra-550b-a55b:free`. |
+| `TTS_MODEL` | não | Modelo de voz. Por defeito `fish-audio/s3-pro:free`. |
+| `OPENROUTER_STT_MODEL` | não | Transcrição no servidor, para navegadores sem reconhecimento de voz (ex.: `openai/whisper-large-v3-turbo`). Exige saldo no OpenRouter. |
 | `DATABASE_URL` | não | Só se usares um Postgres que não seja a Netlify DB. |
 
 Depois de criares as variáveis, faz **Deploys → Trigger deploy**.
 
 Sobre o assistente:
-- Cada pergunta envia ao modelo um resumo dos dados do negócio (cerca de 6 mil tokens para 20 clientes).
-- As respostas correm numa função em segundo plano (até 15 min).
-- Está ligado o *fallback* automático da Anthropic: se o modelo principal recusar um pedido, outro modelo responde.
+- Usa o **NVIDIA Nemotron 3 Ultra** (gratuito) através do OpenRouter. Cada pergunta envia ao modelo um resumo dos dados do negócio.
+- No chat escrito, as respostas correm numa função em segundo plano (até 15 min).
+- **Conversa por voz:** no ecrã do Assistente, carrega em **Falar**.
+  - Falas, o navegador transcreve (Chrome, Edge, Safari), o modelo responde em modo rápido e a resposta é lida em voz alta pelo **Fish Audio S3 Pro**, frase a frase.
+  - Quando acaba de falar, volta a ouvir sozinho; tocar no círculo interrompe.
+  - Há **voz feminina e masculina**, escolhidas no topo do ecrã; a escolha fica guardada no aparelho.
+  - Sem microfone ou noutro navegador, podes escrever e ouvir a resposta.
 
 ## Desenvolver localmente
 
 ```bash
 npm install
-cp .env.example .env     # opcional: APP_PASSWORD, SESSION_SECRET, ANTHROPIC_API_KEY
+cp .env.example .env     # opcional: APP_PASSWORD, SESSION_SECRET, OPENROUTER_API_KEY
 npm run dev              # http://localhost:5173 — palavra-passe por defeito: ourcoin
 node --experimental-strip-types dev/seed.ts   # (opcional) dados de demonstração em .data/
 npm test                 # testes da lógica financeira e da API
@@ -100,7 +106,7 @@ Em desenvolvimento, a API corre dentro do Vite e os dados ficam em `.data/db.jso
 
 ```
 shared/      domínio partilhado: tipos, cálculo de prestações/juros/atrasos, indicadores, mensagens de WhatsApp
-server/      API (login, dados, validação com zod), armazenamento (PostgreSQL / Netlify Blobs / ficheiro), assistente (Claude)
+server/      API (login, dados, validação com zod), armazenamento (PostgreSQL / Netlify Blobs / ficheiro), assistente (OpenRouter: Nemotron + Fish Audio)
 netlify/functions/api.mts      /api/*  — API principal
 netlify/functions/ai-run.mts   função em segundo plano que fala com a IA
 src/         interface React (páginas em src/pages, componentes em src/components)

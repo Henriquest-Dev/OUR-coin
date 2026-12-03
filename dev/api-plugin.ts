@@ -1,13 +1,13 @@
 import type { Plugin } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleApi } from "../server/api.ts";
-import { runAiJob, DEFAULT_MODEL } from "../server/ai.ts";
+import { aiConfig, handleApi } from "../server/api.ts";
+import { runAiJob } from "../server/ai.ts";
 import { fileStorage } from "../server/storage.ts";
 import { databaseUrl, pgStorage } from "../server/pgStorage.ts";
 
 /**
  * Local development: serves /api/* from the same handler Netlify uses, with data in .data/
- * and AI jobs run in-process. Reads APP_PASSWORD, SESSION_SECRET, ANTHROPIC_API_KEY from .env.
+ * and AI jobs run in-process. Reads APP_PASSWORD, SESSION_SECRET, OPENROUTER_API_KEY (and optional DATABASE_URL, AI_MODEL, TTS_MODEL) from .env.
  */
 export function devApi(env: Record<string, string>): Plugin {
   return {
@@ -18,8 +18,10 @@ export function devApi(env: Record<string, string>): Plugin {
       const apiEnv = {
         APP_PASSWORD: env.APP_PASSWORD ?? "ourcoin",
         SESSION_SECRET: env.SESSION_SECRET ?? "dev-secret-change-me-please",
-        ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
+        OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
         AI_MODEL: env.AI_MODEL,
+        TTS_MODEL: env.TTS_MODEL,
+        OPENROUTER_STT_MODEL: env.OPENROUTER_STT_MODEL,
       };
       server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next) => {
         if (!req.url?.startsWith("/api/")) return next();
@@ -34,7 +36,7 @@ export function devApi(env: Record<string, string>): Plugin {
           store,
           env: apiEnv,
           startAiJob: async (jobId) => {
-            void runAiJob(store, jobId, apiEnv.ANTHROPIC_API_KEY, apiEnv.AI_MODEL || DEFAULT_MODEL);
+            void runAiJob(store, jobId, aiConfig(apiEnv));
           },
         });
         res.statusCode = response.status;

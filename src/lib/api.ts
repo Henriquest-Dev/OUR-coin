@@ -53,9 +53,23 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   login: (password: string) => request<{ token: string }>("/login", { password }),
-  db: () => request<{ db: Db; ai: boolean; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
+  db: () => request<{ db: Db; ai: boolean; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
   aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),
+  voiceReply: (messages: unknown[]) => request<{ content: unknown[] }>("/voice/reply", { messages }),
+  voiceTranscribe: (audio: string, format: "wav" | "mp3") => request<{ text: string }>("/voice/transcribe", { audio, format }),
+  /** MP3 bytes for one sentence */
+  voiceSpeak: async (text: string, voice: "masculina" | "feminina", signal?: AbortSignal): Promise<Blob> => {
+    const token = auth.get();
+    const res = await fetch("/api/voice/speak", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ text, voice }),
+      signal,
+    });
+    if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Erro ${res.status}`);
+    return res.blob();
+  },
   aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; error?: string }>(`/ai/job/${id}`),
 };
 

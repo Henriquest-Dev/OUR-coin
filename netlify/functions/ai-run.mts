@@ -6,8 +6,9 @@ import { storageFromEnv } from "../../server/select.ts";
 export default async (req: Request) => {
   await handleAiWorker(req, await storageFromEnv((k) => Netlify.env.get(k)), {
     SESSION_SECRET: Netlify.env.get("SESSION_SECRET"),
-    ANTHROPIC_API_KEY: Netlify.env.get("ANTHROPIC_API_KEY"),
+    OPENROUTER_API_KEY: Netlify.env.get("OPENROUTER_API_KEY"),
     AI_MODEL: Netlify.env.get("AI_MODEL"),
+    URL: Netlify.env.get("URL"),
   });
 };
 
