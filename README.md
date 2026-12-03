@@ -44,7 +44,16 @@ A app escolhe sozinha onde guarda os dados:
 | `DATABASE_URL` (qualquer Postgres: Supabase, Neon, Railway…) | PostgreSQL |
 | nenhuma | Netlify Blobs (sem configuração) |
 
-**Para ligar a base de dados:**
+**Supabase (recomendado para este projeto):**
+1. No Supabase, abre **Connect → Transaction pooler** e copia a connection string. Tem o formato `postgresql://postgres.<projeto>:<PALAVRA-PASSE>@aws-…pooler.supabase.com:6543/postgres`.
+   - Não uses a "Direct connection" (`db.<projeto>.supabase.co:5432`): só tem IPv6 e o Netlify não a consegue usar.
+   - Se a palavra-passe tiver símbolos (`@`, `#`, `/`, `?`…), escreve-os codificados (ex.: `@` → `%40`).
+2. No Netlify, cria a variável `DATABASE_URL` com essa string e faz um novo deploy.
+3. As tabelas são criadas sozinhas no primeiro acesso. Se preferires criá-las antes, cola o conteúdo de `supabase-schema.sql` em **SQL Editor → New query → Run**.
+
+A chave pública (*publishable key*) do Supabase não é usada pela app. Todas as tabelas têm *Row Level Security* ativa, por isso essa chave não dá acesso aos dados; só o servidor da app, com a connection string, os consegue ler.
+
+**Netlify DB / outro Postgres:**
 1. Em **Extensions → Neon** (Netlify DB), carrega em **Connect database**. O Netlify cria a variável `NETLIFY_DATABASE_URL` sozinho.
    - Se usares outro Postgres, cria antes a variável `DATABASE_URL` com a connection string (no Supabase, usa a do *connection pooler*).
 2. Faz um novo deploy.

@@ -97,4 +97,17 @@ create table if not exists ai_jobs (
   error      text,
   created_at timestamptz not null default now()
 );
+
+-- Supabase exposes the public schema through its REST API with the publishable key.
+-- Row Level Security with no policies blocks that API completely; the app's server
+-- connects as the table owner, which is not affected by RLS.
+alter table ourcoin_meta enable row level security;
+alter table settings     enable row level security;
+alter table collectors   enable row level security;
+alter table clients      enable row level security;
+alter table loans        enable row level security;
+alter table payments     enable row level security;
+alter table expenses     enable row level security;
+alter table cash_entries enable row level security;
+alter table ai_jobs      enable row level security;
 `;
