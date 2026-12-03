@@ -107,3 +107,73 @@ alter table payments     enable row level security;
 alter table expenses     enable row level security;
 alter table cash_entries enable row level security;
 alter table ai_jobs      enable row level security;
+
+-- ───────────── Consultas prontas (para ver os dados no Supabase) ─────────────
+
+-- Empréstimos com juros, multas, o que já foi pago e o saldo (valores em MT).
+drop view if exists v_emprestimos cascade;
+create view v_emprestimos with (security_invoker = true) as
+with base as (
+  select
+    l.*,
+    c.name  as cliente,
+    c.phone as telefone,
+    round(l.principal * l.rate / 100.0 * case when l.interest_mode = 'periodo' then l.installments else 1 end) as juros,
+    coalesce((select sum((ch->>'amount')::bigint) from jsonb_array_elements(l.charges) ch), 0)              as multas,
+    coalesce((select sum(p.amount) from payments p where p.loan_id = l.id), 0)                              as pago
+  from loans l
+  join clients c on c.id = l.client_id
+)
+select
+  id,
+  cliente,
+  telefone,
+  start_date                                            as inicio,
+  frequency                                             as frequencia,
+  installments                                          as prestacoes,
+  round(principal / 100.0, 2)                           as capital_mt,
+  round(juros / 100.0, 2)                               as juros_mt,
+  round(multas / 100.0, 2)                              as multas_mt,
+  round(pago / 100.0, 2)                                as pago_mt,
+  round(greatest(principal + juros + multas - pago, 0) / 100.0, 2) as saldo_mt,
+  coalesce(closed_as, case when principal + juros + multas - pago <= 0 then 'pago' else 'aberto' end) as estado
+from base;
+
+-- Resumo do negócio num só JSON:   select ourcoin_resumo();
+create or replace function ourcoin_resumo()
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with hoje as (select (now() at time zone 'Africa/Maputo')::date as d)
+  select jsonb_build_object(
+    'clientes',            (select count(*) from clients),
+    'emprestimos_abertos', (select count(*) from v_emprestimos where estado = 'aberto'),
+    'a_receber_mt',        (select coalesce(sum(saldo_mt), 0) from v_emprestimos where estado = 'aberto'),
+    'emprestado_total_mt', (select coalesce(sum(capital_mt), 0) from v_emprestimos where estado <> 'cancelado'),
+    'recebido_total_mt',   (select round(coalesce(sum(amount), 0) / 100.0, 2) from payments),
+    'recebido_mes_mt',     (select round(coalesce(sum(amount), 0) / 100.0, 2) from payments, hoje
+                             where date_trunc('month', date) = date_trunc('month', hoje.d)),
+    'despesas_mes_mt',     (select round(coalesce(sum(amount), 0) / 100.0, 2) from expenses, hoje
+                             where date_trunc('month', date) = date_trunc('month', hoje.d)),
+    'caixa_mt', round((
+        (select coalesce(sum(case when type = 'aporte' then amount else -amount end), 0) from cash_entries)
+      - (select coalesce(sum(principal), 0) from loans where closed_as is distinct from 'cancelado')
+      + (select coalesce(sum(amount), 0) from payments)
+      - (select coalesce(sum(amount), 0) from expenses)
+    ) / 100.0, 2)
+  );
+$$;
+
+-- Estas consultas são só para ti (no painel) e para o servidor; a chave pública não lhes chega.
+revoke all on v_emprestimos from public;
+revoke execute on function ourcoin_resumo() from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'revoke all on v_emprestimos from anon, authenticated';
+    execute 'revoke execute on function ourcoin_resumo() from anon, authenticated';
+  end if;
+end $$;
