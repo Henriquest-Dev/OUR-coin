@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { motion } from "motion/react";
-import { AlertCircle, Check, MessageCircle, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { AlertCircle, Check, MessageCircle, RotateCcw, Send, Sun, X } from "lucide-react";
+import { AssistantIcon } from "../components/brand.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
@@ -20,7 +21,7 @@ interface Msg {
 }
 type ToolState = Record<string, string>; // tool_use id → outcome shown to the model on the next turn
 
-const STORE_KEY = "caderno.chat.v1";
+const STORE_KEY = "ourcoin.chat.v1";
 const SUGGESTIONS = ["Quem está atrasado e quanto deve?", "Quanto lucrei este mês?", "Escreve lembretes para os clientes atrasados", "Quem devo cobrar primeiro hoje?", "Quanto entra esta semana?", "Recebi 500 MT da Ana em M-Pesa"];
 
 function load(): { msgs: Msg[]; tools: ToolState } {
@@ -54,7 +55,7 @@ function Bubble({ who, children }: { who: "user" | "ai"; children: ReactNode }) 
   ) : (
     <div className="flex items-end gap-2">
       <IconBadge tone="dark" size={34}>
-        <Sparkles />
+        <AssistantIcon />
       </IconBadge>
       <div className="card max-w-[88%] min-w-0 rounded-[24px] rounded-bl-md px-4 py-3">{children}</div>
     </div>
@@ -225,12 +226,12 @@ export function Assistant() {
   if (!aiEnabled) {
     return (
       <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
-        <StateIcon kind="empty"><Sparkles /></StateIcon>
+        <StateIcon kind="empty"><AssistantIcon /></StateIcon>
         <h1 className="text-2xl font-bold">O assistente está a dormir</h1>
         <p className="font-bold text-muted">
           Para o ligar, adiciona a variável <code className="rounded bg-bg px-1">ANTHROPIC_API_KEY</code> no Netlify (Site configuration → Environment variables) e faz um novo deploy.
         </p>
-        <p className="text-sm font-bold text-muted">Enquanto isso, o resumo do dia sem IA continua disponível no Início.</p>
+        <p className="text-sm font-bold text-muted">Enquanto isso, o resumo do dia continua disponível no Início.</p>
       </div>
     );
   }
@@ -240,11 +241,11 @@ export function Assistant() {
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <IconBadge tone="dark" size={48}>
-            <Sparkles />
+            <AssistantIcon />
           </IconBadge>
           <div>
             <h1 className="text-2xl leading-tight font-bold">Assistente</h1>
-            <p className="text-sm font-bold text-muted">Pergunta qualquer coisa sobre o teu negócio</p>
+            <p className="text-sm font-bold text-muted">Clientes, cobranças, caixa e lucro</p>
           </div>
         </div>
         {msgs.length > 0 && (
@@ -257,10 +258,10 @@ export function Assistant() {
       <div className="flex-1 space-y-4 pb-4">
         {msgs.length === 0 && (
           <div className="card flex flex-col items-center gap-4 p-6 text-center">
-            <StateIcon kind="ai"><Sparkles /></StateIcon>
+            <StateIcon kind="ai"><AssistantIcon /></StateIcon>
             <p className="text-lg font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
             <Button tone="grape" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} disabled={busy}>
-              <Sparkles className="size-4" strokeWidth={3} /> Resumo do dia
+              <Sun className="size-4" /> Resumo do dia
             </Button>
             <div className="flex flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((s) => (
@@ -302,7 +303,7 @@ export function Assistant() {
         {busy && (
           <div className="flex items-end gap-2" aria-live="polite">
             <IconBadge tone="dark" size={34}>
-              <Sparkles />
+              <AssistantIcon />
             </IconBadge>
             <div className="card flex gap-1.5 rounded-[24px] rounded-bl-md px-5 py-4">
               {[0, 1, 2].map((i) => (

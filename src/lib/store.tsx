@@ -16,6 +16,7 @@ interface DataCtx {
   k: Kpis;
   m: Mission;
   aiEnabled: boolean;
+  storage: string;
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>, okText?: string) => Promise<string | undefined>;
   refresh: () => Promise<void>;
   toast: (text: string, kind?: Toast["kind"]) => void;
@@ -32,6 +33,7 @@ export function useData(): DataCtx {
 export function DataProvider({ children, fallback }: { children: ReactNode; fallback: (state: { error?: string; retry: () => void }) => ReactNode }) {
   const [db, setDb] = useState<Db | null>(null);
   const [aiEnabled, setAi] = useState(false);
+  const [storage, setStorage] = useState("");
   const [error, setError] = useState<string>();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [tick, setTick] = useState(0);
@@ -48,6 +50,7 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
       const r = await api.db();
       setDb(r.db);
       setAi(r.ai);
+      setStorage(r.storage);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -82,9 +85,9 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
   const value = useMemo(() => {
     if (!db) return null;
     const pf = buildPortfolio(db);
-    return { db, pf, k: kpis(db, pf), m: mission(db, pf), aiEnabled, mutate, refresh, toast };
+    return { db, pf, k: kpis(db, pf), m: mission(db, pf), aiEnabled, storage, mutate, refresh, toast };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, aiEnabled, mutate, refresh, toast, tick]);
+  }, [db, aiEnabled, storage, mutate, refresh, toast, tick]);
 
   return (
     <>

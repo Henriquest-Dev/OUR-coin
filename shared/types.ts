@@ -126,7 +126,7 @@ export interface Db {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  businessName: "O meu Caderno",
+  businessName: "OurCoin",
   ownerName: "",
   ownerPhone: "",
   defaultRate: 20,

@@ -14,7 +14,7 @@ const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 const id = () => crypto.randomUUID();
 const t = today();
 const db = emptyDb();
-db.settings = { ...db.settings, businessName: "Kumbu Crédito", ownerName: "Dércio Mondlane", ownerPhone: "258841112233" };
+db.settings = { ...db.settings, businessName: "OurCoin Maputo", ownerName: "Dércio Mondlane", ownerPhone: "258841112233" };
 
 const names = ["Ana Macuácua", "Celso Nhantumbo", "Felizarda Cossa", "Júlio Mabunda", "Rosa Chissano", "Edson Matsinhe", "Isabel Tembe", "Aurélio Sitoe", "Lurdes Muianga", "Hélio Cumbe", "Marta Mondlane", "Nelson Bila", "Telma Langa", "Osvaldo Zandamela", "Sónia Machava", "Arlindo Mucavele", "Graça Nhaca", "Benedito Massingue"];
 const bairros = ["Polana Caniço", "Maxaquene", "Chamanculo", "Malhangalene", "Mafalala", "Hulene", "Zimpeto", "Matola Rio", "Laulane"];
@@ -65,7 +65,7 @@ for (let k = 0; k < 26; k++) {
   }
 }
 for (let d = 60; d >= 0; d -= 4) {
-  db.expenses.push({ id: id(), date: addDays(t, -d), amount: pick([15_000, 25_000, 50_000, 10_000]), category: pick(["transporte", "comunicacao", "transporte", "escritorio"]), description: pick(["Chapa para cobranças", "Recarga Vodacom", "Megas", "Caderno e canetas"]), createdAt: "" });
+  db.expenses.push({ id: id(), date: addDays(t, -d), amount: pick([15_000, 25_000, 50_000, 10_000]), category: pick(["transporte", "comunicacao", "transporte", "escritorio"]), description: pick(["Chapa para cobranças", "Recarga Vodacom", "Megas", "Material de escritório"]), createdAt: "" });
 }
 db.expenses.push({ id: id(), date: addDays(t, -2), amount: 600_000, category: "salarios", description: "Salário do Zeca", createdAt: "" });
 

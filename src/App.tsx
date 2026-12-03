@@ -27,7 +27,7 @@ function Loading({ error, retry }: { error?: string; retry: () => void }) {
             <Button onClick={retry}>Tentar outra vez</Button>
           </>
         ) : (
-          <p className="font-semibold text-muted">A abrir o Caderno…</p>
+          <p className="font-semibold text-muted">A abrir o OurCoin…</p>
         )}
       </div>
     </div>
@@ -38,8 +38,8 @@ export default function App() {
   const [authed, setAuthed] = useState(() => !!auth.get());
   useEffect(() => {
     const out = () => setAuthed(false);
-    window.addEventListener("caderno:logout", out);
-    return () => window.removeEventListener("caderno:logout", out);
+    window.addEventListener("ourcoin:logout", out);
+    return () => window.removeEventListener("ourcoin:logout", out);
   }, []);
 
   return (

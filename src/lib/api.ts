@@ -1,7 +1,7 @@
 import type { Db } from "../../shared/types.ts";
 import type { MutationInput, MutationOp } from "../../server/mutations.ts";
 
-const TOKEN_KEY = "caderno.token";
+const TOKEN_KEY = "ourcoin.token";
 
 export const auth = {
   get: () => {
@@ -45,7 +45,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== "/login") {
     auth.set(null);
-    window.dispatchEvent(new Event("caderno:logout"));
+    window.dispatchEvent(new Event("ourcoin:logout"));
   }
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `Erro ${res.status}`);
   return data as T;
@@ -53,7 +53,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   login: (password: string) => request<{ token: string }>("/login", { password }),
-  db: () => request<{ db: Db; ai: boolean }>("/db"),
+  db: () => request<{ db: Db; ai: boolean; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
   aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),
   aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; error?: string }>(`/ai/job/${id}`),

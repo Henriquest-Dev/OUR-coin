@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApi } from "../server/api.ts";
 import { runAiJob, DEFAULT_MODEL } from "../server/ai.ts";
 import { fileStorage } from "../server/storage.ts";
+import { databaseUrl, pgStorage } from "../server/pgStorage.ts";
 
 /**
  * Local development: serves /api/* from the same handler Netlify uses, with data in .data/
@@ -10,11 +11,12 @@ import { fileStorage } from "../server/storage.ts";
  */
 export function devApi(env: Record<string, string>): Plugin {
   return {
-    name: "caderno-dev-api",
+    name: "ourcoin-dev-api",
     async configureServer(server) {
-      const store = await fileStorage(".data");
+      const url = databaseUrl((k) => env[k]);
+      const store = url ? await pgStorage(url) : await fileStorage(".data");
       const apiEnv = {
-        APP_PASSWORD: env.APP_PASSWORD ?? "caderno",
+        APP_PASSWORD: env.APP_PASSWORD ?? "ourcoin",
         SESSION_SECRET: env.SESSION_SECRET ?? "dev-secret-change-me-please",
         ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
         AI_MODEL: env.AI_MODEL,

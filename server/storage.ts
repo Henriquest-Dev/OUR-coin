@@ -13,6 +13,8 @@ export interface AiJob {
 
 /** Persistence used by the API. Netlify Blobs in production, a JSON file in local dev. */
 export interface Storage {
+  /** shown in Settings so the owner knows where the data lives */
+  kind: "postgres" | "netlify-blobs" | "ficheiro-local";
   readDb(): Promise<{ db: Db; etag?: string }>;
   /** Conditional write; resolves false when someone else wrote first (caller retries). */
   writeDb(db: Db, etag?: string): Promise<boolean>;
@@ -44,9 +46,10 @@ export class HttpError extends Error {
 
 export async function netlifyStorage(): Promise<Storage> {
   const { getStore } = await import("@netlify/blobs");
-  const data = getStore({ name: "caderno", consistency: "strong" });
-  const jobs = getStore({ name: "caderno-ai-jobs", consistency: "strong" });
+  const data = getStore({ name: "ourcoin", consistency: "strong" });
+  const jobs = getStore({ name: "ourcoin-ai-jobs", consistency: "strong" });
   return {
+    kind: "netlify-blobs",
     async readDb() {
       const r = await data.getWithMetadata("db", { type: "json" });
       return r ? { db: migrate(r.data as Db), etag: r.etag } : { db: emptyDb() };
@@ -73,6 +76,7 @@ export async function fileStorage(dir: string): Promise<Storage> {
   const dbFile = path.join(dir, "db.json");
   let version = 0;
   return {
+    kind: "ficheiro-local",
     async readDb() {
       try {
         return { db: migrate(JSON.parse(await fs.readFile(dbFile, "utf8"))), etag: String(version) };

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { ArrowDownLeft, Banknote, Bell, ChevronRight, Eye, EyeOff, Flame, HandCoins, Leaf, MessageCircle, Receipt, Search, Send, Sparkles, TrendingDown, TrendingUp, UserPlus, Check } from "lucide-react";
+import { ArrowDownLeft, Banknote, Bell, ChevronRight, Eye, EyeOff, Flame, HandCoins, Leaf, MessageCircle, Receipt, Search, Send, AlertTriangle, TrendingDown, TrendingUp, UserPlus, Check } from "lucide-react";
 import { cashflow, dueToday, isOpen, monthReport, upcoming } from "../../shared/finance.ts";
 import { addDays, addMonths, formatDate, formatMT, initials, monthOf, relativeDay, waLink } from "../../shared/format.ts";
 import { dailyReportMessage, reminderMessage } from "../../shared/messages.ts";
@@ -9,8 +9,9 @@ import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
 import { Avatar, IconBadge, LinkButton, Money, ProgressBar, SectionTitle } from "../components/ui.tsx";
 import { CashflowChart, Donut, TrendBars } from "../components/charts.tsx";
+import { AssistantIcon } from "../components/brand.tsx";
 
-const HIDE_KEY = "caderno.hide";
+const HIDE_KEY = "ourcoin.hide";
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Africa/Maputo" }).format(new Date()));
@@ -81,7 +82,7 @@ export function Home() {
       : k.par30 > 0.15
         ? { tone: "coral" as const, title: `${(k.par30 * 100).toFixed(0)}% da carteira com +30 dias de atraso`, text: "Pede ao assistente um plano de cobrança para estes clientes." }
         : m.target > 0 && m.progress >= 1
-          ? { tone: "lime" as const, title: "Meta de hoje cumprida! 🎉", text: `Recebeste ${formatMT(m.collected)} hoje. Continua assim.` }
+          ? { tone: "lime" as const, title: "Meta de hoje cumprida", text: `Recebeste ${formatMT(m.collected)} hoje. Continua assim.` }
           : growth !== null && growth >= 0
             ? { tone: "lime" as const, title: `Recebeste ${growth}% mais do que no mês passado`, text: "Ótimo ritmo de cobrança este mês." }
             : { tone: "lime" as const, title: `${due.length} ${due.length === 1 ? "cobrança" : "cobranças"} para hoje`, text: "Começa pelos atrasos mais antigos." };
@@ -107,7 +108,7 @@ export function Home() {
       <header className="flex items-center gap-3">
         <span className="grid size-12 place-items-center rounded-full bg-forest font-bold text-lime">{initials(owner) || "C"}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm text-muted">{greeting()} 👋</p>
+          <p className="text-sm text-muted">{greeting()}</p>
           <p className="truncate text-lg leading-tight font-bold tracking-tight">{db.settings.ownerName || db.settings.businessName}</p>
         </div>
         <Link to="/clientes" className="grid size-11 place-items-center rounded-full bg-white shadow-sm" aria-label="Procurar clientes">
@@ -211,7 +212,7 @@ export function Home() {
             <SectionTitle action={due.length > 0 && <span className="chip bg-coral-soft text-coral-dark">{due.length} pendentes</span>}>Cobrar hoje</SectionTitle>
             {due.length > 0 && <p className="-mt-2 mb-2 text-sm text-muted">Toca num cliente para registar o pagamento.</p>}
             {due.length === 0 ? (
-              <p className="py-4 text-center text-muted">Ninguém para cobrar hoje. Tudo em dia ✨</p>
+              <p className="py-4 text-center text-muted">Ninguém para cobrar hoje. Tudo em dia.</p>
             ) : (
               <ul className="-mx-2">
                 {due.map((d, i) => (
@@ -260,7 +261,7 @@ export function Home() {
 
           {/* insight banner */}
           <Link to="/assistente" className="flex items-center gap-3 rounded-[24px] bg-[#e6eee3] p-4 transition hover:brightness-[0.98]">
-            <IconBadge tone={insight.tone === "coral" ? "coral" : "dark"}>{insight.tone === "coral" ? <Sparkles /> : <Leaf />}</IconBadge>
+            <IconBadge tone={insight.tone === "coral" ? "coral" : "dark"}>{insight.tone === "coral" ? <AlertTriangle /> : <Leaf />}</IconBadge>
             <div className="min-w-0 flex-1">
               <p className="font-bold">{insight.title}</p>
               <p className="text-sm text-muted">{insight.text}</p>
@@ -313,7 +314,7 @@ export function Home() {
                 </Link>
               )}
               <Link to="/assistente?resumo=1" className="btn bg-forest !px-4 !py-2.5 !text-sm text-white">
-                <Sparkles className="size-4 text-lime" /> Análise IA
+                <AssistantIcon className="size-4 text-lime" /> Pedir análise
               </Link>
             </div>
           </section>

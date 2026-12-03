@@ -48,7 +48,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
 
     if (path === "/db" && req.method === "GET") {
       const { db } = await store.readDb();
-      return json({ db, ai: Boolean(env.ANTHROPIC_API_KEY) });
+      return json({ db, ai: Boolean(env.ANTHROPIC_API_KEY), storage: store.kind });
     }
 
     if (path === "/mutate" && req.method === "POST") {

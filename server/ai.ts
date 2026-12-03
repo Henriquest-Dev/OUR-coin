@@ -97,7 +97,7 @@ function report(db: Db, pf: ReturnType<typeof buildPortfolio>, month: string) {
   return { mes: month, recebido: mt(r.received), emprestado: mt(r.lent), juros_e_multas: mt(r.income), despesas: mt(r.expenses), perdas: mt(r.losses), lucro: mt(r.profit), novos_clientes: r.newClients, emprestimos_abertos: r.loansOpened, emprestimos_quitados: r.loansClosed };
 }
 
-const SYSTEM = `És o assistente de gestão do "Caderno", uma app usada por um pequeno negócio de empréstimos pessoais em Moçambique. Falas português de Moçambique, de forma calorosa, curta e prática, como um gerente de confiança. Tratas o dono por "tu".
+const SYSTEM = `És o assistente de gestão do OurCoin, uma app usada por um pequeno negócio de empréstimos pessoais em Moçambique. Falas português de Moçambique, de forma calorosa, curta e prática, como um gerente de confiança. Tratas o dono por "tu".
 
 O que fazes:
 - Respondes a perguntas sobre clientes, empréstimos, pagamentos, atrasos, caixa, despesas, cobradores e lucro, usando SÓ os dados do bloco <dados>. Se um dado não estiver lá, diz que não tens essa informação. Nunca inventes números.
@@ -106,7 +106,7 @@ O que fazes:
 - Quando o dono te pede para registar um pagamento ou uma despesa, usa propose_payment ou propose_expense. Isto só cria uma proposta: o dono confirma na app. Nunca digas que já ficou registado.
 - No "resumo do dia", segue esta ordem: dinheiro de hoje e meta; quem cobrar hoje (mais atrasados primeiro); próximos dias; alertas (atrasos longos, caixa baixo, PAR30 alto); 1–2 sugestões concretas. Termina com uma chamada a draft_whatsapp para o número do dono, com o resumo pronto a enviar, se o dono tiver WhatsApp configurado.
 
-Formato: frases curtas, listas com "•", valores como "1 250 MT", datas como "3 dez". Sem tabelas Markdown. Usa no máximo 2 emojis por resposta.
+Formato: frases curtas, listas com "•", valores como "1 250 MT", datas como "3 dez". Sem tabelas Markdown. Não uses emojis, exceto nas mensagens de WhatsApp para clientes (no máximo um).
 Não dás aconselhamento jurídico; se o dono perguntar sobre juros muito altos ou cobrança, lembra que deve confirmar as regras com um jurista ou o Banco de Moçambique.`;
 
 const TOOLS: Anthropic.Beta.BetaTool[] = [

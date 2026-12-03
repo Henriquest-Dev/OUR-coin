@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { BarChart3, Banknote, BookOpen, Home, LogOut, Menu, Plus, Receipt, Settings, Sparkles, UserPlus, Users, UsersRound, Wallet, HandCoins } from "lucide-react";
+import { BarChart3, Banknote, BookOpen, Home, LogOut, Menu, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "lucide-react";
 import { useData } from "../lib/store.tsx";
 import { useQuick } from "./forms.tsx";
 import { auth } from "../lib/api.ts";
+import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
+export { BrandMark };
 
 const NAV = [
   { to: "/", label: "Início", icon: Home, end: true },
@@ -13,24 +15,13 @@ const NAV = [
   { to: "/caixa", label: "Caixa", icon: Wallet },
   { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
   { to: "/equipa", label: "Equipa", icon: UsersRound },
-  { to: "/assistente", label: "Assistente IA", icon: Sparkles, ai: true },
+  { to: "/assistente", label: "Assistente", icon: AssistantIcon, ai: true },
   { to: "/definicoes", label: "Definições", icon: Settings },
 ];
 
 export function logout() {
   auth.set(null);
-  window.dispatchEvent(new Event("caderno:logout"));
-}
-
-export function BrandMark({ size = 36 }: { size?: number }) {
-  return (
-    <span className="inline-grid shrink-0 place-items-center rounded-[30%] bg-forest" style={{ width: size, height: size }} aria-hidden>
-      <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} fill="none" stroke="var(--color-lime)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 4h9a3 3 0 0 1 3 3v13l-3-2-3 2-3-2-3 2V4z" />
-        <path d="M9.5 9.5h5M9.5 13h3" />
-      </svg>
-    </span>
-  );
+  window.dispatchEvent(new Event("ourcoin:logout"));
 }
 
 function ActionMenu({ onClose }: { onClose: () => void }) {
@@ -91,7 +82,7 @@ export function Layout() {
         <div className="mb-7 flex items-center gap-3 px-2 pt-1">
           <BrandMark size={40} />
           <div className="min-w-0">
-            <p className="text-lg leading-none font-bold tracking-tight">Caderno</p>
+            <p className="text-lg leading-none"><Wordmark /></p>
             <p className="mt-1 truncate text-xs text-muted">{db.settings.businessName}</p>
           </div>
         </div>
@@ -138,7 +129,7 @@ export function Layout() {
           >
             <Plus className="size-7" strokeWidth={2.6} />
           </button>
-          <Tab to="/assistente" icon={Sparkles} label="IA" />
+          <Tab to="/assistente" icon={AssistantIcon} label="Assistente" />
           <Tab to="/mais" icon={Menu} label="Mais" />
         </div>
       </nav>
@@ -148,7 +139,7 @@ export function Layout() {
   );
 }
 
-function Tab({ to, icon: Icon, label, end }: { to: string; icon: typeof Home; label: string; end?: boolean }) {
+function Tab({ to, icon: Icon, label, end }: { to: string; icon: typeof Home | typeof AssistantIcon; label: string; end?: boolean }) {
   return (
     <NavLink to={to} end={end} aria-label={label} className="grid size-14 place-items-center rounded-full">
       {({ isActive }) => (

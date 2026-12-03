@@ -6,7 +6,7 @@ import { handleApi, type ApiDeps } from "./api.ts";
 import { fileStorage } from "./storage.ts";
 
 async function setup() {
-  const store = await fileStorage(mkdtempSync(join(tmpdir(), "caderno-")));
+  const store = await fileStorage(mkdtempSync(join(tmpdir(), "ourcoin-")));
   const deps: ApiDeps = { store, env: { APP_PASSWORD: "segredo", SESSION_SECRET: "x".repeat(32) }, startAiJob: async () => {} };
   const call = async (path: string, body?: unknown, token?: string) => {
     const r = await handleApi(

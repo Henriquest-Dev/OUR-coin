@@ -99,7 +99,7 @@ export function Team() {
 /* ───────── Definições ───────── */
 
 export function SettingsPage() {
-  const { db, mutate, aiEnabled } = useData();
+  const { db, mutate, aiEnabled, storage } = useData();
   const s = db.settings;
   const [f, setF] = useState({
     businessName: s.businessName,
@@ -119,7 +119,7 @@ export function SettingsPage() {
     void mutate(
       "settings.update",
       {
-        businessName: f.businessName || "O meu Caderno",
+        businessName: f.businessName || "OurCoin",
         ownerName: f.ownerName,
         ownerPhone: f.ownerPhone,
         defaultRate: num(f.defaultRate),
@@ -170,8 +170,18 @@ export function SettingsPage() {
         <Field label="Avisar quando a taxa anual passar de (%)">{(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}</Field>
       </section>
       <section className="card flex items-center gap-4 p-5">
+        <span className={`size-3 rounded-full ${storage === "postgres" ? "bg-leaf" : "bg-sun"}`} />
+        <p className="font-bold">
+          {storage === "postgres"
+            ? "Dados guardados na base de dados PostgreSQL."
+            : storage === "netlify-blobs"
+              ? "Dados guardados no Netlify Blobs. Para usar uma base de dados, liga a Netlify DB (ou define DATABASE_URL)."
+              : "Dados guardados num ficheiro local (modo de desenvolvimento)."}
+        </p>
+      </section>
+      <section className="card flex items-center gap-4 p-5">
         <span className={`size-3 rounded-full ${aiEnabled ? "bg-leaf" : "bg-coral"}`} />
-        <p className="font-bold">{aiEnabled ? "Assistente IA ligado." : "Assistente IA desligado: falta ANTHROPIC_API_KEY no Netlify."}</p>
+        <p className="font-bold">{aiEnabled ? "Assistente ligado." : "Assistente desligado: falta ANTHROPIC_API_KEY no Netlify."}</p>
       </section>
       <div className="flex flex-wrap gap-3">
         <Button type="submit">Guardar</Button>
@@ -239,7 +249,9 @@ export function Login({ onDone }: { onDone: () => void }) {
       <div className="mx-auto w-full max-w-md lg:mx-0">
         <div className="flex items-center gap-3">
           <BrandMark size={44} />
-          <span className="text-xl font-bold tracking-tight">Caderno</span>
+          <span className="text-xl font-bold tracking-tight">
+            Our<span className="text-lime">Coin</span>
+          </span>
         </div>
         <h1 className="mt-10 text-[2.75rem] leading-[1.05] font-bold tracking-tight lg:text-6xl">
           O teu dinheiro,
@@ -266,7 +278,7 @@ export function Login({ onDone }: { onDone: () => void }) {
       </div>
       <form onSubmit={submit} className="mx-auto mt-auto w-full max-w-md rounded-[28px] bg-white p-6 text-ink lg:mt-0">
         <h2 className="text-xl font-bold tracking-tight">Entrar</h2>
-        <p className="mb-5 text-sm text-muted">Usa a palavra-passe do teu Caderno.</p>
+        <p className="mb-5 text-sm text-muted">Usa a palavra-passe do teu OurCoin.</p>
         <label className="label" htmlFor="pw">
           Palavra-passe
         </label>

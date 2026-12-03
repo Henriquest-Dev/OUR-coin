@@ -18,11 +18,13 @@ interface Movement {
   amount: number; // signed
   kind: "aporte" | "retirada" | "emprestimo" | "pagamento" | "despesa";
   del?: () => void;
+  edit?: () => void;
 }
 
 export function Cash() {
   const { db, pf, k, mutate } = useData();
   const [sheet, setSheet] = useState<null | "aporte" | "retirada" | "despesa">(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [month, setMonth] = useState(monthOf(pf.today));
   const name = (loanId: string) => pf.clientById.get(pf.loanById.get(loanId)?.loan.clientId ?? "")?.client.name ?? "Cliente";
 
@@ -46,6 +48,7 @@ export function Cash() {
         sub: EXPENSE_CATEGORIES[e.category],
         amount: -e.amount,
         kind: "despesa" as const,
+        edit: () => setEditing(e.id),
         del: () => window.confirm("Apagar esta despesa?") && void mutate("expense.delete", { id: e.id }, "Despesa apagada"),
       })),
     ];
@@ -103,7 +106,13 @@ export function Cash() {
                     {x.amount >= 0 ? <ArrowDownLeft className="size-5" strokeWidth={3} /> : <ArrowUpRight className="size-5" strokeWidth={3} />}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{x.label}</p>
+                    {x.edit ? (
+                      <button type="button" onClick={x.edit} className="block max-w-full truncate text-left font-semibold hover:underline">
+                        {x.label}
+                      </button>
+                    ) : (
+                      <p className="truncate font-semibold">{x.label}</p>
+                    )}
                     <p className="text-xs font-bold text-muted">
                       {formatDate(x.date)} {x.sub ? `· ${x.sub}` : ""}
                     </p>
@@ -129,6 +138,7 @@ export function Cash() {
       </div>
 
       {sheet === "despesa" && <ExpenseSheet open onClose={() => setSheet(null)} />}
+      {editing && <ExpenseSheet open expense={db.expenses.find((e) => e.id === editing)} onClose={() => setEditing(null)} />}
       {(sheet === "aporte" || sheet === "retirada") && <CashSheet open type={sheet} onClose={() => setSheet(null)} />}
     </div>
   );
@@ -186,7 +196,7 @@ export function Reports() {
     const rows = pf.loans.map((l) => [l.loan.startDate, pf.clientById.get(l.loan.clientId)?.client.name ?? "", (l.loan.principal / 100).toFixed(2).replace(".", ","), (l.totalDue / 100).toFixed(2).replace(".", ","), (l.paid / 100).toFixed(2).replace(".", ","), (l.balance / 100).toFixed(2).replace(".", ","), l.status, l.daysLate]);
     download(`emprestimos-${pf.today}.csv`, csv([["Início", "Cliente", "Capital", "Total", "Pago", "Em aberto", "Estado", "Dias de atraso"], ...rows]), "text/csv;charset=utf-8");
   };
-  const backup = () => download(`caderno-copia-${pf.today}.json`, JSON.stringify(db, null, 1), "application/json");
+  const backup = () => download(`ourcoin-copia-${pf.today}.json`, JSON.stringify(db, null, 1), "application/json");
   const restore = async (f: File) => {
     try {
       const data = JSON.parse(await f.text());
@@ -265,7 +275,7 @@ export function Reports() {
         <section>
           <SectionTitle>Maiores atrasos agora</SectionTitle>
           {late.length === 0 ? (
-            <p className="card p-5 font-bold text-muted">Sem atrasos. 🎉</p>
+            <p className="card p-5 font-bold text-muted">Sem atrasos.</p>
           ) : (
             <ul className="card divide-y divide-line">
               {late.map((d) => (

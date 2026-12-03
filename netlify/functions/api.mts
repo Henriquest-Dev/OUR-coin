@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { handleApi, type ApiEnv } from "../../server/api.ts";
 import { signInternal } from "../../server/auth.ts";
-import { netlifyStorage } from "../../server/storage.ts";
+import { storageFromEnv } from "../../server/select.ts";
 
 const env = (): ApiEnv => ({
   APP_PASSWORD: Netlify.env.get("APP_PASSWORD"),
@@ -13,7 +13,7 @@ const env = (): ApiEnv => ({
 export default async (req: Request) => {
   const e = env();
   return handleApi(req, {
-    store: await netlifyStorage(),
+    store: await storageFromEnv((k) => Netlify.env.get(k)),
     env: e,
     // Hand the AI call to the background function (15 min limit); it answers 202 straight away.
     startAiJob: async (jobId, original) => {
