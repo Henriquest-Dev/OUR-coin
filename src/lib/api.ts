@@ -115,22 +115,26 @@ export const api = {
     }
     throw new ApiError(502, "A ligação foi interrompida.");
   },
-  aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; error?: string }>(`/ai/job/${id}`),
+  aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; partial?: string; error?: string }>(`/ai/job/${id}`),
 };
 
 /** Starts an AI job and polls until it finishes (the work runs in a background function). */
-export async function runAi<T>(body: unknown, signal?: AbortSignal): Promise<T> {
+export async function runAi<T>(body: unknown, onPartial?: (text: string) => void, signal?: AbortSignal): Promise<T> {
   const { jobId } = await api.aiAsk(body);
   const started = Date.now();
-  let delay = 900;
+  let shown = "";
   while (Date.now() - started < 5 * 60_000) {
     if (signal?.aborted) throw new ApiError(0, "Cancelado");
-    await new Promise((r) => setTimeout(r, delay));
-    delay = Math.min(2500, delay + 300);
+    // poll often while text is arriving, so the reply grows on screen
+    await new Promise((r) => setTimeout(r, shown ? 450 : 700));
     const job = await api.aiJob(jobId).catch((e) => {
-      if (e instanceof ApiError && e.status === 404) return { status: "pendente" as const };
+      if (e instanceof ApiError && e.status === 404) return { status: "pendente" as const, partial: "" };
       throw e;
     });
+    if (job.status === "pendente" && job.partial && job.partial !== shown) {
+      shown = job.partial;
+      onPartial?.(shown);
+    }
     if (job.status === "pronto") return job.result as T;
     if (job.status === "erro") throw new ApiError(500, job.error ?? "A IA falhou.");
   }

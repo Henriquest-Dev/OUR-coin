@@ -463,7 +463,20 @@ export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig
     const req = job.request as AiRequest;
     const { db } = await store.readDb();
     const messages: ChatMessage[] = req.kind === "briefing" ? [{ role: "user", content: BRIEFING_PROMPT }] : req.messages;
-    const reply = await complete(cfg, db, messages);
+    // stream the reply and save the text written so far, so the app can show it growing
+    let text = "";
+    let last = 0;
+    let saving: Promise<void> = Promise.resolve();
+    const reply = await completeStream(cfg, db, messages, (t) => {
+      text += t;
+      const now = Date.now();
+      if (now - last > 700) {
+        last = now;
+        const snapshot = text;
+        saving = saving.then(() => store.setJob({ ...job, result: { partial: snapshot } })).catch(() => {});
+      }
+    });
+    await saving;
     await finish({ status: "pronto", result: { content: reply.content, stop_reason: reply.stop_reason } });
   } catch (e) {
     console.error("AI job failed", jobId, e);

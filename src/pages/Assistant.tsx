@@ -120,22 +120,10 @@ export function Assistant() {
     setInput("");
     setBusy(true);
     stick.current = true;
-    let streamed = "";
     try {
-      let r: { content: unknown[] };
-      try {
-        setLive("");
-        r = await api.aiStream(next, (t) => {
-          streamed += t;
-          setLive(streamed);
-        });
-      } catch (e) {
-        // the live stream can be cut by the network or a host time limit: finish in the background instead
-        if (streamed || (e instanceof Error && /interrompida|Erro 5|Failed/i.test(e.message))) {
-          setLive(null);
-          r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next });
-        } else throw e;
-      }
+      setLive("");
+      // the reply is written in the background (no time limit) and shown as it grows
+      const r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next }, (t) => setLive(t));
       setMsgs((m) => [...m, { role: "assistant", content: r.content as Block[] }]);
     } catch (e) {
       setError((e as Error).message);

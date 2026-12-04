@@ -277,6 +277,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (jobMatch && req.method === "GET") {
       const job = await data.getJob(jobMatch[1]);
       if (!job) throw new HttpError(404, "Pedido não encontrado");
+      if (job.status === "pendente") return json({ status: job.status, partial: (job.result as { partial?: string } | undefined)?.partial ?? "" });
       return json({ status: job.status, result: job.result, error: job.error });
     }
 
