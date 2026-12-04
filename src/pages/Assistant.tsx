@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, AudioLines, Check, MessageCircle, Mic, RotateCcw, Send, Sun, X } from "lucide-react";
+import { AlertCircle, Check, History, MessageCircle, Mic, Phone, Plus, Send, Sun, Trash2, X } from "lucide-react";
 import { AssistantIcon } from "../components/brand.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
-import { api, runAi } from "../lib/api.ts";
+import { api, runAi, type ChatMeta } from "../lib/api.ts";
 import { VoiceMode } from "../components/VoiceMode.tsx";
-import { Button, IconBadge, LinkButton, Money, StateIcon } from "../components/ui.tsx";
+import { Button, IconBadge, LinkButton, Money, Sheet, StateIcon } from "../components/ui.tsx";
+import { MAX_WORDS, wordCount } from "../../server/guard.ts";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
 type Block =
@@ -22,15 +23,111 @@ interface Msg {
 }
 type ToolState = Record<string, string>; // tool_use id → outcome shown to the model on the next turn
 
-const STORE_KEY = "ourcoin.chat.v1";
+const STORE_KEY = "ourcoin.chat.v1"; // conversation kept in the browser by older versions
+const CURRENT_KEY = "ourcoin.chat.current";
+const newId = () => crypto.randomUUID();
+const titleOf = (msgs: Msg[]) => {
+  const first = msgs.find((m) => m.role === "user");
+  const t = !first ? "" : typeof first.content === "string" ? first.content : ((first.content.find((b) => b.type === "text") as { text?: string } | undefined)?.text ?? "");
+  const one = t.replace(/\s+/g, " ").trim();
+  return one.length > 48 ? `${one.slice(0, 46)}…` : one || "Conversa";
+};
+const ls = {
+  get: (k: string) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string | null) => {
+    try {
+      if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
+    } catch {
+      /* blocked */
+    }
+  },
+};
 const SUGGESTIONS = ["Quem está atrasado e quanto deve?", "Quanto lucrei este mês?", "Escreve lembretes para os clientes atrasados", "Quem devo cobrar primeiro hoje?", "Quanto entra esta semana?", "Recebi 500 MT da Ana em M-Pesa"];
 
-function load(): { msgs: Msg[]; tools: ToolState } {
+function loadLegacy(): { msgs: Msg[]; tools: ToolState } | null {
   try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) ?? "") as { msgs: Msg[]; tools: ToolState };
+    const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? "") as { msgs: Msg[]; tools: ToolState };
+    return v.msgs?.length ? v : null;
   } catch {
-    return { msgs: [], tools: {} };
+    return null;
   }
+}
+
+function dayGroup(iso: string): string {
+  const d = new Date(iso);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const diff = (start.getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86_400_000;
+  if (diff <= 0) return "Hoje";
+  if (diff === 1) return "Ontem";
+  if (diff < 7) return "Esta semana";
+  if (diff < 31) return "Este mês";
+  return "Mais antigas";
+}
+
+function HistorySheet({ open, onClose, current, onPick, onNew }: { open: boolean; onClose: () => void; current: string; onPick: (id: string) => void; onNew: () => void }) {
+  const [list, setList] = useState<ChatMeta[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    setErr("");
+    api
+      .chats()
+      .then((r) => setList(r.chats))
+      .catch((e) => setErr((e as Error).message));
+  }, [open]);
+  const remove = async (id: string) => {
+    if (!window.confirm("Apagar esta conversa?")) return;
+    setList((l) => l?.filter((c) => c.id !== id) ?? null);
+    await api.deleteChat(id).catch(() => {});
+    if (id === current) onNew();
+  };
+  const groups: [string, ChatMeta[]][] = [];
+  for (const c of list ?? []) {
+    const g = dayGroup(c.updatedAt);
+    const last = groups.at(-1);
+    if (last && last[0] === g) last[1].push(c);
+    else groups.push([g, [c]]);
+  }
+  return (
+    <Sheet open={open} onClose={onClose} title="Conversas">
+      <Button block onClick={() => { onNew(); onClose(); }}>
+        <Plus className="size-5" /> Nova conversa
+      </Button>
+      <div className="mt-4 space-y-4">
+        {err && <p className="rounded-2xl bg-coral-soft p-3 text-sm font-semibold text-coral-dark">{err}</p>}
+        {list === null && !err && <p className="py-6 text-center text-sm text-muted">A carregar…</p>}
+        {list?.length === 0 && <p className="py-6 text-center text-sm text-muted">Ainda não há conversas guardadas.</p>}
+        {groups.map(([g, items]) => (
+          <div key={g}>
+            <p className="mb-1.5 px-1 text-xs font-semibold tracking-wide text-muted uppercase">{g}</p>
+            <ul className="overflow-hidden rounded-[20px] bg-bg">
+              {items.map((c) => (
+                <li key={c.id} className={`flex items-center gap-1 ${c.id === current ? "bg-lime-soft" : ""}`}>
+                  <button type="button" className="min-w-0 flex-1 px-4 py-3 text-left" onClick={() => { onPick(c.id); onClose(); }}>
+                    <span className="block truncate font-semibold">{c.title}</span>
+                    <span className="block text-xs text-muted">
+                      {new Date(c.updatedAt).toLocaleString("pt-PT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {Math.ceil(c.count / 2)} pergunta(s)
+                    </span>
+                  </button>
+                  <button type="button" aria-label={`Apagar ${c.title}`} onClick={() => void remove(c.id)} className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-white hover:text-coral-dark">
+                    <Trash2 className="size-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Sheet>
+  );
 }
 
 /** Tiny formatter for the assistant's text: **bold**, *bold*, bullets and line breaks. */
@@ -67,10 +164,14 @@ export function Assistant() {
   const { db, pf, aiEnabled, voice, mutate } = useData();
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [params, setParams] = useSearchParams();
-  const initial = useRef(load());
-  const [msgs, setMsgs] = useState<Msg[]>(initial.current.msgs ?? []);
-  const [tools, setTools] = useState<ToolState>(initial.current.tools ?? {});
+  const [chatId, setChatId] = useState(() => ls.get(CURRENT_KEY) ?? newId());
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [tools, setTools] = useState<ToolState>({});
+  const [loading, setLoading] = useState(true);
+  const [history, setHistory] = useState(false);
   const [input, setInput] = useState("");
+  const words = wordCount(input);
+  const tooLong = words > MAX_WORDS;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -90,14 +191,69 @@ export function Assistant() {
 
   const toBottom = (smooth = true) => end.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
 
+  // open the last conversation (or move the one kept in the browser by older versions to the account)
   useEffect(() => {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ msgs, tools }));
-    } catch {
-      /* storage full or blocked: conversation simply isn't kept */
-    }
+    let alive = true;
+    (async () => {
+      const legacy = loadLegacy();
+      if (legacy) {
+        const id = newId();
+        await api.saveChat(id, { title: titleOf(legacy.msgs), messages: legacy.msgs, tools: legacy.tools ?? {} }).catch(() => {});
+        ls.set(STORE_KEY, null);
+        if (!alive) return;
+        setChatId(id);
+        setMsgs(legacy.msgs);
+        setTools(legacy.tools ?? {});
+      } else {
+        const id = ls.get(CURRENT_KEY);
+        if (id) {
+          const r = await api.chat(id).catch(() => null);
+          if (!alive) return;
+          if (r) {
+            setMsgs(r.chat.messages as Msg[]);
+            setTools(r.chat.tools ?? {});
+          }
+        }
+      }
+      if (alive) {
+        setLoading(false);
+        window.setTimeout(() => toBottom(false), 50);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => ls.set(CURRENT_KEY, chatId), [chatId]);
+
+  // save the conversation to the account (shortly after each change; not while a reply is being written)
+  useEffect(() => {
+    if (loading || busy || msgs.length === 0) return;
+    const t = window.setTimeout(() => void api.saveChat(chatId, { title: titleOf(msgs), messages: msgs, tools }).catch(() => {}), 500);
+    return () => window.clearTimeout(t);
+  }, [msgs, tools, busy, loading, chatId]);
+
+  useEffect(() => {
     if (stick.current) toBottom();
   }, [msgs, tools, busy]);
+
+  const openChat = async (id: string) => {
+    if (id === chatId || busy) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const r = await api.chat(id);
+      setChatId(id);
+      setMsgs(r.chat.messages as Msg[]);
+      setTools(r.chat.tools ?? {});
+      window.setTimeout(() => toBottom(false), 50);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // while the reply is being written, keep the newest line in view
   useEffect(() => {
@@ -113,7 +269,11 @@ export function Assistant() {
   };
 
   const ask = async (text: string) => {
-    if (busy) return;
+    if (busy || loading) return;
+    if (wordCount(text) > MAX_WORDS) {
+      setError(`A mensagem é demasiado longa. Escreve no máximo ${MAX_WORDS} palavras.`);
+      return;
+    }
     setError(null);
     const next = nextTurn(text);
     setMsgs(next);
@@ -166,13 +326,15 @@ export function Assistant() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (input.trim()) void ask(input.trim());
+    if (input.trim() && !tooLong) void ask(input.trim());
   };
   const reset = () => {
-    if (msgs.length && !window.confirm("Começar uma conversa nova?")) return;
+    if (busy) return;
+    setChatId(newId());
     setMsgs([]);
     setTools({});
     setError(null);
+    setInput("");
   };
   const mark = (id: string, outcome: string) => setTools((t) => ({ ...t, [id]: outcome }));
 
@@ -283,32 +445,37 @@ export function Assistant() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <IconBadge tone="dark" size={48}>
+      {/* stays at the top while scrolling, so the call button is always one tap away */}
+      <div className="sticky top-0 z-20 -mx-4 mb-4 flex items-center justify-between gap-2 bg-bg/95 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-3 backdrop-blur-md lg:-mx-8 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
+          <IconBadge tone="dark" size={44}>
             <AssistantIcon />
           </IconBadge>
-          <div>
-            <h1 className="text-2xl leading-tight font-bold">Assistente</h1>
-            <p className="text-sm font-bold text-muted">As tuas finanças, ao teu lado</p>
+          <div className="min-w-0">
+            <h1 className="text-xl leading-tight font-bold">Assistente</h1>
+            <p className="truncate text-sm text-muted">{msgs.length ? titleOf(msgs) : "As tuas finanças, ao teu lado"}</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-1.5">
+          <button type="button" onClick={() => setHistory(true)} aria-label="Conversas anteriores" className="grid size-11 place-items-center rounded-full bg-white text-forest shadow-sm">
+            <History className="size-5" />
+          </button>
           {msgs.length > 0 && (
-            <Button tone="white" small onClick={reset} aria-label="Nova conversa">
-              <RotateCcw className="size-4" /> <span className="hidden sm:inline">Nova</span>
-            </Button>
+            <button type="button" onClick={reset} disabled={busy} aria-label="Nova conversa" className="grid size-11 place-items-center rounded-full bg-white text-forest shadow-sm disabled:opacity-50">
+              <Plus className="size-5" />
+            </button>
           )}
           {voice.tts && (
-            <Button tone="sky" small onClick={() => setVoiceOpen(true)}>
-              <AudioLines className="size-4" /> Falar
-            </Button>
+            <button type="button" onClick={() => setVoiceOpen(true)} aria-label="Chamada de voz com o assistente" className="flex h-11 items-center gap-2 rounded-full bg-forest px-4 font-semibold text-white">
+              <Phone className="size-[1.1rem] text-lime" /> <span>Ligar</span>
+            </button>
           )}
         </div>
       </div>
 
       <div className="flex-1 space-y-4 pb-4">
-        {msgs.length === 0 && voice.tts && (
+        {loading && <p className="py-10 text-center text-sm text-muted">A abrir a conversa…</p>}
+        {!loading && msgs.length === 0 && voice.tts && (
           <button type="button" onClick={() => setVoiceOpen(true)} className="hero relative flex w-full items-center gap-4 overflow-hidden p-5 text-left transition active:scale-[0.99]">
             <span className="absolute -top-10 -right-6 size-40 rounded-full bg-lime/25 blur-3xl" aria-hidden />
             <span className="relative grid size-14 shrink-0 place-items-center rounded-full bg-lime text-forest">
@@ -326,7 +493,7 @@ export function Assistant() {
             </span>
           </button>
         )}
-        {msgs.length === 0 && (
+        {!loading && msgs.length === 0 && (
           <div className="card flex flex-col items-center gap-4 p-6 text-center">
             <StateIcon kind="ai"><AssistantIcon /></StateIcon>
             <p className="text-lg font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
@@ -397,6 +564,11 @@ export function Assistant() {
         <div ref={end} />
       </div>
 
+      {words > MAX_WORDS * 0.8 && (
+        <p className={`sticky bottom-[9.5rem] mb-1 self-end rounded-full px-3 py-1 text-xs font-semibold lg:bottom-20 ${tooLong ? "bg-coral-soft text-coral-dark" : "bg-white text-muted"}`}>
+          {words}/{MAX_WORDS} palavras{tooLong ? " — encurta a mensagem" : ""}
+        </p>
+      )}
       <form onSubmit={submit} className="sticky bottom-28 flex gap-2 rounded-full bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.25)] lg:bottom-4">
         <input className="min-w-0 flex-1 rounded-full px-4 font-medium outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => {
             setInput(e.target.value);
@@ -407,7 +579,8 @@ export function Assistant() {
             // wait for the phone keyboard to open, then keep the latest messages visible
             window.setTimeout(() => toBottom(), 300);
           }}
-          disabled={busy}
+          disabled={busy || loading}
+          maxLength={1800}
           aria-label="Mensagem para o assistente"
         />
         {voice.tts && !input.trim() ? (
@@ -415,11 +588,12 @@ export function Assistant() {
             <Mic className="size-5" />
           </Button>
         ) : (
-          <Button type="submit" tone="grape" small disabled={busy || !input.trim()} aria-label="Enviar">
+          <Button type="submit" tone="grape" small disabled={busy || !input.trim() || tooLong} aria-label="Enviar">
             <Send className="size-5" strokeWidth={3} />
           </Button>
         )}
       </form>
+      <HistorySheet open={history} onClose={() => setHistory(false)} current={chatId} onPick={(id) => void openChat(id)} onNew={reset} />
       <AnimatePresence>
         {voiceOpen && <VoiceMode onClose={() => setVoiceOpen(false)} ask={askVoice} serverStt={voice.stt} onShowChat={() => setVoiceOpen(false)} />}
       </AnimatePresence>

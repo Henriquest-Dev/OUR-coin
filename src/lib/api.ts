@@ -28,6 +28,18 @@ export interface User {
   createdAt: string;
 }
 
+export interface ChatMeta {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  count: number;
+}
+export interface SavedChat extends Omit<ChatMeta, "count"> {
+  messages: unknown[];
+  tools: Record<string, string>;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -37,12 +49,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const token = auth.get();
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -114,6 +126,10 @@ export const api = {
     }
     throw new ApiError(502, "A ligação foi interrompida.");
   },
+  chats: () => request<{ chats: ChatMeta[] }>("/chats"),
+  chat: (id: string) => request<{ chat: SavedChat }>(`/chats/${id}`),
+  saveChat: (id: string, c: { title: string; messages: unknown[]; tools: Record<string, string> }) => request<{ ok: true }>(`/chats/${id}`, c, "PUT"),
+  deleteChat: (id: string) => request<{ ok: true }>(`/chats/${id}`, undefined, "DELETE"),
   aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; partial?: string; error?: string }>(`/ai/job/${id}`),
 };
 

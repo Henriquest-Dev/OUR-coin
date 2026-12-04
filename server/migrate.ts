@@ -24,6 +24,10 @@ export async function moveData(from: Storage, to: Storage): Promise<MoveReport> 
     if (!existing) await to.createAccount(a);
     const key = await from.getAccountSecret(a.id, "openrouter");
     if (key) await to.setAccountSecret(a.id, "openrouter", key);
+    for (const meta of await from.forAccount(a.id).listChats()) {
+      const c = await from.forAccount(a.id).getChat(meta.id);
+      if (c) await to.forAccount(a.id).putChat(c);
+    }
     const { db } = await from.forAccount(a.id).readDb();
     const source = fillDefaults(db);
     await updateDb(to.forAccount(a.id), (target) => {

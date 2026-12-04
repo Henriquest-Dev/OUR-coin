@@ -204,6 +204,26 @@ export async function pgStorage(url: string): Promise<Storage> {
         return r ? { id: r.id, status: r.status, request: r.request ?? undefined, result: r.result ?? undefined, error: r.error ?? undefined, createdAt: r.created_at.toISOString() } : null;
       },
 
+      async listChats() {
+        const rows = await sql<{ id: string; title: string; created_at: Date; updated_at: Date; count: number }[]>`
+          select id, title, created_at, updated_at, jsonb_array_length(messages) as count from chats where account_id = ${acc} order by updated_at desc limit 200`;
+        return rows.map((r) => ({ id: r.id, title: r.title, createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), count: Number(r.count) }));
+      },
+      async getChat(id) {
+        const [r] = await sql<{ id: string; title: string; messages: unknown[]; tools: Record<string, string>; created_at: Date; updated_at: Date }[]>`
+          select * from chats where id = ${id} and account_id = ${acc}`;
+        return r ? { id: r.id, title: r.title, messages: r.messages, tools: r.tools, createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString() } : null;
+      },
+      async putChat(c) {
+        await sql`insert into chats (id, account_id, title, messages, tools, created_at, updated_at)
+          values (${c.id}, ${acc}, ${c.title}, ${sql.json(c.messages as never)}, ${sql.json(c.tools as never)}, ${c.createdAt}, ${c.updatedAt})
+          on conflict (id) do update set title = excluded.title, messages = excluded.messages, tools = excluded.tools, updated_at = excluded.updated_at
+          where chats.account_id = excluded.account_id`;
+      },
+      async deleteChat(id) {
+        await sql`delete from chats where id = ${id} and account_id = ${acc}`;
+      },
+
       async setJob(job) {
         await sql`
           insert into ai_jobs (id, account_id, status, request, result, error, created_at)

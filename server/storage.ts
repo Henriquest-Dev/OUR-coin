@@ -19,6 +19,19 @@ export interface Account {
   createdAt: string;
 }
 
+/** A saved conversation with the assistant. */
+export interface Chat {
+  id: string;
+  title: string;
+  messages: unknown[];
+  /** outcome of each proposal card (tool call id → text shown to the model) */
+  tools: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+export type ChatMeta = Pick<Chat, "id" | "title" | "createdAt" | "updatedAt"> & { count: number };
+export const chatMeta = (c: Chat): ChatMeta => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, count: c.messages.length });
+
 /** One account's business data. */
 export interface AccountStore {
   readDb(): Promise<{ db: Db; etag?: string }>;
@@ -26,6 +39,11 @@ export interface AccountStore {
   writeDb(db: Db, etag?: string): Promise<boolean>;
   getJob(id: string): Promise<AiJob | null>;
   setJob(job: AiJob): Promise<void>;
+  /** newest first */
+  listChats(): Promise<ChatMeta[]>;
+  getChat(id: string): Promise<Chat | null>;
+  putChat(chat: Chat): Promise<void>;
+  deleteChat(id: string): Promise<void>;
 }
 
 /** Persistence used by the API: PostgreSQL, Netlify Blobs, or a JSON folder in local dev. */
@@ -86,6 +104,7 @@ export async function netlifyStorage(): Promise<Storage> {
   const data = getStore({ name: "ourcoin", consistency: "strong" });
   const jobs = getStore({ name: "ourcoin-ai-jobs", consistency: "strong" });
   const accounts = getStore({ name: "ourcoin-accounts", consistency: "strong" });
+  const chats = getStore({ name: "ourcoin-chats", consistency: "strong" });
   const emailKey = (e: string) => `email/${encodeURIComponent(normEmail(e))}`;
   const getAccount = async (id: string) => ((await accounts.get(`acc/${id}`, { type: "json" })) as Account | null) ?? null;
 
@@ -107,6 +126,23 @@ export async function netlifyStorage(): Promise<Storage> {
         },
         async setJob(job) {
           await jobs.setJSON(`${acc}/${job.id}`, job);
+        },
+        async listChats() {
+          const index = ((await chats.get(`${acc}/index`, { type: "json" })) as ChatMeta[] | null) ?? [];
+          return index.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        },
+        async getChat(id) {
+          return ((await chats.get(`${acc}/c/${id}`, { type: "json" })) as Chat | null) ?? null;
+        },
+        async putChat(chat) {
+          await chats.setJSON(`${acc}/c/${chat.id}`, chat);
+          const index = ((await chats.get(`${acc}/index`, { type: "json" })) as ChatMeta[] | null) ?? [];
+          await chats.setJSON(`${acc}/index`, [chatMeta(chat), ...index.filter((x) => x.id !== chat.id)]);
+        },
+        async deleteChat(id) {
+          await chats.delete(`${acc}/c/${id}`);
+          const index = ((await chats.get(`${acc}/index`, { type: "json" })) as ChatMeta[] | null) ?? [];
+          await chats.setJSON(`${acc}/index`, index.filter((x) => x.id !== id));
         },
       };
     },
@@ -172,6 +208,7 @@ export async function fileStorage(dir: string): Promise<Storage> {
   const path = await import("node:path");
   await fs.mkdir(path.join(dir, "accounts"), { recursive: true });
   await fs.mkdir(path.join(dir, "jobs"), { recursive: true });
+  await fs.mkdir(path.join(dir, "chats"), { recursive: true });
   const safe = (s: string) => s.replace(/[^\w-]/g, "");
   const usersFile = path.join(dir, "accounts.json");
   const versions = new Map<string, number>();
@@ -212,6 +249,25 @@ export async function fileStorage(dir: string): Promise<Storage> {
         },
         async setJob(job) {
           await fs.writeFile(path.join(dir, "jobs", `${safe(acc)}-${safe(job.id)}.json`), JSON.stringify(job));
+        },
+        async listChats() {
+          const names = (await fs.readdir(path.join(dir, "chats"))).filter((n) => n.startsWith(`${safe(acc)}--`));
+          const out: ChatMeta[] = [];
+          for (const n of names) out.push(chatMeta(JSON.parse(await fs.readFile(path.join(dir, "chats", n), "utf8"))));
+          return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        },
+        async getChat(id) {
+          try {
+            return JSON.parse(await fs.readFile(path.join(dir, "chats", `${safe(acc)}--${safe(id)}.json`), "utf8"));
+          } catch {
+            return null;
+          }
+        },
+        async putChat(chat) {
+          await fs.writeFile(path.join(dir, "chats", `${safe(acc)}--${safe(chat.id)}.json`), JSON.stringify(chat));
+        },
+        async deleteChat(id) {
+          await fs.rm(path.join(dir, "chats", `${safe(acc)}--${safe(id)}.json`), { force: true });
         },
       };
     },

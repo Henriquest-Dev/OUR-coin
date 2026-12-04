@@ -19,7 +19,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("rest storage (gateway function)", () => {
   it("accounts, isolation, full flow, concurrency, jobs, wrong token", async () => {
     const admin = postgres(url!, { max: 4, onnotice: () => {} });
-    await admin.unsafe("drop table if exists ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, account_secrets, app_config, app_secret, account_settings, account_meta, accounts cascade");
+    await admin.unsafe("drop table if exists chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, account_secrets, app_config, app_secret, account_settings, account_meta, accounts cascade");
     await admin.unsafe(`do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
       do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
       do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;`);
@@ -87,6 +87,16 @@ describe.skipIf(!url)("rest storage (gateway function)", () => {
     expect((await store.forAccount(accA).getJob("job-1"))?.result).toEqual({ content: [] });
     expect(await store.forAccount("someone-else").getJob("job-1")).toBeNull();
     expect(await store.getSecret()).toBe(await store.getSecret());
+
+    // conversation history
+    const chat = { id: "chat-1", title: "Lucro", messages: [{ role: "user", content: "olá" }], tools: { t1: "ok" }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await store.forAccount(accA).putChat(chat);
+    await store.forAccount(accA).putChat({ ...chat, title: "Lucro do mês" });
+    expect(await store.forAccount(accA).listChats()).toMatchObject([{ id: "chat-1", title: "Lucro do mês", count: 1 }]);
+    expect((await store.forAccount(accA).getChat("chat-1"))?.tools).toEqual({ t1: "ok" });
+    expect(await store.forAccount("someone-else").getChat("chat-1")).toBeNull();
+    await store.forAccount(accA).deleteChat("chat-1");
+    expect(await store.forAccount(accA).listChats()).toEqual([]);
     await admin.end();
   }, 30000);
 });

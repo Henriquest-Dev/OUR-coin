@@ -143,6 +143,32 @@ export function restStorage(exec: Exec): Storage {
           : null;
       },
 
+      async listChats() {
+        const rows = await one(
+          `select id, title, created_at, updated_at, jsonb_array_length(messages) as count from chats where account_id = ${ACC} order by updated_at desc limit 200`,
+          [acc],
+        );
+        return rows.map((r) => ({ id: r.id as string, title: r.title as string, createdAt: new Date(r.created_at as string).toISOString(), updatedAt: new Date(r.updated_at as string).toISOString(), count: Number(r.count) }));
+      },
+      async getChat(id) {
+        const [r] = await one(`select * from chats where id = ($1->>0) and account_id = ($1->>1)`, [id, acc]);
+        return r
+          ? { id: r.id as string, title: r.title as string, messages: r.messages as unknown[], tools: r.tools as Record<string, string>, createdAt: new Date(r.created_at as string).toISOString(), updatedAt: new Date(r.updated_at as string).toISOString() }
+          : null;
+      },
+      async putChat(c) {
+        await one(
+          `insert into chats (id, account_id, title, messages, tools, created_at, updated_at)
+           values ($1->>0, $1->>1, $1->>2, $1->3, $1->4, ($1->>5)::timestamptz, ($1->>6)::timestamptz)
+           on conflict (id) do update set title = excluded.title, messages = excluded.messages, tools = excluded.tools, updated_at = excluded.updated_at
+           where chats.account_id = excluded.account_id returning 1`,
+          [c.id, acc, c.title, c.messages, c.tools, c.createdAt, c.updatedAt],
+        );
+      },
+      async deleteChat(id) {
+        await one(`delete from chats where id = ($1->>0) and account_id = ($1->>1) returning 1`, [id, acc]);
+      },
+
       async setJob(job) {
         const stmts: Stmt[] = [
           {

@@ -16,7 +16,7 @@ describe.skipIf(!url)("postgres storage", () => {
   it("accounts, isolation, full flow, concurrency, import, legacy claim", async () => {
     const admin = postgres(url!, { max: 1, onnotice: () => {} });
     await admin.unsafe(
-      "drop table if exists ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, accounts cascade",
+      "drop table if exists chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, accounts cascade",
     );
     // a database left by the single-owner version, with one client and its settings
     await admin.unsafe(`
@@ -82,6 +82,11 @@ describe.skipIf(!url)("postgres storage", () => {
     await store.forAccount(accA).setJob({ id: "job-1", status: "pronto", createdAt: new Date().toISOString(), result: { content: [] } });
     expect((await store.forAccount(accA).getJob("job-1"))?.result).toEqual({ content: [] });
     expect(await store.forAccount("someone-else").getJob("job-1")).toBeNull();
+
+    const chat = { id: "chat-1", title: "Lucro", messages: [{ role: "user", content: "olá" }], tools: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await store.forAccount(accA).putChat(chat);
+    expect(await store.forAccount(accA).listChats()).toMatchObject([{ id: "chat-1", count: 1 }]);
+    expect(await store.forAccount("someone-else").listChats()).toEqual([]);
     await admin.end();
   }, 30000);
 });

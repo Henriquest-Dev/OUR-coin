@@ -148,6 +148,17 @@ create table if not exists reminders (
 );
 create index if not exists reminders_account_idx on reminders (account_id, date);
 
+create table if not exists chats (
+  id         text primary key,
+  account_id text not null references accounts(id) on delete cascade,
+  title      text not null,
+  messages   jsonb not null default '[]',
+  tools      jsonb not null default '{}',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists chats_account_idx on chats (account_id, updated_at desc);
+
 -- dono de cada linha (também acrescenta a coluna em bases criadas pela versão anterior)
 alter table collectors   add column if not exists account_id text references accounts(id) on delete cascade;
 alter table clients      add column if not exists account_id text references accounts(id) on delete cascade;
@@ -185,4 +196,5 @@ alter table expenses         enable row level security;
 alter table cash_entries     enable row level security;
 alter table ai_jobs          enable row level security;
 alter table reminders        enable row level security;
+alter table chats            enable row level security;
 `;

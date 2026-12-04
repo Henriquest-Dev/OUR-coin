@@ -250,6 +250,39 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       return json({ db, id });
     }
 
+    /* ── conversation history ── */
+
+    if (path === "/chats" && req.method === "GET") return json({ chats: await data.listChats() });
+    const chatMatch = path.match(/^\/chats\/([\w-]{8,64})$/);
+    if (chatMatch) {
+      const cid = chatMatch[1];
+      if (req.method === "GET") {
+        const c = await data.getChat(cid);
+        if (!c) throw new HttpError(404, "Conversa não encontrada");
+        return json({ chat: c });
+      }
+      if (req.method === "DELETE") {
+        await data.deleteChat(cid);
+        return json({ ok: true });
+      }
+      if (req.method === "PUT") {
+        const raw = await req.text();
+        if (raw.length > 600_000) throw new HttpError(413, "A conversa está demasiado longa. Comece uma nova conversa.");
+        const b = JSON.parse(raw || "{}") as { title?: unknown; messages?: unknown; tools?: unknown };
+        if (!Array.isArray(b.messages) || (b.tools !== undefined && (typeof b.tools !== "object" || b.tools === null))) throw new HttpError(400, "Pedido inválido");
+        const prev = await data.getChat(cid);
+        const now = new Date().toISOString();
+        const title = String(b.title ?? prev?.title ?? "Conversa").trim().slice(0, 80) || "Conversa";
+        await data.putChat({ id: cid, title, messages: b.messages, tools: (b.tools as Record<string, string>) ?? {}, createdAt: prev?.createdAt ?? now, updatedAt: now });
+        if (!prev) {
+          // keep the newest 100 conversations
+          const all = await data.listChats();
+          for (const old of all.slice(100)) await data.deleteChat(old.id);
+        }
+        return json({ ok: true, updatedAt: now });
+      }
+    }
+
     if (path === "/ai/ask" && req.method === "POST") {
       if (!ai.key) throw new HttpError(503, AI_OFF);
       let request;
