@@ -547,7 +547,7 @@ export function WalletsPage() {
               aria-pressed={filter === v.wallet.id}
               className={`relative rounded-[24px] p-4 text-left transition ${filter === v.wallet.id ? "bg-forest text-white" : "card"}`}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 pr-9">
                 <WalletDot wallet={v.wallet} size={30} />
                 <span className={`truncate text-sm font-semibold ${filter === v.wallet.id ? "text-white/80" : "text-muted"}`}>{v.wallet.name}</span>
               </div>

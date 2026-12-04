@@ -1,4 +1,4 @@
-/* Icons for expense fields and logos/marks for wallets (no emoji anywhere). */
+/* Icons for expense fields and official app icons for wallets (no emoji anywhere). */
 import {
   Baby, Banknote, Beer, BookOpen, Briefcase, Building2, Bus, Car, Church, Coffee, Coins, CreditCard, Droplets, Dumbbell, Fuel, Gamepad2,
   Gift, GraduationCap, Hand, Handshake, Heart, HeartPulse, House, Landmark, Laptop, Music, Package, PartyPopper, PawPrint, PiggyBank,
@@ -27,18 +27,10 @@ export function CatIcon({ category, className = "size-5" }: { category?: Pick<Ca
 
 const KIND_ICON: Record<string, LucideIcon> = { dinheiro: Hand, empresa: Building2, poupanca: PiggyBank, banco: Landmark, outro: WalletLucide };
 
-/** Logo (or a mark in the brand colours) of a wallet or provider. */
+/** Official app icon of a wallet provider, or a plain icon (cash, company, savings…). */
 export function ProviderMark({ p, size = 36, rounded = "full" }: { p: Provider; size?: number; rounded?: "full" | "xl" }) {
   const r = rounded === "full" ? "rounded-full" : "rounded-[28%]";
-  if (p.logo) return <img src={p.logo} alt="" width={size} height={size} className={`shrink-0 object-cover ${r}`} style={{ width: size, height: size }} draggable={false} />;
-  if (p.mark) {
-    const len = p.mark.length;
-    return (
-      <span className={`grid shrink-0 place-items-center font-extrabold tracking-tight ${r}`} style={{ width: size, height: size, background: p.color, color: p.ink ?? "#fff", fontSize: size * (len <= 2 ? 0.38 : len === 3 ? 0.3 : 0.26) }} aria-hidden>
-        {p.mark}
-      </span>
-    );
-  }
+  if (p.logo) return <img src={p.logo} alt="" width={size} height={size} className={`shrink-0 object-cover ring-1 ring-black/5 ${r}`} style={{ width: size, height: size }} draggable={false} />;
   const Icon = KIND_ICON[p.kind] ?? KIND_ICON[p.id] ?? WalletLucide;
   return (
     <span className={`grid shrink-0 place-items-center text-white ${r}`} style={{ width: size, height: size, background: p.color }} aria-hidden>
@@ -51,5 +43,5 @@ export function WalletMark({ wallet, size = 36 }: { wallet?: Wallet; size?: numb
   if (!wallet) return <ProviderMark p={walletProvider({ kind: "outro", name: "" })} size={size} />;
   const p = walletProvider(wallet);
   // a wallet without a logo keeps the colour the person chose
-  return <ProviderMark p={p.logo || p.mark ? p : { ...p, color: wallet.color ?? p.color }} size={size} />;
+  return <ProviderMark p={p.logo ? p : { ...p, color: wallet.color ?? p.color }} size={size} />;
 }

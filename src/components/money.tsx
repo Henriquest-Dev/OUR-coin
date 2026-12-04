@@ -311,7 +311,7 @@ export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose:
   const { busy, run } = useSubmit();
   const desired = parseSigned(balance);
   const taken = new Set(db.wallets.filter((w) => !w.archived).map((w) => walletProvider(w).id));
-  const branded = !!(prov?.logo || prov?.mark);
+  const branded = !!prov?.logo;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (desired === null || !prov) return;

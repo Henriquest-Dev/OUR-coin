@@ -278,7 +278,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   }
 
   if (name === "propose_wallet") {
-    const prov = providerById(str(i.provider)) ?? PROVIDERS.find((p) => p.kind === str(i.kind) && !p.mark);
+    const prov = providerById(str(i.provider)) ?? PROVIDERS.find((p) => p.id === str(i.kind));
     const kindW = (prov?.kind ?? (str(i.kind) in WALLET_KINDS ? str(i.kind) : "outro")) as WalletKind;
     const balance = Math.round(Number(i.balance_mt) * 100) || 0;
     const nm = str(i.name).slice(0, 40) || prov?.name || WALLET_KINDS[kindW];
