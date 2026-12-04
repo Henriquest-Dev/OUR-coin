@@ -212,6 +212,14 @@ export async function pgStorage(url: string): Promise<Storage> {
     async setPassword(id, passwordHash) {
       await sql`update accounts set password_hash = ${passwordHash} where id = ${id}`;
     },
+    async getConfig(name) {
+      const [r] = await sql<{ value: string }[]>`select value from app_config where name = ${name}`;
+      return r?.value ?? null;
+    },
+    async setConfig(name, value) {
+      if (value === null) await sql`delete from app_config where name = ${name}`;
+      else await sql`insert into app_config (name, value) values (${name}, ${value}) on conflict (name) do update set value = excluded.value, updated_at = now()`;
+    },
     async getAccountSecret(acc, name) {
       const [r] = await sql<{ value: string }[]>`select value from account_secrets where account_id = ${acc} and name = ${name}`;
       return r?.value ?? null;

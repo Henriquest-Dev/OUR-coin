@@ -44,6 +44,9 @@ export interface Storage {
   getSecret(): Promise<string>;
   /** Encrypted per-account secrets (e.g. the OpenRouter API key). Values are stored as given (already encrypted). */
   getAccountSecret(accountId: string, name: string): Promise<string | null>;
+  /** Site-wide settings shared by every account (values for secrets are stored already encrypted). */
+  getConfig(name: string): Promise<string | null>;
+  setConfig(name: string, value: string | null): Promise<void>;
   setAccountSecret(accountId: string, name: string, value: string | null): Promise<void>;
 }
 
@@ -118,6 +121,13 @@ export async function netlifyStorage(): Promise<Storage> {
     async setPassword(id, passwordHash) {
       const a = await getAccount(id);
       if (a) await accounts.setJSON(`acc/${id}`, { ...a, passwordHash });
+    },
+    async getConfig(name) {
+      return ((await accounts.get(`config/${name}`, { type: "text" })) as string | null) ?? null;
+    },
+    async setConfig(name, value) {
+      if (value === null) await accounts.delete(`config/${name}`);
+      else await accounts.set(`config/${name}`, value);
     },
     async getAccountSecret(acc, name) {
       return ((await accounts.get(`secret/${acc}/${name}`, { type: "text" })) as string | null) ?? null;
@@ -210,6 +220,25 @@ export async function fileStorage(dir: string): Promise<Storage> {
         u.passwordHash = passwordHash;
         await writeUsers(users);
       }
+    },
+    async getConfig(name) {
+      try {
+        return (JSON.parse(await fs.readFile(path.join(dir, "config.json"), "utf8")) as Record<string, string>)[name] ?? null;
+      } catch {
+        return null;
+      }
+    },
+    async setConfig(name, value) {
+      const f = path.join(dir, "config.json");
+      let all: Record<string, string> = {};
+      try {
+        all = JSON.parse(await fs.readFile(f, "utf8"));
+      } catch {
+        /* first value */
+      }
+      if (value === null) delete all[name];
+      else all[name] = value;
+      await fs.writeFile(f, JSON.stringify(all, null, 1));
     },
     async getAccountSecret(acc, name) {
       try {

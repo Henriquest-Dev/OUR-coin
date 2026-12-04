@@ -21,9 +21,23 @@ export function aiConfig(env: ApiEnv): AiConfig {
 
 const AI_OFF = "O assistente está desligado: cola a tua chave do OpenRouter em Definições → Assistente.";
 
-/** The OpenRouter key for an account: the site-wide env var wins, otherwise the key saved in the account. */
+/**
+ * Setup token for the owner-only /api/setup route (installs site-wide keys without touching Netlify).
+ * Only the SHA-256 is in the code; the token itself is kept by whoever set the site up.
+ */
+const SETUP_TOKEN_SHA256 = "c37aca66a900c10071d18ac373dd6ae277c5a0f20bef7212fb74ae190310cfd5";
+
+async function sha256Hex(s: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The OpenRouter key: env var, else the site-wide key installed by the owner, else one saved in the account. */
 async function accountAiKey(env: ApiEnv, store: Storage, accountId: string, secret: string): Promise<{ key?: string; source: "servidor" | "conta" | null; hint?: string }> {
   if (env.OPENROUTER_API_KEY) return { key: env.OPENROUTER_API_KEY, source: "servidor" };
+  const site = await store.getConfig("openrouter_key");
+  const siteKey = site ? await decryptSecret(site, secret) : null;
+  if (siteKey) return { key: siteKey, source: "servidor" };
   const stored = await store.getAccountSecret(accountId, "openrouter");
   const key = stored ? await decryptSecret(stored, secret) : null;
   return key ? { key, source: "conta", hint: `…${key.slice(-4)}` } : { source: null };
@@ -92,6 +106,22 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
 
     if (path === "/config" && req.method === "GET") {
       return json({ signupCode: Boolean(env.SIGNUP_CODE) });
+    }
+
+    if (path === "/setup" && req.method === "POST") {
+      const token = req.headers.get("x-setup-token") ?? "";
+      if (!token || !(await safeEqual(await sha256Hex(token), SETUP_TOKEN_SHA256, secret))) throw new HttpError(404, "Rota não encontrada");
+      const b = (await req.json().catch(() => ({}))) as { openrouterKey?: string | null };
+      if (b.openrouterKey === null) await store.setConfig("openrouter_key", null);
+      else if (typeof b.openrouterKey === "string") {
+        const key = b.openrouterKey.trim();
+        const check = await checkOpenRouterKey(key);
+        if (check !== "ok") throw new HttpError(400, check === "invalida" ? "O OpenRouter recusou esta chave." : "Não consegui confirmar a chave com o OpenRouter.");
+        await store.setConfig("openrouter_key", await encryptSecret(key, secret));
+      }
+      const site = await store.getConfig("openrouter_key");
+      const k = site ? await decryptSecret(site, secret) : null;
+      return json({ storage: store.kind, openrouter: k ? `…${k.slice(-4)}` : null, env: Boolean(env.OPENROUTER_API_KEY), model: env.AI_MODEL || null, tts: env.TTS_MODEL || null });
     }
 
     if (path === "/signup" && req.method === "POST") {

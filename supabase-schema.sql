@@ -27,6 +27,13 @@ create table if not exists app_secret (
   value text not null
 );
 
+-- configuração do site, igual para todas as contas (ex.: chave do OpenRouter, sempre cifrada)
+create table if not exists app_config (
+  name       text primary key,
+  value      text not null,
+  updated_at timestamptz not null default now()
+);
+
 -- chaves de serviços externos por conta (ex.: OpenRouter), sempre cifradas pelo servidor
 create table if not exists account_secrets (
   account_id text not null references accounts(id) on delete cascade,
@@ -143,6 +150,7 @@ create index if not exists ai_jobs_account_idx      on ai_jobs (account_id);
 -- A chave pública do Supabase dá acesso às tabelas pela API REST. RLS ativa e sem políticas
 -- bloqueia essa API por completo; o servidor da app liga-se como dono das tabelas e não é afetado.
 alter table app_secret       enable row level security;
+alter table app_config       enable row level security;
 alter table accounts         enable row level security;
 alter table account_meta     enable row level security;
 alter table account_settings enable row level security;
