@@ -88,7 +88,6 @@ describe("assistant key saved in the account", () => {
       expect(ok.data).toMatchObject({ ok: true, source: "conta", hint: "…Z9x7" });
       const db = await call("/db", undefined, t);
       expect(db.data.ai).toBe(true);
-      expect(db.data.integrations.openrouter).toEqual({ source: "conta", hint: "…Z9x7" });
       expect(JSON.stringify(db.data)).not.toContain(good);
       const { readFileSync } = await import("node:fs");
       expect(readFileSync(join(dir, "secrets.json"), "utf8")).not.toContain(good); // stored encrypted

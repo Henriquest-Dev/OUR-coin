@@ -50,7 +50,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError(0, "Sem ligação à internet. Verifique a rede e tente outra vez.");
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== "/login" && path !== "/signup" && path !== "/account/password" && path !== "/account/integrations") {
+  if (res.status === 401 && path !== "/login" && path !== "/signup" && path !== "/account/password") {
     auth.set(null);
     window.dispatchEvent(new Event("ourcoin:logout"));
   }
@@ -62,9 +62,8 @@ export const api = {
   config: () => request<{ signupCode: boolean }>("/config"),
   login: (email: string, password: string) => request<{ token: string; user: User }>("/login", { email, password }),
   signup: (b: { name: string; businessName: string; email: string; password: string; code?: string }) => request<{ token: string; user: User }>("/signup", b),
-  saveOpenRouterKey: (openrouterKey: string | null) => request<{ ok: true; source: "servidor" | "conta" | null; hint?: string }>("/account/integrations", { openrouterKey }),
   changePassword: (current: string, next: string) => request<{ ok: true }>("/account/password", { current, next }),
-  db: () => request<{ db: Db; user: User; ai: boolean; integrations?: { openrouter: { source: "servidor" | "conta" | null; hint?: string } }; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
+  db: () => request<{ db: Db; user: User; ai: boolean; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
   aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),
   voiceReply: (messages: unknown[]) => request<{ content: unknown[] }>("/voice/reply", { messages }),
@@ -136,7 +135,7 @@ export async function runAi<T>(body: unknown, onPartial?: (text: string) => void
       onPartial?.(shown);
     }
     if (job.status === "pronto") return job.result as T;
-    if (job.status === "erro") throw new ApiError(500, job.error ?? "A IA falhou.");
+    if (job.status === "erro") throw new ApiError(500, job.error ?? "O assistente não conseguiu responder. Tenta outra vez.");
   }
-  throw new ApiError(504, "A IA demorou demasiado. Tente outra vez.");
+  throw new ApiError(504, "O assistente demorou demasiado. Tenta outra vez.");
 }

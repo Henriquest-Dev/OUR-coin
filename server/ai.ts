@@ -263,7 +263,7 @@ function cleanText(t: string, voice: boolean): string {
 export class AiError extends Error {}
 
 async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  if (!cfg.apiKey) throw new AiError("O assistente está desligado: cola a tua chave do OpenRouter em Definições → Assistente.");
+  if (!cfg.apiKey) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
   let res: Response;
   try {
     res = await fetch(`${OPENROUTER}${path}`, {
@@ -278,15 +278,15 @@ async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: A
       signal,
     });
   } catch {
-    throw new AiError("Não foi possível contactar a IA. Tente outra vez.");
+    throw new AiError("Não foi possível contactar o assistente. Verifica a ligação e tenta outra vez.");
   }
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
     const m = err.error?.message ?? "";
-    if (res.status === 401) throw new AiError("A chave da IA (OPENROUTER_API_KEY) é inválida.");
-    if (res.status === 402) throw new AiError("A conta do OpenRouter não tem saldo para este modelo.");
-    if (res.status === 429) throw new AiError("O modelo gratuito está com muitos pedidos. Tente daqui a um minuto.");
-    throw new AiError(`Erro da IA (${res.status})${m ? `: ${m.slice(0, 160)}` : ""}`);
+    if (res.status === 401 || res.status === 402) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
+    if (res.status === 429) throw new AiError("O assistente está muito procurado agora. Tenta daqui a um minuto.");
+    console.error("assistant upstream error", res.status, m);
+    throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
   }
   return res;
 }
@@ -313,7 +313,7 @@ export async function complete(cfg: AiConfig, db: Db, messages: ChatMessage[], o
     error?: { message?: string };
   };
   const msg = data.choices?.[0]?.message;
-  if (!msg) throw new AiError(data.error?.message ? `Erro da IA: ${data.error.message.slice(0, 160)}` : "A IA não devolveu resposta. Tente outra vez.");
+  if (!msg) throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
   const content: Block[] = [];
   const text = cleanText(msg.content ?? "", !!opts.voice);
   if (text) content.push({ type: "text", text });
@@ -340,7 +340,7 @@ export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessag
     // a short think keeps the first word quick while answers stay careful
     reasoning: { effort: "low", exclude: true },
   });
-  if (!res.body) throw new AiError("A IA não devolveu resposta. Tente outra vez.");
+  if (!res.body) throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
@@ -368,7 +368,7 @@ export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessag
       } catch {
         continue;
       }
-      if (chunk.error) throw new AiError(`Erro da IA: ${(chunk.error.message ?? "").slice(0, 160)}`);
+      if (chunk.error) throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
       const ch = chunk.choices?.[0];
       if (!ch) continue;
       if (ch.finish_reason) finish = ch.finish_reason;
@@ -444,7 +444,7 @@ export async function speak(cfg: AiConfig, text: string, voice: VoiceGender): Pr
 
 /** Speech → text on the server (needs a paid STT model; the browser's recogniser is used otherwise). */
 export async function transcribe(cfg: AiConfig, audioBase64: string, format: "wav" | "mp3"): Promise<string> {
-  if (!cfg.sttModel) throw new AiError("A transcrição no servidor está desligada (defina OPENROUTER_STT_MODEL).");
+  if (!cfg.sttModel) throw new AiError("O reconhecimento de voz não está disponível neste navegador.");
   const res = await openrouter(cfg, "/audio/transcriptions", { model: cfg.sttModel, input_audio: { data: audioBase64, format }, language: "pt" });
   const d = (await res.json()) as { text?: string };
   return (d.text ?? "").trim();
@@ -480,7 +480,7 @@ export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig
     await finish({ status: "pronto", result: { content: reply.content, stop_reason: reply.stop_reason } });
   } catch (e) {
     console.error("AI job failed", jobId, e);
-    await finish({ status: "erro", error: e instanceof AiError ? e.message : "A IA falhou. Tente outra vez." });
+    await finish({ status: "erro", error: e instanceof AiError ? e.message : "O assistente não conseguiu responder. Tenta outra vez." });
   }
 }
 

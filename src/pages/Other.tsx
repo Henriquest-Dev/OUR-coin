@@ -99,7 +99,7 @@ export function Team() {
 /* ───────── Definições ───────── */
 
 export function SettingsPage() {
-  const { db, mutate, aiEnabled, storage } = useData();
+  const { db, mutate, aiEnabled } = useData();
   const s = db.settings;
   const [f, setF] = useState({
     businessName: s.businessName,
@@ -135,6 +135,7 @@ export function SettingsPage() {
   return (
     <form onSubmit={submit} className="space-y-6">
       <h1 className="text-3xl font-bold">Definições</h1>
+      <AccountSection />
       <section className="card grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
@@ -169,21 +170,10 @@ export function SettingsPage() {
         </Field>
         <Field label="Avisar quando a taxa anual passar de (%)">{(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}</Field>
       </section>
-      <section className="card flex items-center gap-4 p-5">
-        <span className={`size-3 rounded-full ${storage === "postgres" ? "bg-leaf" : "bg-sun"}`} />
-        <p className="font-bold">
-          {storage === "postgres"
-            ? "Dados guardados na base de dados PostgreSQL."
-            : storage === "netlify-blobs"
-              ? "Dados guardados no Netlify Blobs. Para usar uma base de dados, liga a Netlify DB (ou define DATABASE_URL)."
-              : "Dados guardados num ficheiro local (modo de desenvolvimento)."}
-        </p>
-      </section>
       <section className="card p-5">
         <SectionTitle action={<span className={`chip ${aiEnabled ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>{aiEnabled ? "Ligado" : "Indisponível"}</span>}>Assistente</SectionTitle>
-        <p className="text-sm text-muted">{aiEnabled ? "Integrado na app: NVIDIA Nemotron 3 Ultra para conversar e Fish Audio S3 Pro para a voz." : "O assistente está a ser ligado. Volta daqui a pouco."}</p>
+        <p className="text-sm text-muted">{aiEnabled ? "Pronto para conversar por escrito ou por voz, com voz feminina ou masculina." : "O assistente não está disponível de momento. Tenta mais tarde."}</p>
       </section>
-      <AccountSection />
       <div className="flex flex-wrap gap-3">
         <Button type="submit">Guardar</Button>
         <Button tone="white" onClick={logout}>
@@ -196,10 +186,26 @@ export function SettingsPage() {
 
 /* ───────── Mais (mobile) ───────── */
 
+function ProfileCard() {
+  const { user, db } = useData();
+  return (
+    <Link to="/definicoes" className="hero flex items-center gap-4 p-5 transition active:scale-[0.99]">
+      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-lime text-lg font-bold text-forest">{user.name.split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-lg font-bold">{user.name}</span>
+        <span className="block truncate text-sm text-white/65">{user.email}</span>
+        {db.settings.businessName && db.settings.businessName !== "OurCoin" && <span className="mt-1 inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-lime">{db.settings.businessName}</span>}
+      </span>
+      <ChevronRight className="size-5 text-white/60" />
+    </Link>
+  );
+}
+
 export function More() {
   return (
     <div className="space-y-4">
       <h1 className="text-3xl font-bold">Mais</h1>
+      <ProfileCard />
       <ul className="card divide-y divide-line overflow-hidden">
         {NAV.filter((n) => n.to !== "/").map((n) => (
           <li key={n.to}>

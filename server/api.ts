@@ -19,7 +19,7 @@ export function aiConfig(env: ApiEnv): AiConfig {
   return { apiKey: env.OPENROUTER_API_KEY, model: env.AI_MODEL, ttsModel: env.TTS_MODEL, sttModel: env.OPENROUTER_STT_MODEL, siteUrl: env.URL };
 }
 
-const AI_OFF = "O assistente está desligado: cola a tua chave do OpenRouter em Definições → Assistente.";
+const AI_OFF = "O assistente não está disponível de momento. Tenta mais tarde.";
 
 /**
  * Setup token for the owner-only /api/setup route (installs site-wide keys without touching Netlify).
@@ -218,7 +218,6 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
         user: publicUser(account),
         ai: Boolean(ai.key),
         voice: { tts: Boolean(ai.key), stt: Boolean(ai.key && env.OPENROUTER_STT_MODEL) },
-        integrations: { openrouter: { source: ai.source, hint: ai.hint } },
         storage: store.kind,
       });
     }
@@ -265,7 +264,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
             const reply = await completeStream(cfg, db, messages, (t) => send({ t }));
             send({ done: reply });
           } catch (e) {
-            send({ error: e instanceof AiError ? e.message : "A IA falhou. Tente outra vez." });
+            send({ error: e instanceof AiError ? e.message : "O assistente não conseguiu responder. Tenta outra vez." });
           }
           ctrl.close();
         },

@@ -308,6 +308,24 @@ export function Assistant() {
       </div>
 
       <div className="flex-1 space-y-4 pb-4">
+        {msgs.length === 0 && voice.tts && (
+          <button type="button" onClick={() => setVoiceOpen(true)} className="hero relative flex w-full items-center gap-4 overflow-hidden p-5 text-left transition active:scale-[0.99]">
+            <span className="absolute -top-10 -right-6 size-40 rounded-full bg-lime/25 blur-3xl" aria-hidden />
+            <span className="relative grid size-14 shrink-0 place-items-center rounded-full bg-lime text-forest">
+              <span className="absolute inset-0 animate-ping rounded-full bg-lime/40 [animation-duration:2.4s]" />
+              <Mic className="relative size-6" />
+            </span>
+            <span className="relative min-w-0 flex-1">
+              <span className="block text-lg font-bold">Fala com o teu assistente</span>
+              <span className="block text-sm text-white/70">Pergunta em voz alta e ouve a resposta, como numa chamada.</span>
+            </span>
+            <span className="relative flex items-end gap-1" aria-hidden>
+              {[10, 18, 12, 22, 14].map((h, i) => (
+                <span key={i} className="w-1 animate-pulse rounded-full bg-lime" style={{ height: h, animationDelay: `${i * 0.15}s` }} />
+              ))}
+            </span>
+          </button>
+        )}
         {msgs.length === 0 && (
           <div className="card flex flex-col items-center gap-4 p-6 text-center">
             <StateIcon kind="ai"><AssistantIcon /></StateIcon>

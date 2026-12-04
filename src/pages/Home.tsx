@@ -62,7 +62,7 @@ export function Home() {
   const prevMonth = monthOf(addDays(`${month}-01`, -1));
   const dayNum = pf.today.slice(8, 10);
   const prevSame = db.payments.filter((p) => monthOf(p.date) === prevMonth && p.date.slice(8, 10) <= dayNum).reduce((s, p) => s + p.amount, 0);
-  const growth = prevSame > 0 ? Math.round(((k.receivedMonth - prevSame) / prevSame) * 100) : null;
+  const growth = prevSame > 0 && k.receivedMonth > 0 ? Math.round(((k.receivedMonth - prevSame) / prevSame) * 100) : null;
 
   // portfolio split by risk (ordered: healthy → worst)
   const open = pf.loans.filter(isOpen);

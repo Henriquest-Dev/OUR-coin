@@ -17,7 +17,6 @@ interface DataCtx {
   m: Mission;
   user: User;
   aiEnabled: boolean;
-  aiKey: { source: "servidor" | "conta" | null; hint?: string };
   voice: { tts: boolean; stt: boolean };
   storage: string;
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>, okText?: string) => Promise<string | undefined>;
@@ -37,7 +36,6 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
   const [db, setDb] = useState<Db | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [aiEnabled, setAi] = useState(false);
-  const [aiKey, setAiKey] = useState<DataCtx["aiKey"]>({ source: null });
   const [storage, setStorage] = useState("");
   const [voice, setVoice] = useState({ tts: false, stt: false });
   const [error, setError] = useState<string>();
@@ -56,7 +54,6 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
       const r = await api.db();
       setDb(r.db);
       setAi(r.ai);
-      setAiKey(r.integrations?.openrouter ?? { source: null });
       setUser(r.user);
       setStorage(r.storage);
       setVoice(r.voice ?? { tts: false, stt: false });
@@ -94,9 +91,9 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
   const value = useMemo(() => {
     if (!db || !user) return null;
     const pf = buildPortfolio(db);
-    return { db, pf, k: kpis(db, pf), m: mission(db, pf), user, aiEnabled, aiKey, voice, storage, mutate, refresh, toast };
+    return { db, pf, k: kpis(db, pf), m: mission(db, pf), user, aiEnabled, voice, storage, mutate, refresh, toast };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, user, aiEnabled, aiKey, voice, storage, mutate, refresh, toast, tick]);
+  }, [db, user, aiEnabled, voice, storage, mutate, refresh, toast, tick]);
 
   return (
     <>

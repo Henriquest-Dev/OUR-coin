@@ -112,7 +112,9 @@ export function Layout() {
       </aside>
 
       <main id="main" className="mx-auto max-w-6xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-36 lg:px-8 lg:pt-8 lg:pb-12">
-        <Outlet />
+        <motion.div key={loc.pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
+          <Outlet />
+        </motion.div>
       </main>
 
       {/* mobile floating tab bar */}

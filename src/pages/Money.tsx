@@ -180,7 +180,7 @@ export function Reports() {
   const collectors = collectorStats(db, month);
   const cats = expensesByCategory(db, month);
   const late = dueToday(pf).filter((d) => d.daysLate > 0).slice(0, 10);
-  const delta = (a: number, b: number) => (b === 0 ? null : Math.round(((a - b) / Math.abs(b)) * 100));
+  const delta = (a: number, b: number) => (a === 0 || b === 0 ? null : Math.round(((a - b) / Math.abs(b)) * 100));
 
   const exportPayments = () => {
     const rows = db.payments
@@ -234,7 +234,7 @@ export function Reports() {
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {tiles.map(([label, v, p, tone]) => {
           const d = delta(v, p);
-          return <Stat key={label} label={label} value={<Money cents={v} compact />} tone={tone} sub={d === null ? "—" : `${d >= 0 ? "▲" : "▼"} ${Math.abs(d)}% vs mês anterior`} />;
+          return <Stat key={label} label={label} value={<Money cents={v} compact />} tone={tone} sub={d === null ? "este mês" : `${d >= 0 ? "▲" : "▼"} ${Math.abs(d)}% vs mês anterior`} />;
         })}
       </section>
 
