@@ -5,6 +5,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell,
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { notify, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
+import { isLendingPath, lendingOn } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
 import { auth } from "../lib/api.ts";
 import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
@@ -12,33 +13,63 @@ export { BrandMark };
 
 type NavItem = { to: string; label: string; icon: typeof Home | typeof AssistantIcon; end?: boolean; ai?: boolean };
 
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    title: "Finanças",
-    items: [
-      { to: "/", label: "Início", icon: Home, end: true },
-      { to: "/carteiras", label: "Carteiras", icon: Wallet },
-      { to: "/despesas", label: "Despesas", icon: Receipt },
-      { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
-      { to: "/pessoas", label: "Pessoas", icon: Contact },
-      { to: "/lembretes", label: "Lembretes", icon: Bell },
-      { to: "/assistente", label: "Assistente", icon: AssistantIcon, ai: true },
-    ],
-  },
-  {
-    title: "Empréstimos",
-    items: [
-      { to: "/cobrancas", label: "Painel", icon: LayoutDashboard },
-      { to: "/clientes", label: "Clientes", icon: Users },
-      { to: "/emprestimos", label: "Empréstimos", icon: BookOpen },
-      { to: "/caixa", label: "Caixa", icon: HandCoins },
-      { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
-      { to: "/equipa", label: "Equipa", icon: UsersRound },
-    ],
-  },
+const PERSONAL: NavItem[] = [
+  { to: "/", label: "Início", icon: Home, end: true },
+  { to: "/carteiras", label: "Carteiras", icon: Wallet },
+  { to: "/despesas", label: "Despesas", icon: Receipt },
+  { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
+  { to: "/pessoas", label: "Pessoas", icon: Contact },
 ];
+const LENDING: NavItem[] = [
+  { to: "/cobrancas", label: "Painel", icon: LayoutDashboard },
+  { to: "/clientes", label: "Clientes", icon: Users },
+  { to: "/emprestimos", label: "Empréstimos", icon: BookOpen },
+  { to: "/caixa", label: "Caixa", icon: HandCoins },
+  { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
+  { to: "/equipa", label: "Equipa", icon: UsersRound },
+];
+const SHARED: NavItem[] = [
+  { to: "/lembretes", label: "Lembretes", icon: Bell },
+  { to: "/assistente", label: "Assistente", icon: AssistantIcon, ai: true },
+];
+const NAV_GROUPS: { title: string; items: NavItem[]; panel?: Panel }[] = [
+  { title: "Finanças", items: PERSONAL, panel: "pessoal" },
+  { title: "Empréstimos", items: LENDING, panel: "emprestimos" },
+  { title: "Geral", items: SHARED },
+];
+export type Panel = "pessoal" | "emprestimos";
+
+/** Which panel the person is in (from the page), and whether the lending one exists at all. */
+export function usePanel(): { panel: Panel; lending: boolean } {
+  const { db } = useData();
+  const loc = useLocation();
+  const lending = lendingOn(db);
+  return { panel: lending && isLendingPath(loc.pathname) ? "emprestimos" : "pessoal", lending };
+}
+
+/** Finanças | Empréstimos switch (only when lending is on). */
+export function PanelSwitch({ className = "" }: { className?: string }) {
+  const { panel, lending } = usePanel();
+  const nav = useNavigate();
+  if (!lending) return null;
+  return (
+    <div role="tablist" aria-label="Painel" className={`grid grid-cols-2 rounded-full bg-[#ebe9e2] p-1 text-sm font-semibold ${className}`}>
+      {(
+        [
+          ["pessoal", "Finanças", "/"],
+          ["emprestimos", "Empréstimos", "/cobrancas"],
+        ] as const
+      ).map(([k, label, to]) => (
+        <button key={k} type="button" role="tab" aria-selected={panel === k} onClick={() => panel !== k && nav(to)} className={`rounded-full px-3 py-2 transition ${panel === k ? "bg-forest text-white shadow-sm" : "text-muted hover:text-ink"}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const SETTINGS: NavItem = { to: "/definicoes", label: "Definições", icon: Settings };
-const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS];
+const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHARED, SETTINGS];
 
 export function logout() {
   auth.set(null);
@@ -48,7 +79,8 @@ export function logout() {
 function ActionMenu({ onClose }: { onClose: () => void }) {
   const quick = useQuick();
   const nav = useNavigate();
-  const groups: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
+  const { panel, lending } = usePanel();
+  const all: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
     {
       title: "O meu dinheiro",
       items: [
@@ -71,6 +103,11 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
       ],
     },
   ];
+  const groups = !lending ? all.slice(0, 1) : panel === "emprestimos" ? [all[1], all[0]] : all;
+  if (panel === "emprestimos") {
+    groups[0].items[0].lime = true;
+    groups[1].items[0].lime = false;
+  }
   return (
     <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]" onClick={onClose} />
@@ -143,6 +180,7 @@ export function Layout() {
   const dueCount = dueReminders(db, pf.today).length;
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
+  const { panel } = usePanel();
   useEffect(() => {
     setMenu(false);
     window.scrollTo(0, 0);
@@ -159,20 +197,20 @@ export function Layout() {
             <p className="mt-1 truncate text-xs text-muted">{db.settings.businessName || db.settings.ownerName || "Finanças pessoais"}</p>
           </div>
         </div>
+        <PanelSwitch className="mb-4" />
         <nav aria-label="Principal" className="-mx-1 flex flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-          {[...NAV_GROUPS, { title: "", items: [SETTINGS] }].map((g) => (
-            <div key={g.title || "conta"} className={g.title ? "mb-2" : "mt-auto"}>
-              {g.title && <p className="px-4 pb-1 text-[0.7rem] font-bold tracking-wider text-muted/80 uppercase">{g.title}</p>}
+          {[{ title: "", items: panel === "emprestimos" ? LENDING : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [SETTINGS] }].map((g, gi) => (
+            <div key={gi} className={g.title === "end" ? "mt-auto" : gi ? "mt-3 border-t border-line pt-3" : ""}>
               {g.items.map((n) => (
                 <NavLink
                   key={n.to}
                   to={n.to}
                   end={n.end}
-                  className={({ isActive }) => `flex items-center gap-3 rounded-full px-4 py-2 text-[0.9rem] font-semibold transition ${isActive ? "bg-forest text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
+                  className={({ isActive }) => `flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition ${isActive ? "bg-forest text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
                 >
                   {({ isActive }) => (
                     <>
-                      <n.icon className={`size-[1.1rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
+                      <n.icon className={`size-[1.15rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
                       <span className="flex-1">{n.label}</span>
                       {n.to === "/lembretes" && dueCount > 0 && <span className={`grid min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${isActive ? "bg-lime text-forest" : "bg-coral text-white"}`}>{dueCount}</span>}
                     </>
@@ -199,8 +237,17 @@ export function Layout() {
       {/* mobile floating tab bar */}
       <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
         <div className="flex w-full max-w-sm items-center justify-between rounded-full bg-[#101a15] p-2 shadow-[0_14px_40px_-10px_rgb(15_26_21/0.55)]">
-          <Tab to="/" icon={Home} label="Início" end />
-          <Tab to="/carteiras" icon={Wallet} label="Carteiras" />
+          {panel === "emprestimos" ? (
+            <>
+              <Tab to="/cobrancas" icon={LayoutDashboard} label="Painel" />
+              <Tab to="/clientes" icon={Users} label="Clientes" />
+            </>
+          ) : (
+            <>
+              <Tab to="/" icon={Home} label="Início" end />
+              <Tab to="/carteiras" icon={Wallet} label="Carteiras" />
+            </>
+          )}
           <button
             type="button"
             aria-label="Registar"
@@ -233,4 +280,4 @@ function Tab({ to, icon: Icon, label, end, badge = 0 }: { to: string; icon: type
   );
 }
 
-export { NAV, NAV_GROUPS, SETTINGS };
+export { NAV, NAV_GROUPS, SETTINGS, LENDING };

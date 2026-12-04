@@ -85,7 +85,7 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
         <div className="flex flex-col items-center gap-2 py-2 text-center">
           <StateIcon kind="ok"><Check strokeWidth={3} /></StateIcon>
           <p className="mt-2 text-3xl font-bold tracking-tight">{p ? formatMT(p.amount) : ""}</p>
-          {v && <p className="font-bold text-muted">{v.balance > 0 ? `Falta ${formatMT(v.balance)} neste empréstimo` : "🎉 Empréstimo totalmente pago!"}</p>}
+          {v && <p className="font-bold text-muted">{v.balance > 0 ? `Falta ${formatMT(v.balance)} neste empréstimo` : "Empréstimo totalmente pago!"}</p>}
         </div>
         <div className="mt-5 grid gap-3">
           {p && v && c && (
@@ -275,8 +275,8 @@ export function CashSheet({ open, onClose, type: initial = "aporte" }: { open: b
           value={type}
           onChange={setType}
           options={[
-            { value: "aporte", label: "➕ Pôr dinheiro no caixa" },
-            { value: "retirada", label: "➖ Tirar do caixa" },
+            { value: "aporte", label: "Pôr dinheiro no caixa" },
+            { value: "retirada", label: "Tirar do caixa" },
           ]}
         />
         <Field label="Valor">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} />}</Field>

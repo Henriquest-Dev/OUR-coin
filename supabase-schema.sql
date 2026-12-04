@@ -246,6 +246,7 @@ create table if not exists chats (
 create index if not exists chats_account_idx on chats (account_id, updated_at desc);
 
 -- dono de cada linha (também acrescenta a coluna em bases criadas pela versão anterior)
+alter table wallets      add column if not exists provider text;
 alter table collectors   add column if not exists account_id text references accounts(id) on delete cascade;
 alter table clients      add column if not exists account_id text references accounts(id) on delete cascade;
 alter table loans        add column if not exists account_id text references accounts(id) on delete cascade;

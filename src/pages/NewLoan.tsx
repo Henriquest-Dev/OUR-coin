@@ -63,14 +63,14 @@ export function NewLoan() {
 
   if (doneId && client) {
     const msg = [
-      `Olá ${client.client.name.split(" ")[0]}! 👋`,
+      `Olá ${client.client.name.split(" ")[0]}!`,
       `Fica aqui o registo do nosso acordo (${s.businessName}):`,
       ``,
       `Valor emprestado: *${formatMT(principal)}* em ${formatDate(startDate, { day: "numeric", month: "long" })}`,
       `Total a devolver: *${formatMT(principal + interest)}*`,
       ...schedule.map((i) => `• ${i.n}ª prestação: ${formatMT(i.amount)} até ${formatDate(i.dueDate, { day: "numeric", month: "long" })}`),
       ``,
-      `Qualquer dúvida, é só falar. Obrigado pela confiança! 🙏`,
+      `Qualquer dúvida, é só falar. Obrigado pela confiança!`,
     ].join("\n");
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 py-10 text-center">

@@ -110,6 +110,8 @@ export interface Wallet {
   /** balance when the wallet was added; movements are added on top */
   initialBalance: Cents;
   color?: string;
+  /** provider id from shared/providers.ts (M-Pesa, BCI…), shows its logo */
+  provider?: string;
   archived?: boolean;
   createdAt: string;
 }
@@ -207,27 +209,27 @@ export const INCOME_KINDS: Record<IncomeKind, string> = {
   outro: "Outro",
 };
 
-export const DEFAULT_WALLETS: { name: string; kind: WalletKind; color: string }[] = [
-  { name: "Dinheiro em mão", kind: "dinheiro", color: "#1a8050" },
-  { name: "M-Pesa", kind: "mpesa", color: "#d2453f" },
-  { name: "Banco", kind: "banco", color: "#12382b" },
+export const DEFAULT_WALLETS: { name: string; kind: WalletKind; color: string; provider: string }[] = [
+  { name: "Dinheiro em mão", kind: "dinheiro", color: "#1a8050", provider: "dinheiro" },
+  { name: "M-Pesa", kind: "mpesa", color: "#e60000", provider: "mpesa" },
+  { name: "Banco", kind: "banco", color: "#12382b", provider: "banco" },
 ];
 
 export const DEFAULT_CATEGORIES: { name: string; kind: CategoryKind; icon: string }[] = [
-  { name: "Alimentação", kind: "despesa", icon: "🛒" },
-  { name: "Casa e renda", kind: "despesa", icon: "🏠" },
-  { name: "Energia e água", kind: "despesa", icon: "💡" },
-  { name: "Transporte", kind: "despesa", icon: "🚌" },
-  { name: "Crédito e internet", kind: "despesa", icon: "📱" },
-  { name: "Saúde", kind: "despesa", icon: "💊" },
-  { name: "Educação", kind: "despesa", icon: "📚" },
-  { name: "Família", kind: "despesa", icon: "👨‍👩‍👧" },
-  { name: "Lazer", kind: "despesa", icon: "🎉" },
-  { name: "Outras despesas", kind: "despesa", icon: "📦" },
-  { name: "Salário", kind: "receita", icon: "💼" },
-  { name: "Comissões", kind: "receita", icon: "🤝" },
-  { name: "Negócio", kind: "receita", icon: "🏪" },
-  { name: "Outras receitas", kind: "receita", icon: "✨" },
+  { name: "Alimentação", kind: "despesa", icon: "cart" },
+  { name: "Casa e renda", kind: "despesa", icon: "home" },
+  { name: "Energia e água", kind: "despesa", icon: "bolt" },
+  { name: "Transporte", kind: "despesa", icon: "bus" },
+  { name: "Crédito e internet", kind: "despesa", icon: "phone" },
+  { name: "Saúde", kind: "despesa", icon: "health" },
+  { name: "Educação", kind: "despesa", icon: "school" },
+  { name: "Família", kind: "despesa", icon: "family" },
+  { name: "Lazer", kind: "despesa", icon: "party" },
+  { name: "Outras despesas", kind: "despesa", icon: "box" },
+  { name: "Salário", kind: "receita", icon: "briefcase" },
+  { name: "Comissões", kind: "receita", icon: "handshake" },
+  { name: "Negócio", kind: "receita", icon: "store" },
+  { name: "Outras receitas", kind: "receita", icon: "coins" },
 ];
 
 export type ReminderRepeat = "nunca" | "diario" | "semanal" | "mensal";
@@ -268,6 +270,8 @@ export interface Settings {
   suggestedLateFeePercent: number;
   /** annual rate above which the app shows a legal caution */
   rateWarningAnnualPercent: number;
+  /** lending/collection area (loans, clients, cash); off until turned on in Definições */
+  lendingEnabled?: boolean;
 }
 
 export interface Db {

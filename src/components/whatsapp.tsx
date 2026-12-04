@@ -59,8 +59,8 @@ export function DocButton({
 /* ───────── message to any number ───────── */
 
 const TEMPLATES: { label: string; text: (name: string, biz: string) => string }[] = [
-  { label: "Saudação", text: (n) => `Olá${n ? " " + n : ""}, tudo bem? 👋` },
-  { label: "Confirmar pagamento", text: (n) => `Olá${n ? " " + n : ""}! Recebi o seu pagamento, muito obrigado. 🙏` },
+  { label: "Saudação", text: (n) => `Olá${n ? " " + n : ""}, tudo bem?` },
+  { label: "Confirmar pagamento", text: (n) => `Olá${n ? " " + n : ""}! Recebi o seu pagamento, muito obrigado.` },
   { label: "Combinar data", text: (n) => `Olá${n ? " " + n : ""}, podemos combinar a data do próximo pagamento? Diga-me o dia que lhe dá jeito.` },
   { label: "Pedir comprovativo", text: (n) => `Olá${n ? " " + n : ""}! Pode enviar o comprovativo da transferência por aqui, por favor?` },
 ];

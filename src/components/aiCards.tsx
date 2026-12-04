@@ -10,6 +10,9 @@ import { walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { useQuick } from "./forms.tsx";
 import { Button } from "./ui.tsx";
+import { CatIcon, ProviderMark } from "./icons.tsx";
+import { iconKey } from "../../shared/icons.ts";
+import { PROVIDERS, provider as providerById } from "../../shared/providers.ts";
 
 type Input = Record<string, unknown>;
 export const PERSONAL_TOOLS = ["propose_transaction", "propose_categories", "propose_wallet", "propose_fixed_bill", "propose_income", "propose_person", "propose_reminder"];
@@ -25,7 +28,18 @@ const dayOf = (v: unknown) => {
   return n >= 1 && n <= 31 ? n : undefined;
 };
 
-function Shell({ tone, icon, title, children, state, onConfirm, onDiscard, onEdit, confirmLabel = "Confirmar", disabled }: {
+function Shell({
+  tone,
+  icon,
+  title,
+  children,
+  state,
+  onConfirm,
+  onDiscard,
+  onEdit,
+  confirmLabel = "Confirmar",
+  disabled,
+}: {
   tone: "lime" | "coral" | "leaf" | "sky";
   icon: ReactNode;
   title: string;
@@ -38,7 +52,12 @@ function Shell({ tone, icon, title, children, state, onConfirm, onDiscard, onEdi
   disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
-  const bg = { lime: "bg-lime-soft", coral: "bg-coral-soft", leaf: "bg-leaf-soft", sky: "bg-[#e8eefb]" }[tone];
+  const bg = {
+    lime: "bg-lime-soft",
+    coral: "bg-coral-soft",
+    leaf: "bg-leaf-soft",
+    sky: "bg-[#e8eefb]",
+  }[tone];
   const done = state?.startsWith("Confirmado");
   return (
     <div className={`mt-3 rounded-[20px] p-3 ${bg}`}>
@@ -128,7 +147,18 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         onDiscard={discard}
         onEdit={() => {
           mark("Aberto no formulário para o dono ajustar.");
-          quick.open("txn", { txnPreset: { kind, amount, walletId, toWalletId: kind === "transferencia" ? toWalletId : undefined, categoryId: categoryId || undefined, personId: personId || undefined, note, date } });
+          quick.open("txn", {
+            txnPreset: {
+              kind,
+              amount,
+              walletId,
+              toWalletId: kind === "transferencia" ? toWalletId : undefined,
+              categoryId: categoryId || undefined,
+              personId: personId || undefined,
+              note,
+              date,
+            },
+          });
         }}
         onConfirm={() =>
           run(
@@ -152,9 +182,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         }
       >
         <p className="text-xl font-bold tabular-nums">{formatMT(amount)}</p>
-        <p className="text-sm text-muted">
-          {[note, personId ? db.people.find((p) => p.id === personId)?.name : "", formatDate(date)].filter(Boolean).join(" · ")}
-        </p>
+        <p className="text-sm text-muted">{[note, personId ? db.people.find((p) => p.id === personId)?.name : "", formatDate(date)].filter(Boolean).join(" · ")}</p>
         {noWallets ? (
           <p className="mt-2 text-sm font-semibold text-coral-dark">Primeiro crie as carteiras (no Início).</p>
         ) : (
@@ -185,7 +213,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
                 <option value="">Sem campo</option>
                 {cats.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.icon} {c.name}
+                    {c.name}
                   </option>
                 ))}
               </select>
@@ -198,7 +226,12 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
 
   if (name === "propose_categories") {
     const items = (Array.isArray(i.items) ? (i.items as Input[]) : [])
-      .map((x) => ({ name: str(x.name).slice(0, 40), kind: x.kind === "receita" ? ("receita" as const) : ("despesa" as const), budget: toCents(x.monthly_limit_mt), icon: str(x.icon).slice(0, 8) || undefined }))
+      .map((x) => ({
+        name: str(x.name).slice(0, 40),
+        kind: x.kind === "receita" ? ("receita" as const) : ("despesa" as const),
+        budget: toCents(x.monthly_limit_mt),
+        icon: iconKey(str(x.icon) || undefined, str(x.name), x.kind === "receita" ? "receita" : "despesa"),
+      }))
       .filter((x) => x.name)
       .slice(0, 20);
     return (
@@ -211,20 +244,29 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         onDiscard={discard}
         confirmLabel={items.length > 1 ? "Criar todos" : "Criar"}
         onConfirm={() =>
-          run(async () => {
-            for (const c of items) {
-              const existing = db.categories.find((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.toLowerCase());
-              await mutate("category.upsert", { id: existing?.id, name: c.name, kind: c.kind, budget: c.budget || existing?.budget, icon: c.icon ?? existing?.icon });
-            }
-          }, `${items.length} campo(s) criados/atualizados: ${items.map((c) => c.name).join(", ")}.`)
+          run(
+            async () => {
+              for (const c of items) {
+                const existing = db.categories.find((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.toLowerCase());
+                await mutate("category.upsert", {
+                  id: existing?.id,
+                  name: c.name,
+                  kind: c.kind,
+                  budget: c.budget || existing?.budget,
+                  icon: c.icon,
+                });
+              }
+            },
+            `${items.length} campo(s) criados/atualizados: ${items.map((c) => c.name).join(", ")}.`,
+          )
         }
       >
         <ul className="flex flex-wrap gap-1.5">
           {items.map((c) => {
             const exists = db.categories.some((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.toLowerCase());
             return (
-              <li key={c.name} className="rounded-full bg-white px-3 py-1 text-sm font-semibold">
-                {c.icon} {c.name}
+              <li key={c.name} className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-semibold">
+                <CatIcon category={c} className="size-4 text-forest" /> {c.name}
                 {c.budget ? <span className="font-normal text-muted"> · limite {formatMT(c.budget, { compact: true })}</span> : null}
                 {exists ? <span className="font-normal text-muted"> · já existe</span> : null}
               </li>
@@ -236,9 +278,10 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   }
 
   if (name === "propose_wallet") {
-    const kindW = (str(i.kind) in WALLET_KINDS ? str(i.kind) : "outro") as WalletKind;
+    const prov = providerById(str(i.provider)) ?? PROVIDERS.find((p) => p.kind === str(i.kind) && !p.mark);
+    const kindW = (prov?.kind ?? (str(i.kind) in WALLET_KINDS ? str(i.kind) : "outro")) as WalletKind;
     const balance = Math.round(Number(i.balance_mt) * 100) || 0;
-    const nm = str(i.name).slice(0, 40) || WALLET_KINDS[kindW];
+    const nm = str(i.name).slice(0, 40) || prov?.name || WALLET_KINDS[kindW];
     return (
       <Shell
         tone="lime"
@@ -250,12 +293,33 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
           mark("Aberto no formulário para o dono ajustar.");
           quick.open("wallet");
         }}
-        onConfirm={() => run(() => mutate("wallet.upsert", { name: nm, kind: kindW, initialBalance: balance }, "Carteira criada ✓"), `carteira ${nm} criada com ${formatMT(balance)}.`)}
+        onConfirm={() =>
+          run(
+            () =>
+              mutate(
+                "wallet.upsert",
+                {
+                  name: nm,
+                  kind: kindW,
+                  provider: prov?.id,
+                  color: prov?.color,
+                  initialBalance: balance,
+                },
+                "Carteira criada ✓",
+              ),
+            `carteira ${nm} criada com ${formatMT(balance)}.`,
+          )
+        }
       >
-        <p className="font-bold">{nm}</p>
-        <p className="text-sm text-muted">
-          {WALLET_KINDS[kindW]} · saldo de hoje <b className="text-ink">{formatMT(balance)}</b>
-        </p>
+        <div className="flex items-center gap-3">
+          <ProviderMark p={prov ?? PROVIDERS.find((p) => p.id === "outro")!} size={40} rounded="xl" />
+          <div className="min-w-0">
+            <p className="font-bold">{nm}</p>
+            <p className="text-sm text-muted">
+              {WALLET_KINDS[kindW]} · saldo de hoje <b className="text-ink">{formatMT(balance)}</b>
+            </p>
+          </div>
+        </div>
       </Shell>
     );
   }
@@ -275,7 +339,22 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         disabled={!nm || !amount}
         onDiscard={discard}
         onConfirm={() =>
-          run(() => mutate("bill.upsert", { name: nm, amount, day, categoryId: cat || undefined, walletId: wal || undefined, active: true }, "Despesa fixa criada ✓"), `despesa fixa ${nm} de ${formatMT(amount)} no dia ${day}.`)
+          run(
+            () =>
+              mutate(
+                "bill.upsert",
+                {
+                  name: nm,
+                  amount,
+                  day,
+                  categoryId: cat || undefined,
+                  walletId: wal || undefined,
+                  active: true,
+                },
+                "Despesa fixa criada ✓",
+              ),
+            `despesa fixa ${nm} de ${formatMT(amount)} no dia ${day}.`,
+          )
         }
       >
         <p className="font-bold">
@@ -303,7 +382,24 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         title={`Registar ${INCOME_KINDS[k].toLowerCase()}?`}
         state={state}
         onDiscard={discard}
-        onConfirm={() => run(() => mutate("income.upsert", { name: nm, kind: k, amount, day, walletId: wal || undefined, active: true }, "Rendimento guardado ✓"), `${INCOME_KINDS[k]} ${nm} guardado.`)}
+        onConfirm={() =>
+          run(
+            () =>
+              mutate(
+                "income.upsert",
+                {
+                  name: nm,
+                  kind: k,
+                  amount,
+                  day,
+                  walletId: wal || undefined,
+                  active: true,
+                },
+                "Rendimento guardado ✓",
+              ),
+            `${INCOME_KINDS[k]} ${nm} guardado.`,
+          )
+        }
       >
         <p className="font-bold">
           {nm} · <span className="tabular-nums">{amount ? formatMT(amount) : "valor variável"}</span>
@@ -328,7 +424,21 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         state={state}
         disabled={!nm}
         onDiscard={discard}
-        onConfirm={() => run(() => mutate("person.upsert", { name: nm, phone: ph.length >= 9 ? ph : undefined, relation: rel || undefined }, "Pessoa adicionada ✓"), `pessoa ${nm} adicionada.`)}
+        onConfirm={() =>
+          run(
+            () =>
+              mutate(
+                "person.upsert",
+                {
+                  name: nm,
+                  phone: ph.length >= 9 ? ph : undefined,
+                  relation: rel || undefined,
+                },
+                "Pessoa adicionada ✓",
+              ),
+            `pessoa ${nm} adicionada.`,
+          )
+        }
       >
         <p className="font-bold">{nm}</p>
         <p className="text-sm text-muted">{[rel, ph ? `+${ph}` : ""].filter(Boolean).join(" · ") || "Sem telefone"}</p>
@@ -352,7 +462,22 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         disabled={!title}
         onDiscard={discard}
         onConfirm={() =>
-          run(() => mutate("reminder.upsert", { title, date, time, repeat, message, phone: ph.length >= 9 ? ph : undefined }, "Lembrete criado ✓"), `lembrete "${title}" para ${formatDate(date)}.`)
+          run(
+            () =>
+              mutate(
+                "reminder.upsert",
+                {
+                  title,
+                  date,
+                  time,
+                  repeat,
+                  message,
+                  phone: ph.length >= 9 ? ph : undefined,
+                },
+                "Lembrete criado ✓",
+              ),
+            `lembrete "${title}" para ${formatDate(date)}.`,
+          )
         }
       >
         <p className="font-bold">{title}</p>

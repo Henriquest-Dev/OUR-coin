@@ -12,6 +12,7 @@ import { CashflowChart, Donut, TrendBars } from "../components/charts.tsx";
 import { AssistantIcon } from "../components/brand.tsx";
 import { ReminderRow } from "../components/whatsapp.tsx";
 import { InstallCard } from "../components/install.tsx";
+import { PanelSwitch } from "../components/Layout.tsx";
 
 const HIDE_KEY = "ourcoin.hide";
 
@@ -109,6 +110,7 @@ export function Home() {
 
   return (
     <div className="space-y-6">
+      <PanelSwitch className="lg:hidden" />
       {/* header */}
       <header className="flex items-center gap-3">
         <span className="grid size-12 place-items-center rounded-full bg-forest font-bold text-lime">{initials(owner) || "C"}</span>

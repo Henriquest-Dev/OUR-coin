@@ -28,6 +28,9 @@ import { billsOfMonth, dailySpend, incomesOfMonth, monthMoney, personTotals, tot
 import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
 import { TxnList, TxnRow, WalletDot } from "../components/money.tsx";
+import { CatIcon } from "../components/icons.tsx";
+import { lendingOn } from "../../shared/lending.ts";
+import { PanelSwitch } from "../components/Layout.tsx";
 import { ReminderRow } from "../components/whatsapp.tsx";
 import { InstallCard } from "../components/install.tsx";
 import { AssistantIcon } from "../components/brand.tsx";
@@ -58,7 +61,13 @@ function useHidden() {
 }
 
 function greeting() {
-  const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Africa/Maputo" }).format(new Date()));
+  const h = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: "Africa/Maputo",
+    }).format(new Date()),
+  );
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
@@ -93,7 +102,7 @@ function BillRow({ b }: { b: BillView }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <button type="button" onClick={() => quick.open("bill", { bill: b.bill })} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-lg">{cat?.icon ?? <Receipt className="size-5 text-forest" />}</span>
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">{cat ? <CatIcon category={cat} /> : <Receipt className="size-5" />}</span>
         <span className="min-w-0">
           <span className="block truncate font-semibold">{b.bill.name}</span>
           <span className="flex items-center gap-2 text-xs text-muted">
@@ -134,18 +143,36 @@ export function PersonalHome() {
   const maxDay = Math.max(1, ...days.map((d) => d.out));
   const overBudget = mm.expenses.filter((e) => e.used !== undefined && e.used >= 0.9);
   const owner = db.settings.ownerName;
-  const hasLending = db.loans.length > 0 || db.clients.length > 0;
+  const hasLending = lendingOn(db);
   const openTxn = (t: Txn) => quick.open("txn", { txn: t });
 
   const actions = [
-    { label: "Despesa", icon: <ArrowUpRight />, run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }), lime: true },
-    { label: "Receita", icon: <ArrowDownLeft />, run: () => quick.open("txn", { txnPreset: { kind: "receita" } }) },
-    { label: "Transferir", icon: <ArrowLeftRight />, run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }) },
-    { label: "Conta fixa", icon: <Receipt />, run: () => nav("/despesas?tab=fixas") },
+    {
+      label: "Despesa",
+      icon: <ArrowUpRight />,
+      run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }),
+      lime: true,
+    },
+    {
+      label: "Receita",
+      icon: <ArrowDownLeft />,
+      run: () => quick.open("txn", { txnPreset: { kind: "receita" } }),
+    },
+    {
+      label: "Transferir",
+      icon: <ArrowLeftRight />,
+      run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }),
+    },
+    {
+      label: "Conta fixa",
+      icon: <Receipt />,
+      run: () => nav("/despesas?tab=fixas"),
+    },
   ];
 
   return (
     <div className="space-y-6">
+      <PanelSwitch className="lg:hidden" />
       <header className="flex items-center gap-3">
         <span className="grid size-12 place-items-center rounded-full bg-forest font-bold text-lime">{initials(owner || "Eu") || "EU"}</span>
         <div className="min-w-0 flex-1">
@@ -164,7 +191,12 @@ export function PersonalHome() {
             <span className="absolute -top-16 -right-10 size-52 rounded-full bg-lime/15 blur-3xl" aria-hidden />
             <div className="relative flex items-center justify-between">
               <p className="text-sm font-semibold text-white/70">Total nas carteiras</p>
-              <button type="button" onClick={toggleHidden} aria-label={hidden ? "Mostrar valores" : "Esconder valores"} className="grid size-9 place-items-center rounded-full bg-white/10 text-white/80">
+              <button
+                type="button"
+                onClick={toggleHidden}
+                aria-label={hidden ? "Mostrar valores" : "Esconder valores"}
+                className="grid size-9 place-items-center rounded-full bg-white/10 text-white/80"
+              >
                 {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
             </div>
@@ -184,7 +216,11 @@ export function PersonalHome() {
             {views.length > 0 ? (
               <div className="relative -mx-5 mt-4 flex gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
                 {views.map((v) => (
-                  <Link key={v.wallet.id} to={`/carteiras?w=${v.wallet.id}`} className="flex min-w-36 shrink-0 items-center gap-2.5 rounded-[20px] bg-white/10 p-3 transition hover:bg-white/15">
+                  <Link
+                    key={v.wallet.id}
+                    to={`/carteiras?w=${v.wallet.id}`}
+                    className="flex min-w-36 shrink-0 items-center gap-2.5 rounded-[20px] bg-white/10 p-3 transition hover:bg-white/15"
+                  >
                     <WalletDot wallet={v.wallet} size={34} />
                     <span className="min-w-0">
                       <span className="block truncate text-xs text-white/70">{v.wallet.name}</span>
@@ -192,7 +228,12 @@ export function PersonalHome() {
                     </span>
                   </Link>
                 ))}
-                <button type="button" onClick={() => quick.open("wallet")} className="grid min-w-14 shrink-0 place-items-center rounded-[20px] border border-dashed border-white/30 text-white/80" aria-label="Nova carteira">
+                <button
+                  type="button"
+                  onClick={() => quick.open("wallet")}
+                  className="grid min-w-14 shrink-0 place-items-center rounded-[20px] border border-dashed border-white/30 text-white/80"
+                  aria-label="Nova carteira"
+                >
                   <Plus className="size-5" />
                 </button>
               </div>
@@ -209,7 +250,12 @@ export function PersonalHome() {
 
           <section className="grid grid-cols-4 gap-2">
             {actions.map((a) => (
-              <button key={a.label} type="button" onClick={a.run} className="flex flex-col items-center gap-1.5 rounded-[22px] py-2 text-sm font-semibold transition active:scale-95">
+              <button
+                key={a.label}
+                type="button"
+                onClick={a.run}
+                className="flex flex-col items-center gap-1.5 rounded-[22px] py-2 text-sm font-semibold transition active:scale-95"
+              >
                 <span className={`grid size-14 place-items-center rounded-full [&>svg]:size-6 ${a.lime ? "bg-lime text-forest" : "bg-white text-forest shadow-sm"}`}>{a.icon}</span>
                 {a.label}
               </button>
@@ -218,7 +264,15 @@ export function PersonalHome() {
 
           {/* month */}
           <section className="card p-5">
-            <SectionTitle action={<Link to="/despesas" className="text-sm font-semibold text-muted hover:text-ink">Detalhes</Link>}>{formatMonth(month)}</SectionTitle>
+            <SectionTitle
+              action={
+                <Link to="/despesas" className="text-sm font-semibold text-muted hover:text-ink">
+                  Detalhes
+                </Link>
+              }
+            >
+              {formatMonth(month)}
+            </SectionTitle>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-2xl bg-leaf-soft p-3">
                 <p className="text-xs font-semibold text-leaf-dark">Entrou</p>
@@ -240,7 +294,14 @@ export function PersonalHome() {
               </div>
               <div className="flex h-20 items-end gap-1" role="img" aria-label="Gastos por dia nos últimos 14 dias">
                 {days.map((d) => (
-                  <span key={d.date} title={`${formatDate(d.date)}: ${formatMT(d.out)}`} className={`flex-1 rounded-t-md ${d.date === pf.today ? "bg-forest" : "bg-forest/25"}`} style={{ height: `${Math.max(4, (d.out / maxDay) * 100)}%` }} />
+                  <span
+                    key={d.date}
+                    title={`${formatDate(d.date)}: ${formatMT(d.out)}`}
+                    className={`flex-1 rounded-t-md ${d.date === pf.today ? "bg-forest" : "bg-forest/25"}`}
+                    style={{
+                      height: `${Math.max(4, (d.out / maxDay) * 100)}%`,
+                    }}
+                  />
                 ))}
               </div>
             </div>
@@ -252,8 +313,8 @@ export function PersonalHome() {
                   .map((e) => (
                     <li key={e.category?.id ?? "sem"}>
                       <div className="mb-1 flex justify-between text-sm">
-                        <span className="font-semibold">
-                          {e.category?.icon} {e.category?.name ?? "Sem campo"}
+                        <span className="flex items-center gap-1.5 font-semibold">
+                          <CatIcon category={e.category} className="size-4 text-forest" /> {e.category?.name ?? "Sem campo"}
                         </span>
                         <span className="tabular-nums text-muted">
                           {formatMT(e.amount)}
@@ -273,7 +334,15 @@ export function PersonalHome() {
           </section>
 
           <section>
-            <SectionTitle action={<Link to="/carteiras" className="text-sm font-semibold text-muted hover:text-ink">Ver todos</Link>}>Últimos movimentos</SectionTitle>
+            <SectionTitle
+              action={
+                <Link to="/carteiras" className="text-sm font-semibold text-muted hover:text-ink">
+                  Ver todos
+                </Link>
+              }
+            >
+              Últimos movimentos
+            </SectionTitle>
             {recent.length ? (
               <ul className="card divide-y divide-line overflow-hidden">
                 {recent.map((t) => (
@@ -290,7 +359,15 @@ export function PersonalHome() {
           {(billsDue.length > 0 || bills.length === 0) && (
             <section className="card overflow-hidden">
               <div className="px-5 pt-5">
-                <SectionTitle action={<Link to="/despesas?tab=fixas" className="text-sm font-semibold text-muted hover:text-ink">Todas</Link>}>Contas a pagar</SectionTitle>
+                <SectionTitle
+                  action={
+                    <Link to="/despesas?tab=fixas" className="text-sm font-semibold text-muted hover:text-ink">
+                      Todas
+                    </Link>
+                  }
+                >
+                  Contas a pagar
+                </SectionTitle>
               </div>
               {bills.length === 0 ? (
                 <div className="px-5 pb-5">
@@ -311,7 +388,15 @@ export function PersonalHome() {
 
           <section className="card overflow-hidden">
             <div className="px-5 pt-5">
-              <SectionTitle action={<Link to="/rendimentos" className="text-sm font-semibold text-muted hover:text-ink">Ver</Link>}>Salário e comissões</SectionTitle>
+              <SectionTitle
+                action={
+                  <Link to="/rendimentos" className="text-sm font-semibold text-muted hover:text-ink">
+                    Ver
+                  </Link>
+                }
+              >
+                Salário e comissões
+              </SectionTitle>
             </div>
             {db.incomes.length === 0 ? (
               <div className="flex flex-wrap gap-2 px-5 pb-5">
@@ -337,7 +422,11 @@ export function PersonalHome() {
                         {i.income.kind === "comissao" ? `${formatMT(i.received)} este mês` : i.due ? `Entra ${relativeDay(i.due)}` : INCOME_KINDS[i.income.kind]}
                       </span>
                     </span>
-                    <button type="button" onClick={() => quick.open("settle", { income: i.income })} className="rounded-full bg-forest px-3 py-1.5 text-xs font-semibold text-white">
+                    <button
+                      type="button"
+                      onClick={() => quick.open("settle", { income: i.income })}
+                      className="rounded-full bg-forest px-3 py-1.5 text-xs font-semibold text-white"
+                    >
                       Recebi
                     </button>
                   </li>
@@ -349,7 +438,15 @@ export function PersonalHome() {
           {todayReminders.length > 0 && (
             <section className="card overflow-hidden">
               <div className="px-5 pt-5">
-                <SectionTitle action={<Link to="/lembretes" className="text-sm font-semibold text-muted hover:text-ink">Ver todos</Link>}>Lembretes de hoje</SectionTitle>
+                <SectionTitle
+                  action={
+                    <Link to="/lembretes" className="text-sm font-semibold text-muted hover:text-ink">
+                      Ver todos
+                    </Link>
+                  }
+                >
+                  Lembretes de hoje
+                </SectionTitle>
               </div>
               <ul className="-mt-2 divide-y divide-line">
                 {todayReminders.slice(0, 4).map((r) => (
@@ -373,12 +470,7 @@ export function PersonalHome() {
               </span>
               <ChevronRight className="text-muted" />
             </Link>
-          ) : (
-            <Link to="/cobrancas" className="card flex items-center gap-4 p-4 text-sm text-muted transition hover:bg-white/70">
-              <HandCoins className="size-5 text-forest" /> Também empresta dinheiro? Gerir empréstimos e cobranças
-              <ChevronRight className="ml-auto size-4" />
-            </Link>
-          )}
+          ) : null}
 
           <InstallCard compact dismissible />
         </div>
@@ -413,10 +505,23 @@ export function WalletsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Carteiras</h1>
-          <p className="text-sm text-muted">Total: <b className="text-ink">{formatMT(totalBalance(views))}</b> em {live.length} carteira(s)</p>
+          <p className="text-sm text-muted">
+            Total: <b className="text-ink">{formatMT(totalBalance(views))}</b> em {live.length} carteira(s)
+          </p>
         </div>
         <div className="flex gap-2">
-          <Button tone="white" small onClick={() => quick.open("txn", { txnPreset: { kind: "transferencia", walletId: filter || undefined } })}>
+          <Button
+            tone="white"
+            small
+            onClick={() =>
+              quick.open("txn", {
+                txnPreset: {
+                  kind: "transferencia",
+                  walletId: filter || undefined,
+                },
+              })
+            }
+          >
             <ArrowLeftRight className="size-4" /> Transferir
           </Button>
           <Button small onClick={() => quick.open("wallet")}>
@@ -477,10 +582,25 @@ export function WalletsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionTitle>{sel ? `Movimentos · ${sel.wallet.name}` : "Movimentos"}</SectionTitle>
           <div className="flex gap-2">
-            <Button small tone="white" onClick={() => quick.open("txn", { txnPreset: { kind: "receita", walletId: filter || undefined } })}>
+            <Button
+              small
+              tone="white"
+              onClick={() =>
+                quick.open("txn", {
+                  txnPreset: { kind: "receita", walletId: filter || undefined },
+                })
+              }
+            >
               <ArrowDownLeft className="size-4 text-leaf" /> Receita
             </Button>
-            <Button small onClick={() => quick.open("txn", { txnPreset: { kind: "despesa", walletId: filter || undefined } })}>
+            <Button
+              small
+              onClick={() =>
+                quick.open("txn", {
+                  txnPreset: { kind: "despesa", walletId: filter || undefined },
+                })
+              }
+            >
               <ArrowUpRight className="size-4" /> Despesa
             </Button>
           </div>
@@ -516,7 +636,13 @@ export function ExpensesPage() {
   const mm = monthMoney(db, month, pf.today);
   const bills = billsOfMonth(db, month, pf.today);
   const palette = ["#12382b", "#1a8050", "#c98a12", "#d2453f", "#2d3a73", "#8c3b2a", "#4a6b12", "#0f766e", "#6b736e"];
-  const slices = mm.expenses.filter((e) => e.amount > 0).map((e, i) => ({ label: e.category?.name ?? "Sem campo", value: e.amount, color: palette[i % palette.length] }));
+  const slices = mm.expenses
+    .filter((e) => e.amount > 0)
+    .map((e, i) => ({
+      label: e.category?.name ?? "Sem campo",
+      value: e.amount,
+      color: palette[i % palette.length],
+    }));
   const inactive = db.bills.filter((b) => !b.active);
 
   return (
@@ -546,7 +672,11 @@ export function ExpensesPage() {
           <MonthPicker month={month} setMonth={setMonth} max={monthOf(pf.today)} />
           <section className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
             <div className="card p-5">
-              {slices.length ? <Donut slices={slices} center={formatMT(mm.expense, { compact: true })} sub="gastos" size={200} /> : <p className="py-10 text-center text-muted">Sem despesas neste mês.</p>}
+              {slices.length ? (
+                <Donut slices={slices} center={formatMT(mm.expense, { compact: true })} sub="gastos" size={200} />
+              ) : (
+                <p className="py-10 text-center text-muted">Sem despesas neste mês.</p>
+              )}
               <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
                 <p className="rounded-2xl bg-bg p-3">
                   <span className="block text-xs text-muted">Despesas fixas pagas</span>
@@ -565,7 +695,9 @@ export function ExpensesPage() {
                   <button type="button" className="w-full text-left" onClick={() => e.category && quick.open("category", { category: e.category })}>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2 font-semibold">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0eee8]">{e.category?.icon ?? "•"}</span>
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
+                          <CatIcon category={e.category} className="size-[18px]" />
+                        </span>
                         <span className="truncate">{e.category?.name ?? "Sem campo"}</span>
                       </span>
                       <span className="shrink-0 text-right text-sm tabular-nums">
@@ -593,7 +725,8 @@ export function ExpensesPage() {
       {tab === "fixas" && (
         <>
           <p className="text-sm text-muted">
-            Este mês: <b className="text-ink">{formatMT(bills.reduce((s, b) => s + b.bill.amount, 0))}</b> em despesas fixas · pago {formatMT(mm.billsPaid)} · falta {formatMT(mm.billsLeft)}
+            Este mês: <b className="text-ink">{formatMT(bills.reduce((s, b) => s + b.bill.amount, 0))}</b> em despesas fixas · pago {formatMT(mm.billsPaid)} · falta{" "}
+            {formatMT(mm.billsLeft)}
           </p>
           {bills.length === 0 ? (
             <Empty title="Sem despesas fixas" text="Renda, luz, água, internet, propinas, crédito… registe uma vez e fica a saber todos os meses o que falta pagar.">
@@ -627,10 +760,18 @@ export function ExpensesPage() {
 
       {tab === "campos" && (
         <>
-          <p className="text-sm text-muted">Os campos organizam as despesas (ex.: Alimentação, Escola, Igreja). Pode pôr um limite por mês. Também pode pedir ao assistente: “cria campos para a minha casa”.</p>
+          <p className="text-sm text-muted">
+            Os campos organizam as despesas (ex.: Alimentação, Escola, Igreja). Pode pôr um limite por mês. Também pode pedir ao assistente: “cria campos para a minha casa”.
+          </p>
           {(["despesa", "receita"] as const).map((kind) => (
             <section key={kind}>
-              <SectionTitle action={<Button small tone="white" onClick={() => quick.open("category", { categoryKind: kind })}><Plus className="size-4" /> Novo</Button>}>
+              <SectionTitle
+                action={
+                  <Button small tone="white" onClick={() => quick.open("category", { categoryKind: kind })}>
+                    <Plus className="size-4" /> Novo
+                  </Button>
+                }
+              >
                 {kind === "despesa" ? "Campos de despesa" : "Tipos de receita"}
               </SectionTitle>
               <ul className="card divide-y divide-line overflow-hidden">
@@ -642,10 +783,16 @@ export function ExpensesPage() {
                     return (
                       <li key={c.id}>
                         <button type="button" onClick={() => quick.open("category", { category: c })} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg">
-                          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-lg">{c.icon ?? "•"}</span>
+                          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
+                            <CatIcon category={c} />
+                          </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-semibold">{c.name}</span>
-                            {kind === "despesa" && <span className="block text-xs text-muted">{c.budget ? `Limite ${formatMT(c.budget)} · gasto ${formatMT(spent)}` : `Gasto este mês ${formatMT(spent)}`}</span>}
+                            {kind === "despesa" && (
+                              <span className="block text-xs text-muted">
+                                {c.budget ? `Limite ${formatMT(c.budget)} · gasto ${formatMT(spent)}` : `Gasto este mês ${formatMT(spent)}`}
+                              </span>
+                            )}
                           </span>
                           <Pencil className="size-4 text-muted" />
                         </button>
@@ -703,7 +850,12 @@ export function IncomePage() {
                     <p className="text-xs font-semibold tracking-wide text-muted uppercase">{INCOME_KINDS[inc.kind]}</p>
                     <p className="truncate text-lg font-bold">{inc.name}</p>
                   </div>
-                  <button type="button" aria-label={`Editar ${inc.name}`} onClick={() => quick.open("income", { income: inc })} className="grid size-9 place-items-center rounded-full bg-[#f0eee8] text-muted">
+                  <button
+                    type="button"
+                    aria-label={`Editar ${inc.name}`}
+                    onClick={() => quick.open("income", { income: inc })}
+                    className="grid size-9 place-items-center rounded-full bg-[#f0eee8] text-muted"
+                  >
                     <Pencil className="size-4" />
                   </button>
                 </div>
@@ -775,7 +927,9 @@ export function PeoplePage() {
                 <Avatar name={p.name} size={44} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{p.name}</span>
-                  <span className="block truncate text-xs text-muted">{[p.relation, t.last ? `último ${formatDate(t.last.date)}` : "sem movimentos"].filter(Boolean).join(" · ")}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {[p.relation, t.last ? `último ${formatDate(t.last.date)}` : "sem movimentos"].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
                 <span className="text-right text-xs tabular-nums">
                   <span className="block font-semibold text-leaf-dark">+{formatMT(t.received, { compact: true })}</span>
@@ -821,7 +975,13 @@ export function PersonDetail() {
           <div className="flex gap-2">
             {p.phone && (
               <>
-                <a href={waLink(p.phone, `Olá ${p.name.split(/\s+/)[0]}! `)} target="_blank" rel="noopener noreferrer" className="btn bg-forest !px-3 !py-2 text-white" aria-label="WhatsApp">
+                <a
+                  href={waLink(p.phone, `Olá ${p.name.split(/\s+/)[0]}! `)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn bg-forest !px-3 !py-2 text-white"
+                  aria-label="WhatsApp"
+                >
                   <MessageCircle className="size-4" />
                 </a>
                 <a href={`tel:+${p.phone}`} className="btn border-2 border-line-strong bg-white !px-3 !py-2 text-ink" aria-label="Ligar">
@@ -845,10 +1005,23 @@ export function PersonDetail() {
           </div>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button onClick={() => quick.open("txn", { txnPreset: { kind: "receita", personId: p.id } })}>
+          <Button
+            onClick={() =>
+              quick.open("txn", {
+                txnPreset: { kind: "receita", personId: p.id },
+              })
+            }
+          >
             <ArrowDownLeft className="size-5" /> Recebi
           </Button>
-          <Button tone="white" onClick={() => quick.open("txn", { txnPreset: { kind: "despesa", personId: p.id } })}>
+          <Button
+            tone="white"
+            onClick={() =>
+              quick.open("txn", {
+                txnPreset: { kind: "despesa", personId: p.id },
+              })
+            }
+          >
             <ArrowUpRight className="size-5" /> Dei / paguei
           </Button>
         </div>
@@ -880,4 +1053,3 @@ export function PersonDetail() {
     </div>
   );
 }
-

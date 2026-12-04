@@ -3,13 +3,16 @@
  * small shared pieces (wallet picker, movement row).
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Trash2 } from "lucide-react";
-import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet, WalletKind } from "../../shared/types.ts";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash2 } from "lucide-react";
+import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
 import { INCOME_KINDS, WALLET_KINDS } from "../../shared/types.ts";
 import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
 import { walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, Segmented, Sheet } from "./ui.tsx";
+import { CatIcon, ICONS, ICON_KEYS, ProviderMark, WalletMark } from "./icons.tsx";
+import { iconKey, type IconKey } from "../../shared/icons.ts";
+import { PROVIDERS, provider as providerById, searchProviders, walletProvider, type Provider } from "../../shared/providers.ts";
 
 /* ───────── bits ───────── */
 
@@ -43,15 +46,9 @@ function parseSigned(v: string): number | null {
 }
 
 export const WALLET_COLORS = ["#1a8050", "#d2453f", "#12382b", "#c98a12", "#2d3a73", "#8c3b2a", "#4a6b12", "#0f766e"];
-const ICONS = ["🛒", "🏠", "💡", "🚌", "📱", "💊", "📚", "👨‍👩‍👧", "🎉", "📦", "🍽️", "⛽", "👕", "💇", "🎁", "⛪", "🐷", "💼", "🤝", "🏪", "✨", "💳", "🚗", "🧾"];
 
 export function WalletDot({ wallet, size = 36 }: { wallet?: Wallet; size?: number }) {
-  const initials = (wallet?.name ?? "?").replace(/[^A-Za-zÀ-ú0-9 ]/g, "").split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase();
-  return (
-    <span className="grid shrink-0 place-items-center rounded-full text-xs font-bold text-white" style={{ width: size, height: size, background: wallet?.color ?? "#12382b" }} aria-hidden>
-      {initials || "?"}
-    </span>
-  );
+  return <WalletMark wallet={wallet} size={size} />;
 }
 
 function useSubmit() {
@@ -124,7 +121,7 @@ function CategoryChips({ kind, value, onChange }: { kind: CategoryKind; value: s
           aria-pressed={value === c.id}
           className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold transition ${value === c.id ? "bg-forest text-white" : "bg-[#f0eee8] text-ink hover:bg-lime-soft"}`}
         >
-          {c.icon && <span aria-hidden>{c.icon}</span>} {c.name}
+          <CatIcon category={c} className="size-4" /> {c.name}
         </button>
       ))}
       {adding ? (
@@ -261,22 +258,71 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
 
 /* ───────── wallet ───────── */
 
+/** Search box + logos to pick where the money is (M-Pesa, e-Mola, BCI, em mão…). */
+function ProviderPicker({ onPick, taken }: { onPick: (p: Provider) => void; taken: Set<string> }) {
+  const [q, setQ] = useState("");
+  const list = searchProviders(q);
+  const groups = (["Dinheiro móvel", "Bancos", "Outras"] as const).map((g) => [g, list.filter((p) => p.group === g)] as const).filter(([, l]) => l.length);
+  return (
+    <div className="grid gap-3">
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
+        <input className="field !pl-12" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Procurar: M-Pesa, e-Mola, BCI, Millennium…" aria-label="Procurar carteira" autoFocus />
+      </div>
+      {groups.map(([g, items]) => (
+        <section key={g}>
+          <p className="mb-2 text-xs font-bold tracking-wider text-muted uppercase">{g}</p>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            {items.map((p) => (
+              <button key={p.id} type="button" onClick={() => onPick(p)} className="relative flex flex-col items-center gap-1.5 rounded-[20px] bg-[#f6f5f1] px-1 py-3 text-center transition hover:bg-lime-soft active:scale-95">
+                <ProviderMark p={p} size={44} rounded="xl" />
+                <span className="line-clamp-2 text-[0.78rem] leading-tight font-semibold">{p.name}</span>
+                {taken.has(p.id) && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-leaf" title="Já tem esta carteira" />}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      <button
+        type="button"
+        onClick={() => onPick({ ...providerById("outro")!, name: q.trim() || "" })}
+        className="flex items-center gap-3 rounded-[20px] border-2 border-dashed border-line-strong p-3 text-left font-semibold"
+      >
+        <span className="grid size-11 place-items-center rounded-[28%] bg-[#f0eee8]">
+          <Plus className="size-5" />
+        </span>
+        <span>
+          {q.trim() ? `Criar “${q.trim()}”` : "Outra — escrever o nome"}
+          <span className="block text-sm font-normal text-muted">Também pode pedir ao assistente: “cria uma carteira BCI com 5 000 MT”.</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose: () => void; wallet?: Wallet }) {
   const { db, pf, mutate } = useData();
   const current = wallet ? (walletViews(db, pf.today.slice(0, 7)).find((v) => v.wallet.id === wallet.id)?.balance ?? 0) : 0;
+  const [prov, setProv] = useState<Provider | null>(wallet ? walletProvider(wallet) : null);
+  const [picking, setPicking] = useState(!wallet);
   const [name, setName] = useState(wallet?.name ?? "");
-  const [kind, setKind] = useState<WalletKind>(wallet?.kind ?? "outro");
   const [balance, setBalance] = useState(wallet ? (current / 100).toString().replace(".", ",") : "");
   const [color, setColor] = useState(wallet?.color ?? WALLET_COLORS[db.wallets.length % WALLET_COLORS.length]);
   const { busy, run } = useSubmit();
   const desired = parseSigned(balance);
+  const taken = new Set(db.wallets.filter((w) => !w.archived).map((w) => walletProvider(w).id));
+  const branded = !!(prov?.logo || prov?.mark);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (desired === null) return;
+    if (desired === null || !prov) return;
     void run(async () => {
       // the balance typed is today's; the stored opening balance absorbs the difference
       const initialBalance = wallet ? wallet.initialBalance + (desired - current) : desired;
-      await mutate("wallet.upsert", { id: wallet?.id, name: name.trim() || WALLET_KINDS[kind], kind, initialBalance, color }, wallet ? "Carteira atualizada ✓" : "Carteira criada ✓");
+      await mutate(
+        "wallet.upsert",
+        { id: wallet?.id, name: name.trim() || prov.name || WALLET_KINDS[prov.kind], kind: prov.kind, provider: prov.id, initialBalance, color: branded ? prov.color : color, archived: wallet?.archived },
+        wallet ? "Carteira atualizada ✓" : "Carteira criada ✓",
+      );
       onClose();
     });
   };
@@ -288,50 +334,53 @@ export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose:
       onClose();
     });
   return (
-    <Sheet open={open} onClose={onClose} title={wallet ? "Editar carteira" : "Nova carteira"}>
-      <form onSubmit={submit} className="grid gap-4">
-        <Field label="Tipo">
-          {() => (
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(WALLET_KINDS) as WalletKind[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={kind === k}
-                  onClick={() => {
-                    setKind(k);
-                    if (!name.trim() || Object.values(WALLET_KINDS).includes(name)) setName(WALLET_KINDS[k]);
-                  }}
-                  className={`rounded-full px-3 py-2 text-sm font-semibold ${kind === k ? "bg-forest text-white" : "bg-[#f0eee8] text-ink"}`}
-                >
-                  {WALLET_KINDS[k]}
-                </button>
-              ))}
+    <Sheet open={open} onClose={onClose} title={picking ? "Onde está o dinheiro?" : wallet ? "Editar carteira" : "Nova carteira"}>
+      {picking || !prov ? (
+        <ProviderPicker
+          taken={taken}
+          onPick={(p) => {
+            setProv(p);
+            if (!name.trim() || name === prov?.name || PROVIDERS.some((x) => x.name === name)) setName(p.id === "outro" ? p.name : p.name);
+            setPicking(false);
+          }}
+        />
+      ) : (
+        <form onSubmit={submit} className="grid gap-4">
+          <div className="flex items-center gap-3 rounded-[20px] bg-[#f6f5f1] p-3">
+            <ProviderMark p={branded ? prov : { ...prov, color }} size={48} rounded="xl" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{name.trim() || prov.name || "Nova carteira"}</p>
+              <p className="text-sm text-muted">{WALLET_KINDS[prov.kind]}</p>
             </div>
+            <Button small tone="white" onClick={() => setPicking(true)}>
+              Trocar
+            </Button>
+          </div>
+          <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: BCI salário, Loja, Mealheiro" required />}</Field>
+          <Field label="Quanto tem nesta carteira hoje" hint="Pode ser negativo (ex.: conta a descoberto)" error={desired === null ? "Valor inválido" : undefined}>
+            {(id) => <MoneyInput id={id} value={balance} onChange={setBalance} allowNegative autoFocus={!wallet} />}
+          </Field>
+          {!branded && (
+            <Field label="Cor">
+              {() => (
+                <div className="flex flex-wrap gap-2">
+                  {WALLET_COLORS.map((c) => (
+                    <button key={c} type="button" aria-label={`Cor ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={`size-9 rounded-full ring-offset-2 ${color === c ? "ring-2 ring-ink" : ""}`} style={{ background: c }} />
+                  ))}
+                </div>
+              )}
+            </Field>
           )}
-        </Field>
-        <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: BCI, Loja, Mealheiro" required />}</Field>
-        <Field label="Quanto tem nesta carteira hoje" hint="Pode ser negativo (ex.: conta a descoberto)" error={desired === null ? "Valor inválido" : undefined}>
-          {(id) => <MoneyInput id={id} value={balance} onChange={setBalance} allowNegative />}
-        </Field>
-        <Field label="Cor">
-          {() => (
-            <div className="flex flex-wrap gap-2">
-              {WALLET_COLORS.map((c) => (
-                <button key={c} type="button" aria-label={`Cor ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={`size-9 rounded-full ring-offset-2 ${color === c ? "ring-2 ring-ink" : ""}`} style={{ background: c }} />
-              ))}
-            </div>
-          )}
-        </Field>
-        <Button type="submit" block disabled={busy || desired === null}>
-          {busy ? "A guardar…" : wallet ? "Guardar" : "Criar carteira"}
-        </Button>
-        {wallet && (
-          <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
-            <Trash2 className="size-4" /> Remover carteira
+          <Button type="submit" block disabled={busy || desired === null}>
+            {busy ? "A guardar…" : wallet ? "Guardar" : "Criar carteira"}
           </Button>
-        )}
-      </form>
+          {wallet && (
+            <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
+              <Trash2 className="size-4" /> Remover carteira
+            </Button>
+          )}
+        </form>
+      )}
     </Sheet>
   );
 }
@@ -342,14 +391,15 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
   const { mutate } = useData();
   const [name, setName] = useState(category?.name ?? "");
   const [kind, setKind] = useState<CategoryKind>(category?.kind ?? initialKind);
-  const [icon, setIcon] = useState(category?.icon ?? "");
+  const [icon, setIcon] = useState<IconKey>(category ? iconKey(category.icon, category.name, category.kind) : initialKind === "receita" ? "coins" : "box");
+  const [touched, setTouched] = useState(!!category);
   const [budget, setBudget] = useState(toInput(category?.budget ?? 0));
   const { busy, run } = useSubmit();
   const b = budget.trim() ? parseMT(budget) : 0;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      await mutate("category.upsert", { id: category?.id, name: name.trim(), kind, icon: icon || undefined, budget: kind === "despesa" ? (b ?? 0) : 0 }, category ? "Campo atualizado ✓" : "Campo criado ✓");
+      await mutate("category.upsert", { id: category?.id, name: name.trim(), kind, icon, budget: kind === "despesa" ? (b ?? 0) : 0 }, category ? "Campo atualizado ✓" : "Campo criado ✓");
       onClose();
     });
   };
@@ -364,15 +414,40 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
     <Sheet open={open} onClose={onClose} title={category ? "Editar campo" : kind === "despesa" ? "Novo campo de despesa" : "Novo tipo de receita"}>
       <form onSubmit={submit} className="grid gap-4">
         {!category && <Segmented label="Tipo" value={kind} onChange={setKind} options={[{ value: "despesa", label: "Despesa" }, { value: "receita", label: "Receita" }]} />}
-        <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Mercearia, Escola dos filhos, Igreja" required />}</Field>
+        <Field label="Nome">{(id) => (
+            <input
+              id={id}
+              className="field"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (!touched) setIcon(iconKey(undefined, e.target.value, kind));
+              }}
+              placeholder="Ex.: Mercearia, Escola dos filhos, Igreja"
+              required
+            />
+          )}</Field>
         <Field label="Ícone">
           {() => (
             <div className="flex flex-wrap gap-1.5">
-              {ICONS.map((i) => (
-                <button key={i} type="button" aria-pressed={icon === i} onClick={() => setIcon(icon === i ? "" : i)} className={`grid size-10 place-items-center rounded-full text-lg ${icon === i ? "bg-lime" : "bg-[#f0eee8]"}`}>
-                  {i}
-                </button>
-              ))}
+              {ICON_KEYS.map((k) => {
+                const I = ICONS[k];
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-label={k}
+                    aria-pressed={icon === k}
+                    onClick={() => {
+                      setIcon(k);
+                      setTouched(true);
+                    }}
+                    className={`grid size-10 place-items-center rounded-full ${icon === k ? "bg-forest text-lime" : "bg-[#f0eee8] text-forest"}`}
+                  >
+                    <I className="size-[18px]" strokeWidth={2.1} />
+                  </button>
+                );
+              })}
             </div>
           )}
         </Field>
@@ -607,10 +682,8 @@ export function TxnRow({ t, onClick, showDate = true }: { t: Txn; onClick?: () =
   const person = db.people.find((p) => p.id === t.personId);
   const title = t.kind === "transferencia" ? `${wallet?.name ?? "?"} → ${to?.name ?? "?"}` : t.note || cat?.name || (t.kind === "despesa" ? "Despesa" : "Receita");
   const sub = [t.kind !== "transferencia" ? wallet?.name : t.note, person?.name, t.kind !== "transferencia" && t.note && cat ? cat.name : undefined, showDate ? formatDate(t.date) : undefined].filter(Boolean).join(" · ");
-  const icon: ReactNode = cat?.icon ? (
-    <span className="text-lg" aria-hidden>
-      {cat.icon}
-    </span>
+  const icon: ReactNode = cat ? (
+    <CatIcon category={cat} className={`size-5 ${t.kind === "receita" ? "text-leaf-dark" : "text-coral-dark"}`} />
   ) : t.kind === "despesa" ? (
     <ArrowUpRight className="size-5 text-coral-dark" />
   ) : t.kind === "receita" ? (

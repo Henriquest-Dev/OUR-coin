@@ -61,7 +61,7 @@ export const TABLES = {
   payments: { key: "payments", cols: { id: "id", loanId: "loan_id", date: "date", amount: "amount", method: "method", collectorId: "collector_id", note: "note", createdAt: "created_at" } },
   expenses: { key: "expenses", cols: { id: "id", date: "date", amount: "amount", category: "category", description: "description", createdAt: "created_at" } },
   cash_entries: { key: "cash", cols: { id: "id", date: "date", type: "type", amount: "amount", note: "note", createdAt: "created_at" } },
-  wallets: { key: "wallets", cols: { id: "id", name: "name", kind: "kind", initialBalance: "initial_balance", color: "color", archived: "archived", createdAt: "created_at" } },
+  wallets: { key: "wallets", cols: { id: "id", name: "name", kind: "kind", initialBalance: "initial_balance", color: "color", provider: "provider", archived: "archived", createdAt: "created_at" } },
   categories: { key: "categories", cols: { id: "id", name: "name", kind: "kind", budget: "budget", icon: "icon", createdAt: "created_at" } },
   people: { key: "people", cols: { id: "id", name: "name", phone: "phone", relation: "relation", notes: "notes", createdAt: "created_at" } },
   bills: {

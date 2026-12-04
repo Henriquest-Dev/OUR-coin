@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { Bell, CheckCircle2, HandCoins, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "lucide-react";
 import { normalizePhone } from "../../shared/format.ts";
 import { dailyReportMessage } from "../../shared/messages.ts";
 import { dueReminders } from "../../shared/reminders.ts";
@@ -16,7 +16,8 @@ import { useData } from "../lib/store.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
-import { NAV_GROUPS, SETTINGS, logout } from "../components/Layout.tsx";
+import { NAV_GROUPS, PanelSwitch, SETTINGS, logout, usePanel } from "../components/Layout.tsx";
+import { lendingOn } from "../../shared/lending.ts";
 
 /* ───────── Equipa ───────── */
 
@@ -29,11 +30,14 @@ export function Team() {
     const mine = due.filter((d) => d.client.client.collectorId === collectorId);
     const c = db.collectors.find((x) => x.id === collectorId)!;
     return [
-      `Olá ${c.name.split(" ")[0]}! 👋 Lista de cobrança de hoje:`,
+      `Olá ${c.name.split(" ")[0]}! Lista de cobrança de hoje:`,
       ``,
-      ...mine.map((d) => `• ${d.client.client.name} — ${formatMT(d.amount)}${d.daysLate > 0 ? ` (${d.daysLate}d atraso)` : ""} — ${formatPhone(d.client.client.phone)}${d.client.client.address ? ` — ${d.client.client.address}` : ""}`),
+      ...mine.map(
+        (d) =>
+          `• ${d.client.client.name} — ${formatMT(d.amount)}${d.daysLate > 0 ? ` (${d.daysLate}d atraso)` : ""} — ${formatPhone(d.client.client.phone)}${d.client.client.address ? ` — ${d.client.client.address}` : ""}`,
+      ),
       ``,
-      `Total: ${formatMT(mine.reduce((s, d) => s + d.amount, 0))}. Lembra-te: sempre com respeito. 🙏`,
+      `Total: ${formatMT(mine.reduce((s, d) => s + d.amount, 0))}. Lembra-te: sempre com respeito.`,
     ].join("\n");
   };
   const remove = async (id: string) => {
@@ -50,7 +54,15 @@ export function Team() {
         </Button>
       </div>
       {db.collectors.length === 0 ? (
-        <Empty title="Trabalhas sozinho?" text="Se tiveres cobradores, adiciona-os aqui: atribuis clientes, envias a lista do dia por WhatsApp e vês a comissão de cada um." mascot={<StateIcon kind="empty"><UsersRound /></StateIcon>}>
+        <Empty
+          title="Trabalhas sozinho?"
+          text="Se tiveres cobradores, adiciona-os aqui: atribuis clientes, envias a lista do dia por WhatsApp e vês a comissão de cada um."
+          mascot={
+            <StateIcon kind="empty">
+              <UsersRound />
+            </StateIcon>
+          }
+        >
           <Button onClick={() => setEdit("novo")}>Adicionar cobrador</Button>
         </Empty>
       ) : (
@@ -145,38 +157,61 @@ export function SettingsPage() {
         <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
       </section>
+      <LendingSection />
       <WhatsAppSection />
       <InstallCard />
-      <section className="card grid gap-4 p-5">
-        <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Juros (%)">{(id) => <input id={id} className="field" value={f.defaultRate} onChange={set("defaultRate")} inputMode="decimal" />}</Field>
-          <Field label="Nº de prestações">{(id) => <input id={id} className="field" value={f.defaultInstallments} onChange={set("defaultInstallments")} inputMode="numeric" />}</Field>
-          <Field label="Multa sugerida (%)" hint="Só uma sugestão; nunca é aplicada sozinha">
-            {(id) => <input id={id} className="field" value={f.suggestedLateFeePercent} onChange={set("suggestedLateFeePercent")} inputMode="decimal" />}
+      {lendingOn(db) && (
+        <section className="card grid gap-4 p-5">
+          <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Juros (%)">{(id) => <input id={id} className="field" value={f.defaultRate} onChange={set("defaultRate")} inputMode="decimal" />}</Field>
+            <Field label="Nº de prestações">
+              {(id) => <input id={id} className="field" value={f.defaultInstallments} onChange={set("defaultInstallments")} inputMode="numeric" />}
+            </Field>
+            <Field label="Multa sugerida (%)" hint="Só uma sugestão; nunca é aplicada sozinha">
+              {(id) => <input id={id} className="field" value={f.suggestedLateFeePercent} onChange={set("suggestedLateFeePercent")} inputMode="decimal" />}
+            </Field>
+          </div>
+          <Field label="Tipo de juros">
+            {() => (
+              <Segmented
+                label="Tipo de juros"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: "total", label: "Sobre o total" },
+                  { value: "periodo", label: "Por prestação" },
+                ]}
+              />
+            )}
           </Field>
-        </div>
-        <Field label="Tipo de juros">
-          {() => (
-            <Segmented
-              label="Tipo de juros"
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: "total", label: "Sobre o total" },
-                { value: "periodo", label: "Por prestação" },
-              ]}
-            />
-          )}
-        </Field>
-        <Field label="Frequência">
-          {() => <Segmented label="Frequência" value={freq} onChange={setFreq} options={(Object.keys(FREQUENCIES) as Frequency[]).map((x) => ({ value: x, label: FREQUENCIES[x].label }))} />}
-        </Field>
-        <Field label="Avisar quando a taxa anual passar de (%)">{(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}</Field>
-      </section>
+          <Field label="Frequência">
+            {() => (
+              <Segmented
+                label="Frequência"
+                value={freq}
+                onChange={setFreq}
+                options={(Object.keys(FREQUENCIES) as Frequency[]).map((x) => ({
+                  value: x,
+                  label: FREQUENCIES[x].label,
+                }))}
+              />
+            )}
+          </Field>
+          <Field label="Avisar quando a taxa anual passar de (%)">
+            {(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}
+          </Field>
+        </section>
+      )}
       <section className="card p-5">
-        <SectionTitle action={<span className={`chip ${aiEnabled ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>{aiEnabled ? "Ligado" : "Indisponível"}</span>}>Assistente</SectionTitle>
-        <p className="text-sm text-muted">{aiEnabled ? "Pronto para conversar por escrito ou por voz, com voz feminina ou masculina." : "O assistente não está disponível de momento. Tenta mais tarde."}</p>
+        <SectionTitle
+          action={<span className={`chip ${aiEnabled ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>{aiEnabled ? "Ligado" : "Indisponível"}</span>}
+        >
+          Assistente
+        </SectionTitle>
+        <p className="text-sm text-muted">
+          {aiEnabled ? "Pronto para conversar por escrito ou por voz, com voz feminina ou masculina." : "O assistente não está disponível de momento. Tenta mais tarde."}
+        </p>
       </section>
       <div className="flex flex-wrap gap-3">
         <Button type="submit">Guardar</Button>
@@ -185,6 +220,64 @@ export function SettingsPage() {
         </Button>
       </div>
     </form>
+  );
+}
+
+/* ───────── Empréstimos (ligar/desligar) ───────── */
+
+function LendingSection() {
+  const { db, mutate } = useData();
+  const on = lendingOn(db);
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    await mutate("settings.update", { lendingEnabled: !on }, on ? "Empréstimos desligados" : "Empréstimos ligados ✓").catch(() => {});
+    setBusy(false);
+  };
+  return (
+    <section className="card flex items-start gap-4 p-5">
+      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-forest text-lime">
+        <HandCoins className="size-6" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-bold">Empréstimos e cobranças</p>
+        <p className="text-sm text-muted">
+          {on
+            ? "Ligado: tem dois painéis, Finanças e Empréstimos, e troca entre eles no topo."
+            : "Para quem empresta dinheiro a clientes: clientes, empréstimos, cobranças, caixa e relatórios. Fica num painel separado."}
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Empréstimos e cobranças"
+        disabled={busy}
+        onClick={() => void toggle()}
+        className={`relative h-8 w-14 shrink-0 rounded-full transition ${on ? "bg-forest" : "bg-[#d9d6cc]"} disabled:opacity-60`}
+      >
+        <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${on ? "left-7" : "left-1"}`} />
+      </button>
+    </section>
+  );
+}
+
+/** Lending pages when the area is off: one tap to turn it on. */
+export function LendingGate({ children }: { children: ReactNode }) {
+  const { db, mutate } = useData();
+  if (lendingOn(db)) return <>{children}</>;
+  return (
+    <div className="card mx-auto mt-6 flex max-w-lg flex-col items-center gap-3 p-8 text-center">
+      <span className="grid size-16 place-items-center rounded-full bg-forest text-lime">
+        <HandCoins className="size-8" />
+      </span>
+      <h1 className="text-2xl font-bold">Empréstimos está desligado</h1>
+      <p className="text-muted">Se empresta dinheiro a clientes, ligue esta parte: fica num painel próprio, separado das suas finanças.</p>
+      <Button onClick={() => void mutate("settings.update", { lendingEnabled: true }, "Empréstimos ligados ✓").catch(() => {})}>Ligar empréstimos</Button>
+      <Link to="/definicoes" className="text-sm font-semibold text-muted hover:text-ink">
+        Ver nas Definições
+      </Link>
+    </div>
   );
 }
 
@@ -210,7 +303,9 @@ function WhatsAppSection() {
   };
   return (
     <section className="card p-5">
-      <SectionTitle action={<span className={`chip ${saved ? "bg-leaf-soft text-leaf-dark" : "bg-[#f0eee8] text-muted"}`}>{saved ? "Ligado" : "Por ligar"}</span>}>WhatsApp</SectionTitle>
+      <SectionTitle action={<span className={`chip ${saved ? "bg-leaf-soft text-leaf-dark" : "bg-[#f0eee8] text-muted"}`}>{saved ? "Ligado" : "Por ligar"}</span>}>
+        WhatsApp
+      </SectionTitle>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">
           <Field label="O meu número de WhatsApp" hint="Recebe aqui o resumo do dia e os seus lembretes. Ex.: 84 123 4567">
@@ -229,7 +324,7 @@ function WhatsAppSection() {
             <CheckCircle2 className="size-4" /> Ligado a {formatPhone(saved)}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button small tone="white" onClick={() => openWhatsApp(saved, "Olá! Este é um teste do OurCoin. Se recebeu esta mensagem, o WhatsApp está ligado. ✅")}>
+            <Button small tone="white" onClick={() => openWhatsApp(saved, "Olá! Este é um teste do OurCoin. Se recebeu esta mensagem, o WhatsApp está ligado.")}>
               <Send className="size-4" /> Testar
             </Button>
             <Button small tone="white" onClick={() => openWhatsApp(saved, dailyReportMessage(db, pf, k, m))}>
@@ -239,15 +334,22 @@ function WhatsAppSection() {
               Cobranças PDF
             </DocButton>
             <Link to="/lembretes" className="btn bg-white !px-4 !py-2.5 !text-sm text-ink shadow-sm">
-              <Bell className="size-4" /> Lembretes{dueReminders(db, pf.today).length ? ` (${dueReminders(db, pf.today).length})` : ""}
+              <Bell className="size-4" /> Lembretes
+              {dueReminders(db, pf.today).length ? ` (${dueReminders(db, pf.today).length})` : ""}
             </Link>
           </div>
         </>
       )}
       <div className="mt-4 grid gap-2 rounded-2xl bg-bg p-3 text-sm text-muted sm:grid-cols-3">
-        <p className="flex gap-2"><MessageCircle className="mt-0.5 size-4 shrink-0 text-forest" /> Mensagens de cobrança, recibos e extratos abrem já escritos na conversa certa.</p>
-        <p className="flex gap-2"><FileDown className="mt-0.5 size-4 shrink-0 text-forest" /> Documentos em PDF seguem anexados pelo menu de partilha do telemóvel.</p>
-        <p className="flex gap-2"><Bell className="mt-0.5 size-4 shrink-0 text-forest" /> Lembretes avisam na hora certa; um toque e a mensagem está enviada.</p>
+        <p className="flex gap-2">
+          <MessageCircle className="mt-0.5 size-4 shrink-0 text-forest" /> Mensagens de cobrança, recibos e extratos abrem já escritos na conversa certa.
+        </p>
+        <p className="flex gap-2">
+          <FileDown className="mt-0.5 size-4 shrink-0 text-forest" /> Documentos em PDF seguem anexados pelo menu de partilha do telemóvel.
+        </p>
+        <p className="flex gap-2">
+          <Bell className="mt-0.5 size-4 shrink-0 text-forest" /> Lembretes avisam na hora certa; um toque e a mensagem está enviada.
+        </p>
       </div>
     </section>
   );
@@ -259,11 +361,20 @@ function ProfileCard() {
   const { user, db } = useData();
   return (
     <Link to="/definicoes" className="hero flex items-center gap-4 p-5 transition active:scale-[0.99]">
-      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-lime text-lg font-bold text-forest">{user.name.split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</span>
+      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-lime text-lg font-bold text-forest">
+        {user.name
+          .split(/\s+/)
+          .map((x) => x[0])
+          .slice(0, 2)
+          .join("")
+          .toUpperCase()}
+      </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-lg font-bold">{user.name}</span>
         <span className="block truncate text-sm text-white/65">{user.email}</span>
-        {db.settings.businessName && db.settings.businessName !== "OurCoin" && <span className="mt-1 inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-lime">{db.settings.businessName}</span>}
+        {db.settings.businessName && db.settings.businessName !== "OurCoin" && (
+          <span className="mt-1 inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-lime">{db.settings.businessName}</span>
+        )}
       </span>
       <ChevronRight className="size-5 text-white/60" />
     </Link>
@@ -271,12 +382,17 @@ function ProfileCard() {
 }
 
 export function More() {
+  const { panel, lending } = usePanel();
   return (
     <div className="space-y-4">
       <h1 className="text-3xl font-bold">Mais</h1>
       <ProfileCard />
       <InstallCard compact />
-      {[...NAV_GROUPS, { title: "Conta", items: [SETTINGS] }].map((g) => (
+      <PanelSwitch />
+      {[
+        ...NAV_GROUPS.filter((g) => !g.panel || g.panel === "pessoal" || lending).sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)),
+        { title: "Conta", items: [SETTINGS] },
+      ].map((g) => (
         <section key={g.title}>
           <p className="mb-2 px-1 text-xs font-bold tracking-wider text-muted uppercase">{g.title}</p>
           <ul className="card divide-y divide-line overflow-hidden">
@@ -347,10 +463,20 @@ function AccountSection() {
           <KeyRound className="size-4" /> Palavra-passe
         </Button>
       </div>
-      <p className="mt-2 text-xs text-muted">Conta criada em {new Date(user.createdAt).toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric" })}.</p>
+      <p className="mt-2 text-xs text-muted">
+        Conta criada em{" "}
+        {new Date(user.createdAt).toLocaleDateString("pt-PT", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })}
+        .
+      </p>
       {open && (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Field label="Palavra-passe atual">{(id) => <input id={id} type="password" className="field" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" />}</Field>
+          <Field label="Palavra-passe atual">
+            {(id) => <input id={id} type="password" className="field" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" />}
+          </Field>
           <Field label="Nova palavra-passe" hint="Pelo menos 8 caracteres">
             {(id) => <input id={id} type="password" className="field" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />}
           </Field>

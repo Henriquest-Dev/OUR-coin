@@ -213,7 +213,7 @@ export function LoanDetail() {
           ))}
         </dl>
         <p className="mt-3 text-xs font-bold text-muted">
-          Taxa equivalente: ~{Math.round(apr)}% ao ano{apr > db.settings.rateWarningAnnualPercent ? " ⚠️" : ""}
+          Taxa equivalente: ~{Math.round(apr)}% ao ano{apr > db.settings.rateWarningAnnualPercent ?  " (acima do limite legal)" : ""}
           {l.collateral ? ` · Garantia: ${l.collateral}` : ""}
         </p>
 
