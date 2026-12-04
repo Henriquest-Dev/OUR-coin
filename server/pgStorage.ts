@@ -2,7 +2,7 @@ import postgres from "postgres";
 import type { Db } from "../shared/types.ts";
 import { emptyDb } from "../shared/types.ts";
 import type { Account, AccountStore, AiJob, Storage } from "./storage.ts";
-import { normEmail } from "./storage.ts";
+import { normEmail, randomSecret } from "./storage.ts";
 import { SCHEMA } from "./schema.ts";
 
 /*
@@ -211,6 +211,11 @@ export async function pgStorage(url: string): Promise<Storage> {
     },
     async setPassword(id, passwordHash) {
       await sql`update accounts set password_hash = ${passwordHash} where id = ${id}`;
+    },
+    async getSecret() {
+      await sql`insert into app_secret (id, value) values (1, ${randomSecret()}) on conflict (id) do nothing`;
+      const [r] = await sql<{ value: string }[]>`select value from app_secret where id = 1`;
+      return r.value;
     },
     async claimLegacy(acc) {
       // rows saved by the single-owner version have no account_id

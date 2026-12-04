@@ -28,6 +28,17 @@ export interface ApiDeps {
   startAiJob: (accountId: string, jobId: string, req: Request) => Promise<void>;
 }
 
+/** SESSION_SECRET when set (16+ chars); otherwise a random secret kept in the storage, created on first use. */
+let cachedSecret: Promise<string> | null = null;
+export function resolveSecret(env: ApiEnv, store: Storage): Promise<string> {
+  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) return Promise.resolve(env.SESSION_SECRET);
+  cachedSecret ??= store.getSecret().catch((e) => {
+    cachedSecret = null;
+    throw e;
+  });
+  return cachedSecret;
+}
+
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -57,10 +68,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
   const path = url.pathname.replace(/^\/api/, "") || "/";
   const { env, store } = deps;
   try {
-    if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 16) {
-      throw new HttpError(503, "A app ainda não está configurada: defina SESSION_SECRET (16+ caracteres) nas variáveis de ambiente do Netlify.");
-    }
-    const secret = env.SESSION_SECRET;
+    const secret = await resolveSecret(env, store);
 
     /* ── public ── */
 
@@ -206,7 +214,8 @@ export async function handleAiWorker(req: Request, store: Storage, env: ApiEnv):
   const accountId = req.headers.get("x-account-id") ?? "";
   const jobId = req.headers.get("x-job-id") ?? "";
   const sig = req.headers.get("x-job-sig") ?? "";
-  if (!env.SESSION_SECRET || !jobId || !accountId) return;
-  if (!(await safeEqual(sig, await signInternal(env.SESSION_SECRET, accountId, jobId), env.SESSION_SECRET))) return;
+  if (!jobId || !accountId) return;
+  const secret = await resolveSecret(env, store);
+  if (!(await safeEqual(sig, await signInternal(secret, accountId, jobId), secret))) return;
   await runAiJob(store.forAccount(accountId), jobId, aiConfig(env));
 }

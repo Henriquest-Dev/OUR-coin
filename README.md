@@ -77,7 +77,7 @@ Em **Site configuration → Environment variables**, cria:
 
 | Variável | Obrigatória | O que é |
 | --- | --- | --- |
-| `SESSION_SECRET` | sim | Um texto aleatório e longo (32+ caracteres). Assina as sessões. Gera um, por exemplo, com `openssl rand -hex 32`. |
+| `SESSION_SECRET` | não | Texto aleatório (32+ caracteres) para assinar as sessões. Se não existir, a app cria um sozinha e guarda-o na base de dados. |
 | `SIGNUP_CODE` | não | Se definires, só cria conta quem souber este código de convite. Sem ele, qualquer pessoa pode criar conta. |
 | `OPENROUTER_API_KEY` | para o assistente | Chave da API do OpenRouter (openrouter.ai/keys). Sem ela, a app funciona toda menos o assistente e a voz. |
 | `AI_MODEL` | não | Modelo do assistente. Por defeito `nvidia/nemotron-3-ultra-550b-a55b:free`. |

@@ -17,7 +17,7 @@ export function devApi(env: Record<string, string>): Plugin {
       const store = url ? await pgStorage(url) : await fileStorage(".data");
       const apiEnv = {
         SIGNUP_CODE: env.SIGNUP_CODE,
-        SESSION_SECRET: env.SESSION_SECRET ?? "dev-secret-change-me-please",
+        SESSION_SECRET: env.SESSION_SECRET,
         OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
         AI_MODEL: env.AI_MODEL,
         TTS_MODEL: env.TTS_MODEL,

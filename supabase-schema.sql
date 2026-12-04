@@ -21,6 +21,12 @@ create table if not exists account_settings (
   data       jsonb not null
 );
 
+-- segredo do servidor para assinar sessões (criado sozinho no primeiro acesso)
+create table if not exists app_secret (
+  id    int primary key default 1 check (id = 1),
+  value text not null
+);
+
 -- ───────────── Dados do negócio ─────────────
 
 create table if not exists collectors (
@@ -127,6 +133,7 @@ create index if not exists ai_jobs_account_idx      on ai_jobs (account_id);
 -- ───────────── Segurança (Supabase) ─────────────
 -- A chave pública do Supabase dá acesso às tabelas pela API REST. RLS ativa e sem políticas
 -- bloqueia essa API por completo; o servidor da app liga-se como dono das tabelas e não é afetado.
+alter table app_secret       enable row level security;
 alter table accounts         enable row level security;
 alter table account_meta     enable row level security;
 alter table account_settings enable row level security;

@@ -72,6 +72,19 @@ describe("accounts", () => {
   });
 });
 
+describe("zero configuration", () => {
+  it("works without SESSION_SECRET: the secret is created once and kept in storage", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ourcoin-"));
+    const call = client(await fileStorage(dir), {});
+    const s = await call("/signup", { name: "A", email: "a@ex.co", password: "segredo123" });
+    expect(s.status).toBe(201);
+    // a fresh server instance reading the same storage still accepts the session
+    const again = client(await fileStorage(dir), {});
+    expect((await again("/db", undefined, s.data.token)).status).toBe(200);
+    expect((await again("/login", { email: "a@ex.co", password: "segredo123" })).status).toBe(200);
+  });
+});
+
 describe("business flow", () => {
   it("runs the main flow", async () => {
     const call = client(await fresh());

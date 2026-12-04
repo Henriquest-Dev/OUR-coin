@@ -40,6 +40,12 @@ export interface Storage {
   setPassword(id: string, passwordHash: string): Promise<void>;
   /** Moves data saved before accounts existed (single-owner version) into this account. Returns true if anything moved. */
   claimLegacy(accountId: string): Promise<boolean>;
+  /** Server secret used to sign sessions when SESSION_SECRET isn't set: created once, then reused. */
+  getSecret(): Promise<string>;
+}
+
+export function randomSecret(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Read → mutate → conditional write, retried on concurrent edits. */
@@ -109,6 +115,10 @@ export async function netlifyStorage(): Promise<Storage> {
     async setPassword(id, passwordHash) {
       const a = await getAccount(id);
       if (a) await accounts.setJSON(`acc/${id}`, { ...a, passwordHash });
+    },
+    async getSecret() {
+      await accounts.set("server-secret", randomSecret(), { onlyIfNew: true });
+      return (await accounts.get("server-secret", { type: "text" })) as string;
     },
     async claimLegacy(acc) {
       const legacy = await data.get("db", { type: "json" });
@@ -189,6 +199,16 @@ export async function fileStorage(dir: string): Promise<Storage> {
       if (u) {
         u.passwordHash = passwordHash;
         await writeUsers(users);
+      }
+    },
+    async getSecret() {
+      const f = path.join(dir, "secret");
+      try {
+        return (await fs.readFile(f, "utf8")).trim();
+      } catch {
+        const s = randomSecret();
+        await fs.writeFile(f, s, { flag: "wx" }).catch(() => {});
+        return (await fs.readFile(f, "utf8")).trim();
       }
     },
     async claimLegacy(acc) {
