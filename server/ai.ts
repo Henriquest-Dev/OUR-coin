@@ -1,7 +1,6 @@
 import type { Db } from "../shared/types.ts";
 import { ICON_KEYS } from "../shared/icons.ts";
 import { PROVIDER_IDS } from "../shared/providers.ts";
-import { lendingOn } from "../shared/lending.ts";
 import { GUARD_REPLY, MAX_WORDS, MAX_CHARS, isOffLimits, lastUserText, wordCount } from "./guard.ts";
 import { EXPENSE_CATEGORIES, FREQUENCIES, PAYMENT_METHODS } from "../shared/types.ts";
 import { buildPortfolio, collectorStats, dueToday, isOpen, kpis, mission, monthReport, upcoming } from "../shared/finance.ts";
@@ -67,10 +66,7 @@ export function buildSnapshot(db: Db): string {
   const snapshot = {
     hoje: pf.today,
     financas_pessoais: personal,
-    emprestimos_ativo: lendingOn(db),
-    nota_emprestimos: lendingOn(db)
-      ? "Os campos abaixo são da parte de empréstimos e cobranças (dinheiro emprestado a clientes), separada das finanças pessoais."
-      : "A parte de empréstimos e cobranças está DESLIGADA. Não fales dela nem proponhas pagamentos de empréstimos; se a pessoa perguntar, diz que pode ligar em Definições → Empréstimos e cobranças.",
+    nota_emprestimos: "Os campos abaixo são da parte de empréstimos e cobranças (dinheiro emprestado a clientes), um painel separado das finanças pessoais.",
     negocio: db.settings.businessName,
     dono: { nome: db.settings.ownerName, whatsapp: db.settings.ownerPhone || null },
     moeda: "MT (meticais). Todos os valores abaixo estão em MT.",

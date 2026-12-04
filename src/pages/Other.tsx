@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { Bell, CheckCircle2, HandCoins, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "lucide-react";
 import { normalizePhone } from "../../shared/format.ts";
 import { dailyReportMessage } from "../../shared/messages.ts";
 import { dueReminders } from "../../shared/reminders.ts";
@@ -17,7 +17,6 @@ import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
 import { NAV_GROUPS, PanelSwitch, SETTINGS, logout, usePanel } from "../components/Layout.tsx";
-import { lendingOn } from "../../shared/lending.ts";
 
 /* ───────── Equipa ───────── */
 
@@ -157,52 +156,49 @@ export function SettingsPage() {
         <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
       </section>
-      <LendingSection />
       <WhatsAppSection />
       <InstallCard />
-      {lendingOn(db) && (
-        <section className="card grid gap-4 p-5">
-          <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Juros (%)">{(id) => <input id={id} className="field" value={f.defaultRate} onChange={set("defaultRate")} inputMode="decimal" />}</Field>
-            <Field label="Nº de prestações">
-              {(id) => <input id={id} className="field" value={f.defaultInstallments} onChange={set("defaultInstallments")} inputMode="numeric" />}
-            </Field>
-            <Field label="Multa sugerida (%)" hint="Só uma sugestão; nunca é aplicada sozinha">
-              {(id) => <input id={id} className="field" value={f.suggestedLateFeePercent} onChange={set("suggestedLateFeePercent")} inputMode="decimal" />}
-            </Field>
-          </div>
-          <Field label="Tipo de juros">
-            {() => (
-              <Segmented
-                label="Tipo de juros"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { value: "total", label: "Sobre o total" },
-                  { value: "periodo", label: "Por prestação" },
-                ]}
-              />
-            )}
+      <section className="card grid gap-4 p-5">
+        <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Juros (%)">{(id) => <input id={id} className="field" value={f.defaultRate} onChange={set("defaultRate")} inputMode="decimal" />}</Field>
+          <Field label="Nº de prestações">
+            {(id) => <input id={id} className="field" value={f.defaultInstallments} onChange={set("defaultInstallments")} inputMode="numeric" />}
           </Field>
-          <Field label="Frequência">
-            {() => (
-              <Segmented
-                label="Frequência"
-                value={freq}
-                onChange={setFreq}
-                options={(Object.keys(FREQUENCIES) as Frequency[]).map((x) => ({
-                  value: x,
-                  label: FREQUENCIES[x].label,
-                }))}
-              />
-            )}
+          <Field label="Multa sugerida (%)" hint="Só uma sugestão; nunca é aplicada sozinha">
+            {(id) => <input id={id} className="field" value={f.suggestedLateFeePercent} onChange={set("suggestedLateFeePercent")} inputMode="decimal" />}
           </Field>
-          <Field label="Avisar quando a taxa anual passar de (%)">
-            {(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}
-          </Field>
-        </section>
-      )}
+        </div>
+        <Field label="Tipo de juros">
+          {() => (
+            <Segmented
+              label="Tipo de juros"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "total", label: "Sobre o total" },
+                { value: "periodo", label: "Por prestação" },
+              ]}
+            />
+          )}
+        </Field>
+        <Field label="Frequência">
+          {() => (
+            <Segmented
+              label="Frequência"
+              value={freq}
+              onChange={setFreq}
+              options={(Object.keys(FREQUENCIES) as Frequency[]).map((x) => ({
+                value: x,
+                label: FREQUENCIES[x].label,
+              }))}
+            />
+          )}
+        </Field>
+        <Field label="Avisar quando a taxa anual passar de (%)">
+          {(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}
+        </Field>
+      </section>
       <section className="card p-5">
         <SectionTitle
           action={<span className={`chip ${aiEnabled ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>{aiEnabled ? "Ligado" : "Indisponível"}</span>}
@@ -220,64 +216,6 @@ export function SettingsPage() {
         </Button>
       </div>
     </form>
-  );
-}
-
-/* ───────── Empréstimos (ligar/desligar) ───────── */
-
-function LendingSection() {
-  const { db, mutate } = useData();
-  const on = lendingOn(db);
-  const [busy, setBusy] = useState(false);
-  const toggle = async () => {
-    setBusy(true);
-    await mutate("settings.update", { lendingEnabled: !on }, on ? "Empréstimos desligados" : "Empréstimos ligados ✓").catch(() => {});
-    setBusy(false);
-  };
-  return (
-    <section className="card flex items-start gap-4 p-5">
-      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-forest text-lime">
-        <HandCoins className="size-6" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="font-bold">Empréstimos e cobranças</p>
-        <p className="text-sm text-muted">
-          {on
-            ? "Ligado: tem dois painéis, Finanças e Empréstimos, e troca entre eles no topo."
-            : "Para quem empresta dinheiro a clientes: clientes, empréstimos, cobranças, caixa e relatórios. Fica num painel separado."}
-        </p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label="Empréstimos e cobranças"
-        disabled={busy}
-        onClick={() => void toggle()}
-        className={`relative h-8 w-14 shrink-0 rounded-full transition ${on ? "bg-forest" : "bg-[#d9d6cc]"} disabled:opacity-60`}
-      >
-        <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${on ? "left-7" : "left-1"}`} />
-      </button>
-    </section>
-  );
-}
-
-/** Lending pages when the area is off: one tap to turn it on. */
-export function LendingGate({ children }: { children: ReactNode }) {
-  const { db, mutate } = useData();
-  if (lendingOn(db)) return <>{children}</>;
-  return (
-    <div className="card mx-auto mt-6 flex max-w-lg flex-col items-center gap-3 p-8 text-center">
-      <span className="grid size-16 place-items-center rounded-full bg-forest text-lime">
-        <HandCoins className="size-8" />
-      </span>
-      <h1 className="text-2xl font-bold">Empréstimos está desligado</h1>
-      <p className="text-muted">Se empresta dinheiro a clientes, ligue esta parte: fica num painel próprio, separado das suas finanças.</p>
-      <Button onClick={() => void mutate("settings.update", { lendingEnabled: true }, "Empréstimos ligados ✓").catch(() => {})}>Ligar empréstimos</Button>
-      <Link to="/definicoes" className="text-sm font-semibold text-muted hover:text-ink">
-        Ver nas Definições
-      </Link>
-    </div>
   );
 }
 
@@ -382,17 +320,14 @@ function ProfileCard() {
 }
 
 export function More() {
-  const { panel, lending } = usePanel();
+  const { panel } = usePanel();
   return (
     <div className="space-y-4">
       <h1 className="text-3xl font-bold">Mais</h1>
       <ProfileCard />
       <InstallCard compact />
       <PanelSwitch />
-      {[
-        ...NAV_GROUPS.filter((g) => !g.panel || g.panel === "pessoal" || lending).sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)),
-        { title: "Conta", items: [SETTINGS] },
-      ].map((g) => (
+      {[...[...NAV_GROUPS].sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)), { title: "Conta", items: [SETTINGS] }].map((g) => (
         <section key={g.title}>
           <p className="mb-2 px-1 text-xs font-bold tracking-wider text-muted uppercase">{g.title}</p>
           <ul className="card divide-y divide-line overflow-hidden">

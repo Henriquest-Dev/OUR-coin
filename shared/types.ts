@@ -270,8 +270,6 @@ export interface Settings {
   suggestedLateFeePercent: number;
   /** annual rate above which the app shows a legal caution */
   rateWarningAnnualPercent: number;
-  /** lending/collection area (loans, clients, cash); off until turned on in Definições */
-  lendingEnabled?: boolean;
 }
 
 export interface Db {

@@ -29,7 +29,6 @@ import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
 import { TxnList, TxnRow, WalletDot } from "../components/money.tsx";
 import { CatIcon } from "../components/icons.tsx";
-import { lendingOn } from "../../shared/lending.ts";
 import { PanelSwitch } from "../components/Layout.tsx";
 import { ReminderRow } from "../components/whatsapp.tsx";
 import { InstallCard } from "../components/install.tsx";
@@ -143,7 +142,7 @@ export function PersonalHome() {
   const maxDay = Math.max(1, ...days.map((d) => d.out));
   const overBudget = mm.expenses.filter((e) => e.used !== undefined && e.used >= 0.9);
   const owner = db.settings.ownerName;
-  const hasLending = lendingOn(db);
+  const hasLending = db.loans.length > 0 || db.clients.length > 0;
   const openTxn = (t: Txn) => quick.open("txn", { txn: t });
 
   const actions = [

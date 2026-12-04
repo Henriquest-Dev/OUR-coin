@@ -12,7 +12,6 @@ import { Button, IconBadge, LinkButton, Money, Sheet, StateIcon } from "../compo
 import { MAX_WORDS, wordCount } from "../../server/guard.ts";
 import { PERSONAL_TOOLS, PersonalToolCard } from "../components/aiCards.tsx";
 import { useDictation } from "../lib/dictation.ts";
-import { lendingOn } from "../../shared/lending.ts";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
 type Block =
@@ -715,7 +714,7 @@ export function Assistant() {
                   <Phone className="size-5 shrink-0" /> Falar por chamada
                 </button>
               )}
-              {SUGGESTIONS.filter((s) => lendingOn(db) || !/emprést/i.test(s)).map((s) => (
+              {SUGGESTIONS.map((s) => (
                 <button key={s} type="button" onClick={() => ask(s)} className="rounded-[20px] bg-white p-3.5 text-left text-sm font-semibold shadow-sm transition hover:bg-lime-soft">
                   {s}
                 </button>

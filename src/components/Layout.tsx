@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell,
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { notify, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
-import { isLendingPath, lendingOn } from "../../shared/lending.ts";
+import { isLendingPath } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
 import { auth } from "../lib/api.ts";
 import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
@@ -39,19 +39,16 @@ const NAV_GROUPS: { title: string; items: NavItem[]; panel?: Panel }[] = [
 ];
 export type Panel = "pessoal" | "emprestimos";
 
-/** Which panel the person is in (from the page), and whether the lending one exists at all. */
-export function usePanel(): { panel: Panel; lending: boolean } {
-  const { db } = useData();
+/** Which panel the person is in: Empréstimos for the lending pages, Finanças for the rest. */
+export function usePanel(): { panel: Panel } {
   const loc = useLocation();
-  const lending = lendingOn(db);
-  return { panel: lending && isLendingPath(loc.pathname) ? "emprestimos" : "pessoal", lending };
+  return { panel: isLendingPath(loc.pathname) ? "emprestimos" : "pessoal" };
 }
 
-/** Finanças | Empréstimos switch (only when lending is on). */
+/** Finanças | Empréstimos switch: one tap changes panel. */
 export function PanelSwitch({ className = "" }: { className?: string }) {
-  const { panel, lending } = usePanel();
+  const { panel } = usePanel();
   const nav = useNavigate();
-  if (!lending) return null;
   return (
     <div role="tablist" aria-label="Painel" className={`grid grid-cols-2 rounded-full bg-[#ebe9e2] p-1 text-sm font-semibold ${className}`}>
       {(
@@ -79,7 +76,7 @@ export function logout() {
 function ActionMenu({ onClose }: { onClose: () => void }) {
   const quick = useQuick();
   const nav = useNavigate();
-  const { panel, lending } = usePanel();
+  const { panel } = usePanel();
   const all: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
     {
       title: "O meu dinheiro",
@@ -103,7 +100,7 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
       ],
     },
   ];
-  const groups = !lending ? all.slice(0, 1) : panel === "emprestimos" ? [all[1], all[0]] : all;
+  const groups = panel === "emprestimos" ? [all[1], all[0]] : all;
   if (panel === "emprestimos") {
     groups[0].items[0].lime = true;
     groups[1].items[0].lime = false;

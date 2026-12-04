@@ -17,7 +17,6 @@ import { More, SettingsPage, Team } from "./pages/Other.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
 import { Reminders } from "./pages/Reminders.tsx";
-import { LendingGate } from "./pages/Other.tsx";
 import { ExpensesPage, IncomePage, PeoplePage, PersonDetail, PersonalHome, WalletsPage } from "./pages/Personal.tsx";
 
 function Loading({ error, retry }: { error?: string; retry: () => void }) {
@@ -62,16 +61,16 @@ export default function App() {
                   <Route path="rendimentos" element={<IncomePage />} />
                   <Route path="pessoas" element={<PeoplePage />} />
                   <Route path="pessoas/:id" element={<PersonDetail />} />
-                  <Route path="cobrancas" element={<LendingGate><Home /></LendingGate>} />
-                  <Route path="clientes" element={<LendingGate><Clients /></LendingGate>} />
-                  <Route path="clientes/:id" element={<LendingGate><ClientDetail /></LendingGate>} />
-                  <Route path="emprestimos" element={<LendingGate><Loans /></LendingGate>} />
-                  <Route path="emprestimos/novo" element={<LendingGate><NewLoan /></LendingGate>} />
-                  <Route path="emprestimos/:id" element={<LendingGate><LoanDetail /></LendingGate>} />
+                  <Route path="cobrancas" element={<Home />} />
+                  <Route path="clientes" element={<Clients />} />
+                  <Route path="clientes/:id" element={<ClientDetail />} />
+                  <Route path="emprestimos" element={<Loans />} />
+                  <Route path="emprestimos/novo" element={<NewLoan />} />
+                  <Route path="emprestimos/:id" element={<LoanDetail />} />
                   <Route path="lembretes" element={<Reminders />} />
-                  <Route path="caixa" element={<LendingGate><Cash /></LendingGate>} />
-                  <Route path="relatorios" element={<LendingGate><Reports /></LendingGate>} />
-                  <Route path="equipa" element={<LendingGate><Team /></LendingGate>} />
+                  <Route path="caixa" element={<Cash />} />
+                  <Route path="relatorios" element={<Reports />} />
+                  <Route path="equipa" element={<Team />} />
                   <Route path="assistente" element={<Assistant />} />
                   <Route path="definicoes" element={<SettingsPage />} />
                   <Route path="mais" element={<More />} />

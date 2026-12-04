@@ -42,7 +42,6 @@ const schemas = {
     defaultInstallments: z.number().int().min(1).max(365).optional(),
     suggestedLateFeePercent: z.number().min(0).max(100).optional(),
     rateWarningAnnualPercent: z.number().min(0).max(100000).optional(),
-    lendingEnabled: z.boolean().optional(),
   }),
   "collector.upsert": z.object({
     id: id.optional(),
