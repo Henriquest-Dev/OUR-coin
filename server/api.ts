@@ -1,7 +1,7 @@
 import { applyMutation } from "./mutations.ts";
 import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
 import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
-import { AiError, complete, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
+import { AiError, complete, completeStream, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
 export interface ApiEnv {
   SESSION_SECRET?: string;
@@ -111,7 +111,24 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (path === "/setup" && req.method === "POST") {
       const token = req.headers.get("x-setup-token") ?? "";
       if (!token || !(await safeEqual(await sha256Hex(token), SETUP_TOKEN_SHA256, secret))) throw new HttpError(404, "Rota não encontrada");
-      const b = (await req.json().catch(() => ({}))) as { openrouterKey?: string | null };
+      const b = (await req.json().catch(() => ({}))) as { openrouterKey?: string | null; databaseUrl?: string };
+      if (typeof b.databaseUrl === "string") {
+        // connect a PostgreSQL database (e.g. Supabase pooler) and move all current data into it
+        if (store.kind === "postgres") throw new HttpError(400, "Os dados já estão numa base de dados PostgreSQL.");
+        const { pgStorage } = await import("./pgStorage.ts");
+        const { moveData } = await import("./migrate.ts");
+        const { resetStorageCache } = await import("./select.ts");
+        let target: Storage;
+        try {
+          target = await pgStorage(b.databaseUrl.trim());
+        } catch (e) {
+          throw new HttpError(400, `Não consegui ligar à base de dados: ${(e as Error).message}`);
+        }
+        const report = await moveData(store, target);
+        await store.setConfig("database_url", await encryptSecret(b.databaseUrl.trim(), secret));
+        resetStorageCache();
+        return json({ ok: true, moved: report });
+      }
       if (b.openrouterKey === null) await store.setConfig("openrouter_key", null);
       else if (typeof b.openrouterKey === "string") {
         const key = b.openrouterKey.trim();
@@ -228,6 +245,32 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       await data.setJob({ id: jobId, status: "pendente", createdAt: new Date().toISOString(), request });
       await deps.startAiJob(accountId, jobId, req);
       return json({ jobId }, 202);
+    }
+
+    if (path === "/ai/stream" && req.method === "POST") {
+      if (!ai.key) throw new HttpError(503, AI_OFF);
+      let messages;
+      try {
+        messages = validateMessages(((await req.json().catch(() => ({}))) as { messages?: unknown }).messages);
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
+      const { db } = await data.readDb();
+      const enc = new TextEncoder();
+      // newline-delimited JSON: {"t":"…"} pieces of text, then {"done":{content,stop_reason}} or {"error":"…"}
+      const body = new ReadableStream<Uint8Array>({
+        async start(ctrl) {
+          const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+          try {
+            const reply = await completeStream(cfg, db, messages, (t) => send({ t }));
+            send({ done: reply });
+          } catch (e) {
+            send({ error: e instanceof AiError ? e.message : "A IA falhou. Tente outra vez." });
+          }
+          ctrl.close();
+        },
+      });
+      return new Response(body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
     }
 
     const jobMatch = path.match(/^\/ai\/job\/([\w-]{8,64})$/);

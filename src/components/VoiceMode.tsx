@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Keyboard, Mic, MicOff, Send, X } from "lucide-react";
+import { Keyboard, MessageSquareText, Mic, MicOff, PhoneOff, Send, Square } from "lucide-react";
 import { api } from "../lib/api.ts";
+import { VoiceVisual } from "./VoiceVisual.tsx";
 
 /* Minimal typing for the Web Speech API (not in TS's DOM lib everywhere). */
 interface SRResult {
@@ -111,12 +112,15 @@ export function VoiceMode({
   const [error, setError] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
-  const [level, setLevel] = useState(0);
+  const levelRef = useRef(0);
+  const setLevel = (v: number) => void (levelRef.current = v);
+  const [seconds, setSeconds] = useState(0);
 
   const Recognizer = getRecognizer();
   const canListen = !!Recognizer || (serverStt && typeof MediaRecorder !== "undefined");
 
   const audio = useRef<HTMLAudioElement | null>(null);
+  const playback = useRef<{ ctx: AudioContext; an: AnalyserNode; data: Uint8Array<ArrayBuffer>; raf: number } | null>(null);
   const rec = useRef<Recognizer | null>(null);
   const media = useRef<{ stream: MediaStream; recorder: MediaRecorder; ctx: AudioContext; raf: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -150,11 +154,34 @@ export function VoiceMode({
 
   useEffect(() => {
     alive.current = true;
+    const timer = window.setInterval(() => setSeconds((x) => x + 1), 1000);
     return () => {
       alive.current = false;
+      window.clearInterval(timer);
       stopAll();
+      if (playback.current) {
+        cancelAnimationFrame(playback.current.raf);
+        void playback.current.ctx.close();
+        playback.current = null;
+      }
     };
   }, [stopAll]);
+
+  /** Measures the assistant's voice while it plays, to drive the waves. */
+  const meterPlayback = () => {
+    const p = playback.current;
+    if (!p) return;
+    cancelAnimationFrame(p.raf);
+    const tick = () => {
+      p.an.getByteTimeDomainData(p.data);
+      let sum = 0;
+      for (const v of p.data) sum += (v - 128) ** 2;
+      const rms = Math.sqrt(sum / p.data.length) / 128;
+      if (phaseRef.current === "speaking") levelRef.current = Math.min(1, rms * 4.5);
+      p.raf = requestAnimationFrame(tick);
+    };
+    p.raf = requestAnimationFrame(tick);
+  };
 
   /* ── speaking ── */
   const playBlob = (blob: Blob, signal: AbortSignal) =>
@@ -170,6 +197,8 @@ export function VoiceMode({
       el.onended = done;
       el.onerror = done;
       el.src = url;
+      void playback.current?.ctx.resume();
+      meterPlayback();
       void el.play().catch(done);
     });
 
@@ -245,9 +274,9 @@ export function VoiceMode({
         else interim += res[0].transcript;
       }
       setHeard((final + " " + interim).trim());
-      setLevel(1);
+      setLevel(0.6 + Math.random() * 0.4);
     };
-    r.onspeechstart = () => setLevel(0.7);
+    r.onspeechstart = () => setLevel(0.8);
     r.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") setError("Sem acesso ao microfone. Autoriza o microfone nas definições do navegador.");
       else if (e.error !== "no-speech" && e.error !== "aborted") setError("Não percebi. Toca para tentar outra vez.");
@@ -338,6 +367,19 @@ export function VoiceMode({
       el.src = SILENT_MP3;
       void el.play().catch(() => {});
     }
+    // route playback through an analyser (created inside the tap, as browsers require)
+    if (!playback.current) {
+      try {
+        const ctx = new AudioContext();
+        const an = ctx.createAnalyser();
+        an.fftSize = 512;
+        ctx.createMediaElementSource(el).connect(an);
+        an.connect(ctx.destination);
+        playback.current = { ctx, an, data: new Uint8Array(new ArrayBuffer(an.fftSize)), raf: 0 };
+      } catch {
+        /* no Web Audio: waves fall back to a gentle animation */
+      }
+    }
   };
   const onOrb = () => {
     unlockAudio();
@@ -382,18 +424,32 @@ export function VoiceMode({
     void handleUtterance(t);
   };
 
-  const label = { idle: canListen ? "Toca para falar" : "Escreve a tua pergunta", listening: "A ouvir…", thinking: "A pensar…", speaking: "A responder — toca para interromper" }[phase];
-  const scale = phase === "listening" ? 1 + level * 0.12 : 1;
+  const label = { idle: canListen ? "Toca no microfone para falar" : "Escreve a tua pergunta", listening: "A ouvir-te…", thinking: "A pensar…", speaking: "A falar — toca para interromper" }[phase];
+  const clock = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
   return (
-    <motion.div className="hero fixed inset-0 z-[60] flex flex-col !rounded-none text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="dialog" aria-modal="true" aria-label="Conversa por voz">
+    <motion.div
+      className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[radial-gradient(120%_80%_at_50%_0%,#163d2e_0%,#0a1912_55%,#050c09_100%)] text-white"
+      initial={{ opacity: 0, scale: 1.02 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 1.02 }}
+      transition={{ duration: 0.25 }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Chamada com o assistente"
+    >
+      <VoiceVisual levelRef={levelRef} phase={phase} />
+
       {/* top bar */}
-      <div className="flex items-center gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))]">
-        <button type="button" onClick={onClose} className="grid size-11 place-items-center rounded-full bg-white/10 hover:bg-white/15" aria-label="Fechar conversa por voz">
-          <X className="size-5" />
-        </button>
-        <p className="flex-1 truncate font-semibold">Voz</p>
-        <div className="flex rounded-full bg-white/10 p-1" role="radiogroup" aria-label="Voz">
+      <div className="relative flex items-center gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))]">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold">Assistente OurCoin</p>
+          <p className="tabular text-xs text-white/55">
+            <span className={`mr-1.5 inline-block size-1.5 rounded-full align-middle ${phase === "idle" ? "bg-white/40" : "animate-pulse bg-lime"}`} />
+            {clock}
+          </p>
+        </div>
+        <div className="flex rounded-full bg-white/10 p-1 backdrop-blur" role="radiogroup" aria-label="Voz">
           {(["feminina", "masculina"] as Gender[]).map((g) => (
             <button
               key={g}
@@ -408,63 +464,19 @@ export function VoiceMode({
           ))}
         </div>
       </div>
-      <button type="button" onClick={preview} disabled={phase === "speaking" || phase === "thinking"} className="mx-auto mt-2 text-xs font-semibold text-white/55 underline-offset-2 hover:underline disabled:opacity-40">
+      <button type="button" onClick={preview} disabled={phase === "speaking" || phase === "thinking"} className="relative mx-auto mt-2 text-xs font-semibold text-white/50 underline-offset-2 hover:underline disabled:opacity-40">
         Ouvir esta voz
       </button>
 
-      {/* orb */}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 px-6">
-        <button type="button" onClick={onOrb} className="relative grid size-44 shrink-0 place-items-center rounded-full outline-none" aria-label={label}>
-          {/* soft glow */}
-          <span className={`absolute size-44 rounded-full blur-3xl transition-opacity ${phase === "thinking" ? "bg-white/10" : "bg-lime/35"}`} aria-hidden />
-          {/* rings */}
-          {(phase === "listening" || phase === "speaking") &&
-            [0, 1, 2].map((i) => (
-              <motion.span
-                key={`${phase}-${i}`}
-                className="absolute inset-0 rounded-full border-2 border-lime/40"
-                initial={{ scale: 0.8, opacity: 0.8 }}
-                animate={{ scale: 1.55, opacity: 0 }}
-                transition={{ duration: phase === "speaking" ? 1.6 : 2.2, repeat: Infinity, delay: i * 0.55, ease: "easeOut" }}
-              />
-            ))}
-          <motion.span
-            className={`relative grid size-36 place-items-center rounded-full ${phase === "thinking" ? "bg-white/15" : "bg-lime"}`}
-            animate={phase === "thinking" ? { rotate: 360, scale: 1 } : phase === "speaking" ? { rotate: 0, scale: [1, 1.06, 0.98, 1.04, 1] } : { rotate: 0, scale }}
-            transition={
-              phase === "thinking"
-                ? { rotate: { duration: 2.4, repeat: Infinity, ease: "linear" } }
-                : phase === "speaking"
-                  ? { rotate: { duration: 0 }, scale: { duration: 1.1, repeat: Infinity } }
-                  : { rotate: { duration: 0 }, scale: { type: "spring", stiffness: 300, damping: 18 } }
-            }
-          >
-            {phase === "thinking" ? (
-              <span className="size-32 rounded-full border-4 border-lime/30 border-t-lime" />
-            ) : phase === "listening" ? (
-              <Mic className="size-14 text-forest" strokeWidth={2.2} />
-            ) : phase === "speaking" ? (
-              <span className="flex items-end gap-1.5" aria-hidden>
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <motion.span key={i} className="w-2.5 rounded-full bg-forest" animate={{ height: [14, 40, 20, 48, 14] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.12 }} />
-                ))}
-              </span>
-            ) : canListen ? (
-              <Mic className="size-14 text-forest" strokeWidth={2.2} />
-            ) : (
-              <MicOff className="size-14 text-forest" strokeWidth={2.2} />
-            )}
-          </motion.span>
-        </button>
-        <p className="text-center text-lg font-semibold text-white/85" aria-live="polite">
+      {/* status + transcript, below the waves */}
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-end gap-4 px-6 pb-4">
+        <p className="text-center text-base font-semibold text-white/80" aria-live="polite">
           {label}
         </p>
-
-        {/* transcript */}
-        <div className="max-h-[34dvh] w-full max-w-lg space-y-3 overflow-y-auto text-center">
+        <div className="max-h-[30dvh] w-full max-w-lg space-y-3 overflow-y-auto text-center">
           <AnimatePresence mode="popLayout">
             {heard && (
-              <motion.p key={`h-${heard.length > 0}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="text-white/60">
+              <motion.p key={`h-${heard.length > 0}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="text-white/55">
                 “{heard}”
               </motion.p>
             )}
@@ -481,23 +493,49 @@ export function VoiceMode({
           )}
           {error && <p className="text-sm font-semibold text-[#ffb4ad]">{error}</p>}
         </div>
-      </div>
-
-      {/* bottom: keyboard fallback */}
-      <div className="px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        {typing || !canListen ? (
-          <form onSubmit={sendTyped} className="mx-auto flex max-w-lg gap-2 rounded-full bg-white/10 p-2">
+        {(typing || !canListen) && (
+          <form onSubmit={sendTyped} className="flex w-full max-w-lg gap-2 rounded-full bg-white/10 p-2 backdrop-blur">
             <input className="min-w-0 flex-1 bg-transparent px-4 font-medium text-white outline-none placeholder:text-white/40" placeholder="Escreve e eu respondo em voz…" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus aria-label="Pergunta" />
             <button type="submit" disabled={!draft.trim() || phase === "thinking"} className="grid size-11 place-items-center rounded-full bg-lime text-forest disabled:opacity-40" aria-label="Enviar">
               <Send className="size-5" />
             </button>
           </form>
-        ) : (
-          <button type="button" onClick={() => setTyping(true)} className="mx-auto flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white/60 hover:text-white">
-            <Keyboard className="size-4" /> Escrever em vez de falar
-          </button>
         )}
-        {!canListen && <p className="mt-2 text-center text-xs text-white/50">Este navegador não reconhece voz. Usa o Chrome ou o Safari para falar; as respostas continuam a ser faladas.</p>}
+        {!canListen && <p className="text-center text-xs text-white/50">Este navegador não reconhece voz. Usa o Chrome ou o Safari para falar; as respostas continuam a ser faladas.</p>}
+      </div>
+
+      {/* call controls */}
+      <div className="relative flex items-center justify-center gap-6 px-6 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex flex-col items-center gap-1.5">
+          <button type="button" onClick={() => setTyping((x) => !x)} className={`grid size-14 place-items-center rounded-full backdrop-blur transition ${typing ? "bg-white text-forest" : "bg-white/12 text-white hover:bg-white/20"}`} aria-label="Escrever" aria-pressed={typing}>
+            <Keyboard className="size-6" />
+          </button>
+          <span className="text-[0.7rem] text-white/55">Escrever</span>
+        </div>
+        <div className="flex flex-col items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOrb}
+            className={`relative grid size-20 place-items-center rounded-full transition active:scale-95 ${phase === "listening" ? "bg-white text-forest" : phase === "speaking" || phase === "thinking" ? "bg-white/15 text-white" : "bg-lime text-forest"} shadow-[0_0_50px_-6px_rgba(196,240,106,0.7)]`}
+            aria-label={label}
+          >
+            {phase === "listening" && <span className="absolute inset-0 animate-ping rounded-full bg-white/30" />}
+            {phase === "speaking" || phase === "thinking" ? <Square className="size-7 fill-current" /> : canListen ? <Mic className="size-9" strokeWidth={2.2} /> : <MicOff className="size-9" strokeWidth={2.2} />}
+          </button>
+          <span className="text-[0.7rem] text-white/55">{phase === "listening" ? "Enviar" : phase === "idle" ? "Falar" : "Parar"}</span>
+        </div>
+        <div className="flex flex-col items-center gap-1.5">
+          <button type="button" onClick={onShowChat} className="grid size-14 place-items-center rounded-full bg-white/12 text-white backdrop-blur hover:bg-white/20" aria-label="Mudar para o chat">
+            <MessageSquareText className="size-6" />
+          </button>
+          <span className="text-[0.7rem] text-white/55">Chat</span>
+        </div>
+        <div className="flex flex-col items-center gap-1.5">
+          <button type="button" onClick={onClose} className="grid size-14 place-items-center rounded-full bg-coral text-white hover:brightness-110" aria-label="Terminar chamada">
+            <PhoneOff className="size-6" />
+          </button>
+          <span className="text-[0.7rem] text-white/55">Terminar</span>
+        </div>
       </div>
     </motion.div>
   );

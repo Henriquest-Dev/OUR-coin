@@ -81,6 +81,40 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Erro ${res.status}`);
     return res.blob();
   },
+  /** Streams a chat reply: onText gets each new piece of text; resolves with the final blocks. */
+  aiStream: async (messages: unknown[], onText: (t: string) => void): Promise<{ content: unknown[] }> => {
+    const token = auth.get();
+    let res: Response;
+    try {
+      res = await fetch("/api/ai/stream", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ messages }),
+      });
+    } catch {
+      throw new ApiError(0, "Sem ligação à internet. Verifique a rede e tente outra vez.");
+    }
+    if (!res.ok || !res.body) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Erro ${res.status}`);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        const m = JSON.parse(line) as { t?: string; done?: { content: unknown[] }; error?: string };
+        if (m.t) onText(m.t);
+        if (m.error) throw new ApiError(502, m.error);
+        if (m.done) return m.done;
+      }
+    }
+    throw new ApiError(502, "A ligação foi interrompida.");
+  },
   aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; error?: string }>(`/ai/job/${id}`),
 };
 

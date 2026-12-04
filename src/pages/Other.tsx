@@ -136,7 +136,7 @@ export function SettingsPage() {
     <form onSubmit={submit} className="space-y-6">
       <h1 className="text-3xl font-bold">Definições</h1>
       <section className="card grid gap-4 p-5 sm:grid-cols-2">
-        <Field label="Nome do negócio">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
+        <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
         <Field label="O teu WhatsApp" hint="Para receberes o resumo do dia. Ex.: 84 123 4567">
           {(id) => <input id={id} className="field" value={f.ownerPhone} onChange={set("ownerPhone")} inputMode="tel" />}

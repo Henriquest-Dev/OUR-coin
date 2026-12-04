@@ -8,7 +8,7 @@ import { pgStorage } from "./pgStorage.ts";
 import { updateDb } from "./storage.ts";
 import { applyMutation } from "./mutations.ts";
 import { buildPortfolio } from "../shared/finance.ts";
-import { client } from "./api.test.ts";
+import { client } from "./testClient.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 

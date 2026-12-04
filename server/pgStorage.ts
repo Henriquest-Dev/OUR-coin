@@ -230,6 +230,12 @@ export async function pgStorage(url: string): Promise<Storage> {
         await sql`insert into account_secrets (account_id, name, value) values (${acc}, ${name}, ${value})
                   on conflict (account_id, name) do update set value = excluded.value, updated_at = now()`;
     },
+    async setServerSecret(value) {
+      await sql`insert into app_secret (id, value) values (1, ${value}) on conflict (id) do update set value = excluded.value`;
+    },
+    async listAccounts() {
+      return (await sql<AccRow[]>`select * from accounts order by created_at`).map((r) => toAccount(r)!);
+    },
     async getSecret() {
       await sql`insert into app_secret (id, value) values (1, ${randomSecret()}) on conflict (id) do nothing`;
       const [r] = await sql<{ value: string }[]>`select value from app_secret where id = 1`;

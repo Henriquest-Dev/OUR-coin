@@ -42,6 +42,9 @@ export interface Storage {
   claimLegacy(accountId: string): Promise<boolean>;
   /** Server secret used to sign sessions when SESSION_SECRET isn't set: created once, then reused. */
   getSecret(): Promise<string>;
+  /** Overwrites the server secret (used when moving data to another storage). */
+  setServerSecret(value: string): Promise<void>;
+  listAccounts(): Promise<Account[]>;
   /** Encrypted per-account secrets (e.g. the OpenRouter API key). Values are stored as given (already encrypted). */
   getAccountSecret(accountId: string, name: string): Promise<string | null>;
   /** Site-wide settings shared by every account (values for secrets are stored already encrypted). */
@@ -135,6 +138,18 @@ export async function netlifyStorage(): Promise<Storage> {
     async setAccountSecret(acc, name, value) {
       if (value === null) await accounts.delete(`secret/${acc}/${name}`);
       else await accounts.set(`secret/${acc}/${name}`, value);
+    },
+    async setServerSecret(value) {
+      await accounts.set("server-secret", value);
+    },
+    async listAccounts() {
+      const { blobs } = await accounts.list({ prefix: "acc/" });
+      const out: Account[] = [];
+      for (const b of blobs) {
+        const a = (await accounts.get(b.key, { type: "json" })) as Account | null;
+        if (a) out.push(a);
+      }
+      return out;
     },
     async getSecret() {
       await accounts.set("server-secret", randomSecret(), { onlyIfNew: true });
@@ -258,6 +273,12 @@ export async function fileStorage(dir: string): Promise<Storage> {
       if (value === null) delete all[`${acc}/${name}`];
       else all[`${acc}/${name}`] = value;
       await fs.writeFile(f, JSON.stringify(all, null, 1));
+    },
+    async setServerSecret(value) {
+      await fs.writeFile(path.join(dir, "secret"), value);
+    },
+    async listAccounts() {
+      return readUsers();
     },
     async getSecret() {
       const f = path.join(dir, "secret");

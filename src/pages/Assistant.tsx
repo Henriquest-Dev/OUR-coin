@@ -74,6 +74,21 @@ export function Assistant() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  /** text of the reply while it is being written (streaming) */
+  const [live, setLive] = useState<string | null>(null);
+  /** follow the conversation down unless the user scrolled up to read */
+  const stick = useRef(true);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      stick.current = window.innerHeight + window.scrollY >= doc.scrollHeight - 140;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const toBottom = (smooth = true) => end.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
 
   useEffect(() => {
     try {
@@ -81,8 +96,13 @@ export function Assistant() {
     } catch {
       /* storage full or blocked: conversation simply isn't kept */
     }
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (stick.current) toBottom();
   }, [msgs, tools, busy]);
+
+  // while the reply is being written, keep the newest line in view
+  useEffect(() => {
+    if (live !== null && stick.current) toBottom(false);
+  }, [live]);
 
   /** Builds the next user turn: answers any pending tool calls first (the API requires it), then the text. */
   const nextTurn = (text: string): Msg[] => {
@@ -99,14 +119,30 @@ export function Assistant() {
     setMsgs(next);
     setInput("");
     setBusy(true);
+    stick.current = true;
+    let streamed = "";
     try {
-      const r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next });
-      setMsgs((m) => [...m, { role: "assistant", content: r.content }]);
+      let r: { content: unknown[] };
+      try {
+        setLive("");
+        r = await api.aiStream(next, (t) => {
+          streamed += t;
+          setLive(streamed);
+        });
+      } catch (e) {
+        // the live stream can be cut by the network or a host time limit: finish in the background instead
+        if (streamed || (e instanceof Error && /interrompida|Erro 5|Failed/i.test(e.message))) {
+          setLive(null);
+          r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next });
+        } else throw e;
+      }
+      setMsgs((m) => [...m, { role: "assistant", content: r.content as Block[] }]);
     } catch (e) {
       setError((e as Error).message);
       setMsgs(msgs); // roll back so the user can retry the same question
       setInput(text);
     } finally {
+      setLive(null);
       setBusy(false);
     }
   };
@@ -266,7 +302,7 @@ export function Assistant() {
           </IconBadge>
           <div>
             <h1 className="text-2xl leading-tight font-bold">Assistente</h1>
-            <p className="text-sm font-bold text-muted">Clientes, cobranças, caixa e lucro</p>
+            <p className="text-sm font-bold text-muted">As tuas finanças, ao teu lado</p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -328,7 +364,13 @@ export function Assistant() {
           );
         })}
 
-        {busy && (
+        {busy && live && (
+          <Bubble who="ai">
+            <Rich text={live} />
+            <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 animate-pulse rounded-full bg-leaf" aria-hidden />
+          </Bubble>
+        )}
+        {busy && !live && (
           <div className="flex items-end gap-2" aria-live="polite">
             <IconBadge tone="dark" size={34}>
               <AssistantIcon />
@@ -350,7 +392,18 @@ export function Assistant() {
       </div>
 
       <form onSubmit={submit} className="sticky bottom-28 flex gap-2 rounded-full bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.25)] lg:bottom-4">
-        <input className="min-w-0 flex-1 rounded-full px-4 font-medium outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => setInput(e.target.value)} disabled={busy} aria-label="Mensagem para o assistente" />
+        <input className="min-w-0 flex-1 rounded-full px-4 font-medium outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => {
+            setInput(e.target.value);
+            stick.current = true;
+          }}
+          onFocus={() => {
+            stick.current = true;
+            // wait for the phone keyboard to open, then keep the latest messages visible
+            window.setTimeout(() => toBottom(), 300);
+          }}
+          disabled={busy}
+          aria-label="Mensagem para o assistente"
+        />
         {voice.tts && !input.trim() ? (
           <Button tone="sky" small onClick={() => setVoiceOpen(true)} aria-label="Conversa por voz">
             <Mic className="size-5" />

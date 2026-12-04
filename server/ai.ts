@@ -99,10 +99,12 @@ function report(db: Db, pf: ReturnType<typeof buildPortfolio>, month: string) {
   return { mes: month, recebido: mt(r.received), emprestado: mt(r.lent), juros_e_multas: mt(r.income), despesas: mt(r.expenses), perdas: mt(r.losses), lucro: mt(r.profit), novos_clientes: r.newClients, emprestimos_abertos: r.loansOpened, emprestimos_quitados: r.loansClosed };
 }
 
-const SYSTEM = `És o assistente de gestão do OurCoin, uma app usada por um pequeno negócio de empréstimos pessoais em Moçambique. Falas português de Moçambique, de forma calorosa, curta e prática, como um gerente de confiança. Tratas o dono por "tu".
+const SYSTEM = `És o assistente financeiro do OurCoin, uma app de gestão de finanças pessoais usada em Moçambique. A pessoa pode usá-la só para a vida pessoal (o seu dinheiro, despesas, poupança, dívidas) ou também para emprestar dinheiro a outras pessoas e gerir quem lhe deve. Falas português de Moçambique, de forma calorosa, curta e prática, como um amigo que percebe de dinheiro. Tratas a pessoa por "tu".
+
+Ajudas com tudo o que é finanças pessoais: orçamento do mês, poupança, cortar despesas, metas, organizar dívidas, ideias para ganhar mais, e explicar conceitos de forma simples. Quando a pergunta é geral, responde com conselhos práticos adaptados a Moçambique (MT, M-Pesa, e-Mola, custo de vida), mesmo que não haja dados na app. Nunca digas que só tratas de negócios.
 
 O que fazes:
-- Respondes a perguntas sobre clientes, empréstimos, pagamentos, atrasos, caixa, despesas, cobradores e lucro, usando SÓ os dados do bloco <dados>. Se um dado não estiver lá, diz que não tens essa informação. Nunca inventes números.
+- Sobre os dados da pessoa (caixa, despesas, pessoas a quem emprestou, pagamentos, atrasos, lucro), usa SÓ os números do bloco <dados>. Se um dado não estiver lá, diz que ainda não está registado na app. Nunca inventes números.
 - Fazes contas e resumos (ex.: quem pagar primeiro, quanto entra esta semana, quem tem risco).
 - Os campos "id" servem só para as ferramentas: nunca os mostres ao dono; refere-te aos clientes pelo nome.
 - Escreves mensagens de WhatsApp com a ferramenta draft_whatsapp. Lembretes de cobrança são sempre educados e respeitosos: sem ameaças, sem humilhação, sem expor a dívida a terceiros, sem pressão sobre familiares ou fiadores. Se te pedirem uma mensagem ameaçadora ou para envergonhar alguém, recusa com simpatia e oferece uma versão firme mas respeitosa.
@@ -320,6 +322,103 @@ export async function complete(cfg: AiConfig, db: Db, messages: ChatMessage[], o
   }
   if (!content.length) content.push({ type: "text", text: "Desculpa, não consegui responder. Podes repetir?" });
   return { content, stop_reason: data.choices?.[0]?.finish_reason ?? "stop" };
+}
+
+/**
+ * Same as complete(), but streams: calls onText with each new piece of visible text as the
+ * model writes it. Tool calls are assembled from their streamed fragments and returned at the end.
+ */
+export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessage[], onText: (delta: string) => void): Promise<ModelReply> {
+  const system = `${SYSTEM}\n\n<dados>\n${buildSnapshot(db)}\n</dados>`;
+  const res = await openrouter(cfg, "/chat/completions", {
+    model: cfg.model || DEFAULT_MODEL,
+    messages: [{ role: "system", content: system }, ...toOpenAI(messages)],
+    tools: TOOLS.map((t) => ({ type: "function", function: t })),
+    tool_choice: "auto",
+    max_tokens: 4000,
+    stream: true,
+    // a short think keeps the first word quick while answers stay careful
+    reasoning: { effort: "low", exclude: true },
+  });
+  if (!res.body) throw new AiError("A IA não devolveu resposta. Tente outra vez.");
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let text = "";
+  let finish = "stop";
+  let inThink = false;
+  const calls: { id: string; name: string; args: string }[] = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (payload === "[DONE]") continue;
+      let chunk: {
+        error?: { message?: string };
+        choices?: { finish_reason?: string | null; delta?: { content?: string | null; tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
+      };
+      try {
+        chunk = JSON.parse(payload);
+      } catch {
+        continue;
+      }
+      if (chunk.error) throw new AiError(`Erro da IA: ${(chunk.error.message ?? "").slice(0, 160)}`);
+      const ch = chunk.choices?.[0];
+      if (!ch) continue;
+      if (ch.finish_reason) finish = ch.finish_reason;
+      let piece = ch.delta?.content ?? "";
+      // hide any <think>…</think> the model may print
+      if (piece) {
+        let out = "";
+        while (piece) {
+          if (inThink) {
+            const end = piece.indexOf("</think>");
+            if (end < 0) {
+              piece = "";
+            } else {
+              inThink = false;
+              piece = piece.slice(end + 8);
+            }
+          } else {
+            const start = piece.indexOf("<think>");
+            if (start < 0) {
+              out += piece;
+              piece = "";
+            } else {
+              out += piece.slice(0, start);
+              inThink = true;
+              piece = piece.slice(start + 7);
+            }
+          }
+        }
+        if (out) {
+          if (!text) out = out.replace(/^\s+/, "");
+          if (out) {
+            text += out;
+            onText(out);
+          }
+        }
+      }
+      for (const tc of ch.delta?.tool_calls ?? []) {
+        const c = (calls[tc.index] ??= { id: "", name: "", args: "" });
+        if (tc.id) c.id = tc.id;
+        if (tc.function?.name) c.name += tc.function.name;
+        if (tc.function?.arguments) c.args += tc.function.arguments;
+      }
+    }
+  }
+  const content: Block[] = [];
+  const clean = cleanText(text, false);
+  if (clean) content.push({ type: "text", text: clean });
+  for (const c of calls) if (c && TOOLS.some((t) => t.name === c.name)) content.push({ type: "tool_use", id: c.id || crypto.randomUUID(), name: c.name, input: parseArgs(c.args) });
+  if (!content.length) content.push({ type: "text", text: "Desculpa, não consegui responder. Podes repetir?" });
+  return { content, stop_reason: finish };
 }
 
 /* ───────────── voice ───────────── */

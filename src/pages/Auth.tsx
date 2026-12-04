@@ -120,7 +120,7 @@ export function AuthPage({ onDone }: { onDone: () => void }) {
           <br />
           <span className="text-lime">bem cuidado.</span>
         </h1>
-        <p className="mt-4 max-w-sm text-white/70">Clientes, empréstimos, cobranças e caixa num só lugar — com um assistente que te avisa de tudo.</p>
+        <p className="mt-4 max-w-sm text-white/70">O teu dinheiro, despesas, poupança e empréstimos num só lugar — com um assistente que te ajuda a decidir.</p>
         <ul className="mt-8 hidden space-y-3 text-sm text-white/80 lg:block">
           {["Cada conta tem os seus próprios dados, separados e protegidos.", "Entra de qualquer telemóvel ou computador.", "Cópia de segurança sempre que quiseres."].map((t) => (
             <li key={t} className="flex items-center gap-3">
@@ -158,8 +158,8 @@ export function AuthPage({ onDone }: { onDone: () => void }) {
                 <InputRow id="name" label="O teu nome" icon={<UserIcon />}>
                   <input id="name" className="field pl-11" value={f.name} onChange={set("name")} autoComplete="name" required placeholder="Ex.: Dércio Mondlane" />
                 </InputRow>
-                <InputRow id="biz" label="Nome do negócio" icon={<Store />} hint="Aparece nos recibos e mensagens. Podes mudar depois.">
-                  <input id="biz" className="field pl-11" value={f.businessName} onChange={set("businessName")} autoComplete="organization" placeholder="Ex.: Kumbu Crédito" />
+                <InputRow id="biz" label="Nome do negócio (opcional)" icon={<Store />} hint="Só se usares para um negócio. Para uso pessoal, deixa em branco.">
+                  <input id="biz" className="field pl-11" value={f.businessName} onChange={set("businessName")} autoComplete="organization" placeholder="Deixa em branco se for pessoal" />
                 </InputRow>
               </motion.div>
             )}

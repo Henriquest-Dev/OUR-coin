@@ -40,7 +40,15 @@ export function devApi(env: Record<string, string>): Plugin {
         });
         res.statusCode = response.status;
         response.headers.forEach((v, k) => res.setHeader(k, v));
-        res.end(Buffer.from(await response.arrayBuffer()));
+        if (!response.body) return res.end();
+        // pipe chunk by chunk so streamed replies arrive live in dev too
+        const reader = response.body.getReader();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          res.write(Buffer.from(value));
+        }
+        res.end();
       });
     },
   };
