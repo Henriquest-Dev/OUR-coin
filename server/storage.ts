@@ -42,6 +42,9 @@ export interface Storage {
   claimLegacy(accountId: string): Promise<boolean>;
   /** Server secret used to sign sessions when SESSION_SECRET isn't set: created once, then reused. */
   getSecret(): Promise<string>;
+  /** Encrypted per-account secrets (e.g. the OpenRouter API key). Values are stored as given (already encrypted). */
+  getAccountSecret(accountId: string, name: string): Promise<string | null>;
+  setAccountSecret(accountId: string, name: string, value: string | null): Promise<void>;
 }
 
 export function randomSecret(): string {
@@ -115,6 +118,13 @@ export async function netlifyStorage(): Promise<Storage> {
     async setPassword(id, passwordHash) {
       const a = await getAccount(id);
       if (a) await accounts.setJSON(`acc/${id}`, { ...a, passwordHash });
+    },
+    async getAccountSecret(acc, name) {
+      return ((await accounts.get(`secret/${acc}/${name}`, { type: "text" })) as string | null) ?? null;
+    },
+    async setAccountSecret(acc, name, value) {
+      if (value === null) await accounts.delete(`secret/${acc}/${name}`);
+      else await accounts.set(`secret/${acc}/${name}`, value);
     },
     async getSecret() {
       await accounts.set("server-secret", randomSecret(), { onlyIfNew: true });
@@ -200,6 +210,25 @@ export async function fileStorage(dir: string): Promise<Storage> {
         u.passwordHash = passwordHash;
         await writeUsers(users);
       }
+    },
+    async getAccountSecret(acc, name) {
+      try {
+        return (JSON.parse(await fs.readFile(path.join(dir, "secrets.json"), "utf8")) as Record<string, string>)[`${acc}/${name}`] ?? null;
+      } catch {
+        return null;
+      }
+    },
+    async setAccountSecret(acc, name, value) {
+      const f = path.join(dir, "secrets.json");
+      let all: Record<string, string> = {};
+      try {
+        all = JSON.parse(await fs.readFile(f, "utf8"));
+      } catch {
+        /* first secret */
+      }
+      if (value === null) delete all[`${acc}/${name}`];
+      else all[`${acc}/${name}`] = value;
+      await fs.writeFile(f, JSON.stringify(all, null, 1));
     },
     async getSecret() {
       const f = path.join(dir, "secret");

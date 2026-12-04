@@ -8,6 +8,7 @@ import { formatMT, formatPhone, monthOf, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
+import { AiKeyForm } from "../components/AiKeyForm.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
 import { NAV, logout } from "../components/Layout.tsx";
 
@@ -179,9 +180,9 @@ export function SettingsPage() {
               : "Dados guardados num ficheiro local (modo de desenvolvimento)."}
         </p>
       </section>
-      <section className="card flex items-center gap-4 p-5">
-        <span className={`size-3 rounded-full ${aiEnabled ? "bg-leaf" : "bg-coral"}`} />
-        <p className="font-bold">{aiEnabled ? "Assistente ligado." : "Assistente desligado: falta OPENROUTER_API_KEY no Netlify."}</p>
+      <section className="card p-5">
+        <SectionTitle action={<span className={`chip ${aiEnabled ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>{aiEnabled ? "Ligado" : "Desligado"}</span>}>Assistente</SectionTitle>
+        <AiKeyForm />
       </section>
       <AccountSection />
       <div className="flex flex-wrap gap-3">

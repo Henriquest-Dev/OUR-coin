@@ -1,7 +1,6 @@
 import type { Plugin } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { aiConfig, handleApi } from "../server/api.ts";
-import { runAiJob } from "../server/ai.ts";
+import { handleApi, runAccountAiJob } from "../server/api.ts";
 import { fileStorage } from "../server/storage.ts";
 import { databaseUrl, pgStorage } from "../server/pgStorage.ts";
 
@@ -36,7 +35,7 @@ export function devApi(env: Record<string, string>): Plugin {
           store,
           env: apiEnv,
           startAiJob: async (accountId, jobId) => {
-            void runAiJob(store.forAccount(accountId), jobId, aiConfig(apiEnv));
+            void runAccountAiJob(apiEnv, store, accountId, jobId);
           },
         });
         res.statusCode = response.status;

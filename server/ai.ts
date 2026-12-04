@@ -261,7 +261,7 @@ function cleanText(t: string, voice: boolean): string {
 export class AiError extends Error {}
 
 async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  if (!cfg.apiKey) throw new AiError("A IA não está configurada: falta a variável OPENROUTER_API_KEY no Netlify.");
+  if (!cfg.apiKey) throw new AiError("O assistente está desligado: cola a tua chave do OpenRouter em Definições → Assistente.");
   let res: Response;
   try {
     res = await fetch(`${OPENROUTER}${path}`, {

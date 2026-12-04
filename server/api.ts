@@ -1,5 +1,5 @@
 import { applyMutation } from "./mutations.ts";
-import { DUMMY_HASH, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
+import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
 import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
 import { AiError, complete, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
@@ -19,7 +19,25 @@ export function aiConfig(env: ApiEnv): AiConfig {
   return { apiKey: env.OPENROUTER_API_KEY, model: env.AI_MODEL, ttsModel: env.TTS_MODEL, sttModel: env.OPENROUTER_STT_MODEL, siteUrl: env.URL };
 }
 
-const AI_OFF = "A IA não está configurada: falta OPENROUTER_API_KEY nas variáveis de ambiente do Netlify.";
+const AI_OFF = "O assistente está desligado: cola a tua chave do OpenRouter em Definições → Assistente.";
+
+/** The OpenRouter key for an account: the site-wide env var wins, otherwise the key saved in the account. */
+async function accountAiKey(env: ApiEnv, store: Storage, accountId: string, secret: string): Promise<{ key?: string; source: "servidor" | "conta" | null; hint?: string }> {
+  if (env.OPENROUTER_API_KEY) return { key: env.OPENROUTER_API_KEY, source: "servidor" };
+  const stored = await store.getAccountSecret(accountId, "openrouter");
+  const key = stored ? await decryptSecret(stored, secret) : null;
+  return key ? { key, source: "conta", hint: `…${key.slice(-4)}` } : { source: null };
+}
+
+/** Checks a key against OpenRouter before saving it. */
+async function checkOpenRouterKey(key: string): Promise<"ok" | "invalida" | "erro"> {
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${key}` } });
+    return r.ok ? "ok" : r.status === 401 || r.status === 403 ? "invalida" : "erro";
+  } catch {
+    return "erro";
+  }
+}
 
 export interface ApiDeps {
   store: Storage;
@@ -119,6 +137,8 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     const account = await store.getAccount(accountId);
     if (!account) throw new HttpError(401, "Esta conta já não existe.");
     const data = store.forAccount(accountId);
+    const ai = await accountAiKey(env, store, accountId, secret);
+    const cfg: AiConfig = { ...aiConfig(env), apiKey: ai.key };
 
     if (path === "/me" && req.method === "GET") return json({ user: publicUser(account) });
 
@@ -129,13 +149,29 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       return json({ ok: true });
     }
 
+    if (path === "/account/integrations" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { openrouterKey?: string | null };
+      if (b.openrouterKey === null || b.openrouterKey === "") {
+        await store.setAccountSecret(accountId, "openrouter", null);
+        return json({ ok: true, source: env.OPENROUTER_API_KEY ? "servidor" : null });
+      }
+      const key = String(b.openrouterKey ?? "").trim();
+      if (!/^sk-or-[\w-]{20,200}$/.test(key)) throw new HttpError(400, "Isto não parece uma chave do OpenRouter. Deve começar por sk-or-.");
+      const check = await checkOpenRouterKey(key);
+      if (check === "invalida") throw new HttpError(400, "O OpenRouter recusou esta chave. Confirma que a copiaste toda.");
+      if (check === "erro") throw new HttpError(502, "Não consegui confirmar a chave com o OpenRouter agora. Tenta daqui a pouco.");
+      await store.setAccountSecret(accountId, "openrouter", await encryptSecret(key, secret));
+      return json({ ok: true, source: "conta", hint: `…${key.slice(-4)}` });
+    }
+
     if (path === "/db" && req.method === "GET") {
       const { db } = await data.readDb();
       return json({
         db,
         user: publicUser(account),
-        ai: Boolean(env.OPENROUTER_API_KEY),
-        voice: { tts: Boolean(env.OPENROUTER_API_KEY), stt: Boolean(env.OPENROUTER_API_KEY && env.OPENROUTER_STT_MODEL) },
+        ai: Boolean(ai.key),
+        voice: { tts: Boolean(ai.key), stt: Boolean(ai.key && env.OPENROUTER_STT_MODEL) },
+        integrations: { openrouter: { source: ai.source, hint: ai.hint } },
         storage: store.kind,
       });
     }
@@ -151,7 +187,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     }
 
     if (path === "/ai/ask" && req.method === "POST") {
-      if (!env.OPENROUTER_API_KEY) throw new HttpError(503, AI_OFF);
+      if (!ai.key) throw new HttpError(503, AI_OFF);
       let request;
       try {
         request = validateAiRequest(await req.json());
@@ -174,7 +210,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     /* ── voice: short synchronous calls so the conversation feels live ── */
 
     if (path === "/voice/reply" && req.method === "POST") {
-      if (!env.OPENROUTER_API_KEY) throw new HttpError(503, AI_OFF);
+      if (!ai.key) throw new HttpError(503, AI_OFF);
       const body = (await req.json().catch(() => ({}))) as { messages?: unknown };
       let messages;
       try {
@@ -183,21 +219,21 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
         throw new HttpError(400, (e as Error).message);
       }
       const { db } = await data.readDb();
-      return json(await complete(aiConfig(env), db, messages, { voice: true }));
+      return json(await complete(cfg, db, messages, { voice: true }));
     }
 
     if (path === "/voice/speak" && req.method === "POST") {
-      if (!env.OPENROUTER_API_KEY) throw new HttpError(503, AI_OFF);
+      if (!ai.key) throw new HttpError(503, AI_OFF);
       const { text, voice } = (await req.json().catch(() => ({}))) as { text?: string; voice?: string };
       if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "Texto vazio");
-      const audio = await speak(aiConfig(env), text, voice === "masculina" ? "masculina" : ("feminina" as VoiceGender));
+      const audio = await speak(cfg, text, voice === "masculina" ? "masculina" : ("feminina" as VoiceGender));
       return new Response(audio, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
     }
 
     if (path === "/voice/transcribe" && req.method === "POST") {
       const { audio, format } = (await req.json().catch(() => ({}))) as { audio?: string; format?: string };
       if (typeof audio !== "string" || audio.length > 8_000_000) throw new HttpError(400, "Áudio inválido ou demasiado longo");
-      return json({ text: await transcribe(aiConfig(env), audio, format === "mp3" ? "mp3" : "wav") });
+      return json({ text: await transcribe(cfg, audio, format === "mp3" ? "mp3" : "wav") });
     }
 
     throw new HttpError(404, "Rota não encontrada");
@@ -217,5 +253,12 @@ export async function handleAiWorker(req: Request, store: Storage, env: ApiEnv):
   if (!jobId || !accountId) return;
   const secret = await resolveSecret(env, store);
   if (!(await safeEqual(sig, await signInternal(secret, accountId, jobId), secret))) return;
-  await runAiJob(store.forAccount(accountId), jobId, aiConfig(env));
+  await runAccountAiJob(env, store, accountId, jobId);
+}
+
+/** Runs a queued AI job with the account's OpenRouter key (site-wide env key, or the one saved in the account). */
+export async function runAccountAiJob(env: ApiEnv, store: Storage, accountId: string, jobId: string): Promise<void> {
+  const secret = await resolveSecret(env, store);
+  const ai = await accountAiKey(env, store, accountId, secret);
+  await runAiJob(store.forAccount(accountId), jobId, { ...aiConfig(env), apiKey: ai.key });
 }

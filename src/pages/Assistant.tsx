@@ -8,6 +8,7 @@ import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { api, runAi } from "../lib/api.ts";
 import { VoiceMode } from "../components/VoiceMode.tsx";
+import { AiKeyForm } from "../components/AiKeyForm.tsx";
 import { Button, IconBadge, LinkButton, Money, StateIcon } from "../components/ui.tsx";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
@@ -251,11 +252,11 @@ export function Assistant() {
     return (
       <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
         <StateIcon kind="empty"><AssistantIcon /></StateIcon>
-        <h1 className="text-2xl font-bold">O assistente está a dormir</h1>
-        <p className="font-bold text-muted">
-          Para o ligar, adiciona a variável <code className="rounded bg-bg px-1">OPENROUTER_API_KEY</code> no Netlify (Site configuration → Environment variables) e faz um novo deploy.
-        </p>
-        <p className="text-sm font-bold text-muted">Enquanto isso, o resumo do dia continua disponível no Início.</p>
+        <h1 className="text-2xl font-bold">Liga o teu assistente</h1>
+        <p className="text-muted">Falta só a chave do OpenRouter. Leva um minuto e é grátis.</p>
+        <div className="mt-2 w-full">
+          <AiKeyForm compact />
+        </div>
       </div>
     );
   }

@@ -27,6 +27,15 @@ create table if not exists app_secret (
   value text not null
 );
 
+-- chaves de serviços externos por conta (ex.: OpenRouter), sempre cifradas pelo servidor
+create table if not exists account_secrets (
+  account_id text not null references accounts(id) on delete cascade,
+  name       text not null,
+  value      text not null,
+  updated_at timestamptz not null default now(),
+  primary key (account_id, name)
+);
+
 -- ───────────── Dados do negócio ─────────────
 
 create table if not exists collectors (
@@ -137,6 +146,7 @@ alter table app_secret       enable row level security;
 alter table accounts         enable row level security;
 alter table account_meta     enable row level security;
 alter table account_settings enable row level security;
+alter table account_secrets  enable row level security;
 alter table collectors       enable row level security;
 alter table clients          enable row level security;
 alter table loans            enable row level security;

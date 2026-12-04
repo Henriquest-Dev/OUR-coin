@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,6 +82,37 @@ describe("zero configuration", () => {
     const again = client(await fileStorage(dir), {});
     expect((await again("/db", undefined, s.data.token)).status).toBe(200);
     expect((await again("/login", { email: "a@ex.co", password: "segredo123" })).status).toBe(200);
+  });
+});
+
+describe("assistant key saved in the account", () => {
+  it("validates, encrypts, and never returns the key", async () => {
+    const good = "sk-or-v1-" + "a".repeat(40) + "Z9x7";
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (_u: unknown, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get("authorization");
+      return new Response("{}", { status: auth === `Bearer ${good}` ? 200 : 401 });
+    }) as typeof fetch;
+    try {
+      const dir = mkdtempSync(join(tmpdir(), "ourcoin-"));
+      const call = client(await fileStorage(dir), {});
+      const t = (await call("/signup", { name: "A", email: "a@ex.co", password: "segredo123" })).data.token;
+      expect((await call("/db", undefined, t)).data.ai).toBe(false);
+      expect((await call("/account/integrations", { openrouterKey: "abc" }, t)).status).toBe(400);
+      expect((await call("/account/integrations", { openrouterKey: "sk-or-v1-" + "b".repeat(40) }, t)).status).toBe(400);
+      const ok = await call("/account/integrations", { openrouterKey: good }, t);
+      expect(ok.data).toMatchObject({ ok: true, source: "conta", hint: "…Z9x7" });
+      const db = await call("/db", undefined, t);
+      expect(db.data.ai).toBe(true);
+      expect(db.data.integrations.openrouter).toEqual({ source: "conta", hint: "…Z9x7" });
+      expect(JSON.stringify(db.data)).not.toContain(good);
+      const { readFileSync } = await import("node:fs");
+      expect(readFileSync(join(dir, "secrets.json"), "utf8")).not.toContain(good); // stored encrypted
+      expect((await call("/account/integrations", { openrouterKey: null }, t)).status).toBe(200);
+      expect((await call("/db", undefined, t)).data.ai).toBe(false);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
 

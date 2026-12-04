@@ -73,3 +73,29 @@ export async function verifyToken(token: string | null | undefined, secret: stri
 export async function signInternal(secret: string, accountId: string, jobId: string): Promise<string> {
   return hmac(secret, `ai-job:${accountId}:${jobId}`);
 }
+
+/* ── encryption for secrets stored per account (API keys): AES-256-GCM, key derived from the server secret ── */
+
+async function aesKey(secret: string): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest("SHA-256", enc.encode(`ourcoin-secrets:${secret}`));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+/** "v1:<iv>:<ciphertext>" */
+export async function encryptSecret(plain: string, secret: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(secret), enc.encode(plain)));
+  return `v1:${b64url(iv)}:${b64url(ct)}`;
+}
+
+/** Returns null when the value can't be decrypted (e.g. the server secret changed). */
+export async function decryptSecret(stored: string, secret: string): Promise<string | null> {
+  const [v, iv, ct] = stored.split(":");
+  if (v !== "v1" || !iv || !ct) return null;
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv) }, await aesKey(secret), fromB64url(ct));
+    return new TextDecoder().decode(plain);
+  } catch {
+    return null;
+  }
+}
