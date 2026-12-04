@@ -32,7 +32,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
 
 /**
  * Assistant icon — a speech bubble holding a coin: "ask about your money".
- * Same API as lucide icons (size via className, currentColor stroke).
+ * Same API as the other app icons (size via className, currentColor).
  */
 export function AssistantIcon({ className = "", strokeWidth = 2 }: { className?: string; strokeWidth?: number }) {
   return (

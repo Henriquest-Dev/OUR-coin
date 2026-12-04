@@ -3,7 +3,7 @@
  * small shared pieces (wallet picker, movement row).
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash2 } from "./fa.tsx";
 import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
 import { INCOME_KINDS, WALLET_KINDS } from "../../shared/types.ts";
 import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";

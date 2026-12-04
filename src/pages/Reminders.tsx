@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bell, BellRing, CalendarClock, ChevronDown, MessageCircle, Plus, Send, SkipForward, Sparkles } from "lucide-react";
+import { Bell, BellRing, CalendarClock, ChevronDown, MessageCircle, Plus, Send, SkipForward, Sparkles } from "../components/fa.tsx";
 import type { Reminder } from "../../shared/types.ts";
 import { isOpen } from "../../shared/finance.ts";
 import { addDays, normalizePhone, today } from "../../shared/format.ts";

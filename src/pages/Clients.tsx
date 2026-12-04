@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ArrowLeft, Banknote, Bell, ChevronRight, MessageCircle, Pencil, Phone, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, Banknote, Bell, ChevronRight, MessageCircle, Pencil, Phone, Search, Trash2, UserPlus, Users } from "../components/fa.tsx";
 import { isOpen, type ClientView } from "../../shared/finance.ts";
 import { formatDate, formatMT, formatPhone } from "../../shared/format.ts";
 import { PAYMENT_METHODS } from "../../shared/types.ts";

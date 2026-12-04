@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, ArrowUp, Check, Copy, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowUp, Check, Copy, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Trash2, X } from "../components/fa.tsx";
 import { AssistantIcon } from "../components/brand.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";

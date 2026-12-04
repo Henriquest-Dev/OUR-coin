@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { X } from "lucide-react";
+import { X } from "./fa.tsx";
 import { formatMT, initials } from "../../shared/format.ts";
 import type { Grade, LoanStatus } from "../../shared/finance.ts";
 

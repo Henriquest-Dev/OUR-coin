@@ -7,7 +7,7 @@ import { QuickActionsProvider } from "./components/forms.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { BrandMark } from "./components/Layout.tsx";
 import { Button, StateIcon } from "./components/ui.tsx";
-import { WifiOff } from "lucide-react";
+import { WifiOff } from "./components/fa.tsx";
 import { Home } from "./pages/Home.tsx";
 import { ClientDetail, Clients } from "./pages/Clients.tsx";
 import { LoanDetail, Loans } from "./pages/Loans.tsx";

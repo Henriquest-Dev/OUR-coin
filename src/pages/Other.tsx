@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "../components/fa.tsx";
 import { normalizePhone } from "../../shared/format.ts";
 import { dailyReportMessage } from "../../shared/messages.ts";
 import { dueReminders } from "../../shared/reminders.ts";

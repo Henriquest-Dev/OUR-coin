@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Bell, Check, FileDown, MessageCircle, Pencil, Repeat, Send, Trash2, Undo2 } from "lucide-react";
+import { Bell, Check, FileDown, MessageCircle, Pencil, Repeat, Send, Trash2, Undo2 } from "./fa.tsx";
 import type { Reminder, ReminderRepeat } from "../../shared/types.ts";
 import { REPEATS } from "../../shared/types.ts";
 import { isOpen } from "../../shared/finance.ts";

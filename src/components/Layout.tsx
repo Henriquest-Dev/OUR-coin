@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { notify, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";

@@ -1,10 +1,10 @@
 /* Icons for expense fields and official app icons for wallets (no emoji anywhere). */
 import {
-  Baby, Banknote, Beer, BookOpen, Briefcase, Building2, Bus, Car, Church, Coffee, Coins, CreditCard, Droplets, Dumbbell, Fuel, Gamepad2,
+  Baby, Beer, BookOpen, Briefcase, Building2, Bus, Car, Church, Coffee, Coins, CreditCard, Droplets, Dumbbell, Fuel, Gamepad2,
   Gift, GraduationCap, Hand, Handshake, Heart, HeartPulse, House, Landmark, Laptop, Music, Package, PartyPopper, PawPrint, PiggyBank,
   Pill, Plane, Receipt, Scissors, Shield, Shirt, ShoppingCart, Smartphone, Sparkles, Sprout, Store, TrendingUp, Truck, Tv, Users,
   UtensilsCrossed, Wallet as WalletLucide, Wifi, Wrench, Zap, type LucideIcon,
-} from "lucide-react";
+} from "./fa.tsx";
 import type { Category, Wallet } from "../../shared/types.ts";
 import { ICON_KEYS, iconKey, type IconKey } from "../../shared/icons.ts";
 import { walletProvider, type Provider } from "../../shared/providers.ts";
@@ -34,7 +34,7 @@ export function ProviderMark({ p, size = 36, rounded = "full" }: { p: Provider; 
   const Icon = KIND_ICON[p.kind] ?? KIND_ICON[p.id] ?? WalletLucide;
   return (
     <span className={`grid shrink-0 place-items-center text-white ${r}`} style={{ width: size, height: size, background: p.color }} aria-hidden>
-      {p.id === "dinheiro" ? <Banknote style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={2.2} /> : <Icon style={{ width: size * 0.48, height: size * 0.48 }} strokeWidth={2.2} />}
+      <Icon style={{ width: size * 0.56, height: size * 0.56 }} />
     </span>
   );
 }

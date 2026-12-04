@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Eye, EyeOff, Lock, Mail, Store, Ticket, User as UserIcon } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Lock, Mail, Store, Ticket, User as UserIcon } from "../components/fa.tsx";
 import { api, ApiError, auth } from "../lib/api.ts";
 import { Button } from "../components/ui.tsx";
 import { BrandMark } from "../components/brand.tsx";

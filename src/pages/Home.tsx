@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { ArrowDownLeft, Banknote, Bell, ChevronRight, Eye, EyeOff, Flame, HandCoins, Leaf, MessageCircle, Receipt, Search, Send, AlertTriangle, TrendingDown, TrendingUp, UserPlus, Check } from "lucide-react";
+import { ArrowDownLeft, Banknote, Bell, ChevronRight, Eye, EyeOff, Flame, HandCoins, Leaf, MessageCircle, Receipt, Search, Send, AlertTriangle, TrendingDown, TrendingUp, UserPlus, Check } from "../components/fa.tsx";
 import { cashflow, dueToday, isOpen, monthReport, upcoming } from "../../shared/finance.ts";
 import { addDays, addMonths, formatDate, formatMT, initials, monthOf, relativeDay, waLink } from "../../shared/format.ts";
 import { dailyReportMessage, reminderMessage } from "../../shared/messages.ts";

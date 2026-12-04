@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowLeft, Bell, BookOpen, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "../components/fa.tsx";
 import { annualRate, isOpen, type InstallmentState, type LoanStatus } from "../../shared/finance.ts";
 import { FREQUENCIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { formatDate, formatMT, relativeDay, waLink } from "../../shared/format.ts";

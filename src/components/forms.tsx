@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { MessageCircle, Check } from "lucide-react";
+import { MessageCircle, Check } from "./fa.tsx";
 import type { Category, CategoryKind, Client, Collector, Expense, ExpenseCategory, FixedBill, Income, IncomeKind, PaymentMethod, Person, Txn, Wallet } from "../../shared/types.ts";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { isOpen } from "../../shared/finance.ts";

@@ -3,7 +3,7 @@
  * person taps Confirmar; the small selectors let them fix the wallet or field the model picked.
  */
 import { useState, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Tags, UserPlus, Wallet as WalletIcon, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Tags, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
 import { INCOME_KINDS, REPEATS, WALLET_KINDS, type IncomeKind, type ReminderRepeat, type TxnKind, type WalletKind } from "../../shared/types.ts";
 import { formatDate, formatMT, normalizePhone, today } from "../../shared/format.ts";
 import { walletViews } from "../../shared/money.ts";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Keyboard, MessageSquareText, Mic, MicOff, PhoneOff, Send, Square } from "lucide-react";
+import { Keyboard, MessageSquareText, Mic, MicOff, PhoneOff, Send, Square } from "./fa.tsx";
 import { api } from "../lib/api.ts";
 import { VoiceVisual } from "./VoiceVisual.tsx";
 

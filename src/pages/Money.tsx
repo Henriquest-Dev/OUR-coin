@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, Minus, Plus, Receipt, Trash2, Upload } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, Minus, Plus, Receipt, Trash2, Upload } from "../components/fa.tsx";
 import { cashflow, collectorStats, dueToday, expensesByCategory, monthReport } from "../../shared/finance.ts";
 import { addDays, formatDate, formatMonth, formatMT, monthOf } from "../../shared/format.ts";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "../../shared/types.ts";

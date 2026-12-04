@@ -20,7 +20,7 @@ import {
   Trash2,
   UserPlus,
   Users,
-} from "lucide-react";
+} from "../components/fa.tsx";
 import type { IncomeKind, Txn } from "../../shared/types.ts";
 import { INCOME_KINDS } from "../../shared/types.ts";
 import { addDays, formatDate, formatMonth, formatMT, formatPhone, initials, monthOf, relativeDay, waLink } from "../../shared/format.ts";

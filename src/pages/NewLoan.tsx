@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, ArrowLeft, Check, MessageCircle, Search, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, MessageCircle, Search, UserPlus, X } from "../components/fa.tsx";
 import type { Frequency, InterestMode } from "../../shared/types.ts";
 import { FREQUENCIES } from "../../shared/types.ts";
 import { addPeriods, annualRate, buildSchedule, interestFor } from "../../shared/finance.ts";

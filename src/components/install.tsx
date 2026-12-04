@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, Share, SquarePlus, X } from "lucide-react";
+import { Download, Share, SquarePlus, X } from "./fa.tsx";
 import { useInstall } from "../lib/pwa.ts";
 import { BrandMark } from "./brand.tsx";
 import { Button } from "./ui.tsx";
