@@ -252,3 +252,40 @@ begin
     execute 'revoke execute on function ourcoin_resumo(text) from anon, authenticated';
   end if;
 end $$;
+
+-- ───────────── Acesso do servidor ─────────────
+create or replace function public.oc_exec(p_token text, p_statements jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  st jsonb;
+  res jsonb;
+  outv jsonb := '[]'::jsonb;
+begin
+  if p_token is null or encode(sha256(convert_to(p_token, 'UTF8')), 'hex') <> '2486786f0dc05ef4464ba4b39c6cef542219ef6e2bf52493642acb592c4385ee' then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  for st in select value from jsonb_array_elements(p_statements) loop
+    if coalesce((st->>'run')::boolean, false) then
+      -- schema upkeep: plain statements, no parameters, nothing returned
+      execute st->>'q';
+      outv := outv || jsonb_build_array('[]'::jsonb);
+      continue;
+    end if;
+    execute format('with t as (%s) select coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) from t', st->>'q')
+      into res using coalesce(st->'p', '[]'::jsonb);
+    if st ? 'expect' and jsonb_array_length(res) <> (st->>'expect')::int then
+      raise exception 'ourcoin_conflict' using errcode = 'P0001';
+    end if;
+    outv := outv || jsonb_build_array(res);
+  end loop;
+  return outv;
+end
+$fn$;
+
+revoke all on function public.oc_exec(text, jsonb) from public;
+grant execute on function public.oc_exec(text, jsonb) to anon, authenticated, service_role;
+notify pgrst, 'reload schema';

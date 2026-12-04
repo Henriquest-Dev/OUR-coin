@@ -111,7 +111,25 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (path === "/setup" && req.method === "POST") {
       const token = req.headers.get("x-setup-token") ?? "";
       if (!token || !(await safeEqual(await sha256Hex(token), SETUP_TOKEN_SHA256, secret))) throw new HttpError(404, "Rota não encontrada");
-      const b = (await req.json().catch(() => ({}))) as { openrouterKey?: string | null; databaseUrl?: string };
+      const b = (await req.json().catch(() => ({}))) as { openrouterKey?: string | null; databaseUrl?: string; supabase?: { url: string; key: string; token: string } };
+      if (b.supabase) {
+        // keep all data in Supabase, reached through its HTTPS API and the protected gateway function
+        const { restStorageReady } = await import("./restStorage.ts");
+        const { moveData } = await import("./migrate.ts");
+        const { resetStorageCache } = await import("./select.ts");
+        const cfg = { url: String(b.supabase.url).trim(), key: String(b.supabase.key).trim(), token: String(b.supabase.token).trim() };
+        let target: Storage;
+        try {
+          target = await restStorageReady(cfg);
+        } catch (e) {
+          throw new HttpError(400, `Não consegui ligar à base de dados: ${(e as Error).message}`);
+        }
+        if (store.kind !== "netlify-blobs") throw new HttpError(400, "Os dados já estão na base de dados.");
+        const report = await moveData(store, target);
+        await store.setConfig("supabase", await encryptSecret(JSON.stringify(cfg), secret));
+        resetStorageCache();
+        return json({ ok: true, moved: report });
+      }
       if (typeof b.databaseUrl === "string") {
         // connect a PostgreSQL database (e.g. Supabase pooler) and move all current data into it
         if (store.kind === "postgres") throw new HttpError(400, "Os dados já estão numa base de dados PostgreSQL.");

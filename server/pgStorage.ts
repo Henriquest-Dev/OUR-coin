@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
 type Sql = postgres.Sql;
 
 /** camelCase field ↔ snake_case column, per table. `json` columns are passed through as jsonb. */
-const TABLES = {
+export const TABLES = {
   collectors: { key: "collectors", cols: { id: "id", name: "name", phone: "phone", commissionPercent: "commission_percent", active: "active", createdAt: "created_at" } },
   clients: {
     key: "clients",
@@ -63,13 +63,13 @@ const TABLES = {
   cash_entries: { key: "cash", cols: { id: "id", date: "date", type: "type", amount: "amount", note: "note", createdAt: "created_at" } },
 } as const;
 
-type TableName = keyof typeof TABLES;
+export type TableName = keyof typeof TABLES;
 /** Insert/delete order respects foreign keys (parents first on insert, children first on delete). */
-const ORDER: TableName[] = ["collectors", "clients", "loans", "payments", "expenses", "cash_entries"];
+export const ORDER: TableName[] = ["collectors", "clients", "loans", "payments", "expenses", "cash_entries"];
 const NUMERIC = new Set(["principal", "amount", "installments", "commission_percent", "rate"]);
 const DATE_COLS = new Set(["date", "start_date", "first_due_date", "closed_at"]);
 
-function toRow(table: TableName, obj: Row): Row {
+export function toRow(table: TableName, obj: Row): Row {
   const out: Row = {};
   for (const [field, col] of Object.entries(TABLES[table].cols)) {
     let v = obj[field];
@@ -81,13 +81,15 @@ function toRow(table: TableName, obj: Row): Row {
   return out;
 }
 
-function fromRow(table: TableName, row: Row): Row {
+export function fromRow(table: TableName, row: Row): Row {
   const out: Row = {};
   for (const [field, col] of Object.entries(TABLES[table].cols)) {
     let v = row[col];
     if (v === null || v === undefined) continue; // optional fields stay absent, like in the JSON model
     if (NUMERIC.has(col)) v = Number(v);
     else if (v instanceof Date) v = DATE_COLS.has(col) ? v.toISOString().slice(0, 10) : v.toISOString();
+    else if (typeof v === "string" && DATE_COLS.has(col)) v = v.slice(0, 10);
+    else if (typeof v === "string" && col === "created_at") v = new Date(v).toISOString(); // JSON text from the REST transport
     out[field] = v;
   }
   if (table === "loans" && !out.charges) out.charges = [];
@@ -111,7 +113,7 @@ function connect(url: string) {
   return shared;
 }
 
-const stable = (r: Row) => JSON.stringify(r, Object.keys(r).sort());
+export const stable = (r: Row) => JSON.stringify(r, Object.keys(r).sort());
 
 export async function pgStorage(url: string): Promise<Storage> {
   const { sql, ready } = connect(url);
