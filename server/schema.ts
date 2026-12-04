@@ -130,6 +130,24 @@ create table if not exists ai_jobs (
   created_at timestamptz not null default now()
 );
 
+create table if not exists reminders (
+  id           text primary key,
+  account_id   text references accounts(id) on delete cascade,
+  title        text not null,
+  message      text not null default '',
+  phone        text,
+  client_id    text,
+  loan_id      text,
+  date         date not null,
+  time         text,
+  repeat_every text not null default 'nunca',
+  kind         text,
+  last_sent_at timestamptz,
+  done_at      timestamptz,
+  created_at   timestamptz not null default now()
+);
+create index if not exists reminders_account_idx on reminders (account_id, date);
+
 -- dono de cada linha (também acrescenta a coluna em bases criadas pela versão anterior)
 alter table collectors   add column if not exists account_id text references accounts(id) on delete cascade;
 alter table clients      add column if not exists account_id text references accounts(id) on delete cascade;
@@ -166,4 +184,5 @@ alter table payments         enable row level security;
 alter table expenses         enable row level security;
 alter table cash_entries     enable row level security;
 alter table ai_jobs          enable row level security;
+alter table reminders        enable row level security;
 `;

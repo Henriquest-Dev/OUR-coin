@@ -4,6 +4,8 @@ import { cashflow, collectorStats, dueToday, expensesByCategory, monthReport } f
 import { addDays, formatDate, formatMonth, formatMT, monthOf } from "../../shared/format.ts";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { useData } from "../lib/store.tsx";
+import { DocButton } from "../components/whatsapp.tsx";
+import { debtorsDoc, monthReportDoc } from "../lib/docs.ts";
 import { CashSheet, ExpenseSheet } from "../components/forms.tsx";
 import { Button, Money, SectionTitle, Stat } from "../components/ui.tsx";
 import { CashflowChart, RankedBars } from "../components/charts.tsx";
@@ -170,7 +172,7 @@ function download(name: string, content: string, type: string) {
 const csv = (rows: (string | number)[][]) => "﻿" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
 
 export function Reports() {
-  const { db, pf, mutate } = useData();
+  const { db, pf, k, mutate } = useData();
   const [month, setMonth] = useState(monthOf(pf.today));
   const file = useRef<HTMLInputElement>(null);
   const r = monthReport(db, pf, month);
@@ -220,7 +222,13 @@ export function Reports() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold">Relatórios</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <DocButton small tone="leaf" make={() => monthReportDoc(db, pf, k, month)} phone={db.settings.ownerPhone || undefined} text={`Relatório de ${formatMonth(month)}`}>
+            Relatório PDF
+          </DocButton>
+          <DocButton small make={() => debtorsDoc(db, pf)} text="Lista de cobranças em aberto">
+            Cobranças PDF
+          </DocButton>
           <Button tone="white" small onClick={exportPayments}>
             <Download className="size-4" /> Pagamentos CSV
           </Button>

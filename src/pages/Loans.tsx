@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowLeft, BookOpen, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { annualRate, isOpen, type InstallmentState, type LoanStatus } from "../../shared/finance.ts";
 import { FREQUENCIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { formatDate, formatMT, relativeDay, waLink } from "../../shared/format.ts";
 import { reminderMessage, statementMessage } from "../../shared/messages.ts";
 import { useData } from "../lib/store.tsx";
 import { ChargeSheet, useQuick } from "../components/forms.tsx";
+import { DocButton } from "../components/whatsapp.tsx";
+import { statementDoc } from "../lib/docs.ts";
 import { Avatar, Button, Empty, LinkButton, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
 
 type Filter = "abertos" | "atrasado" | "quitado" | "fechados" | "todos";
@@ -226,6 +228,19 @@ export function LoanDetail() {
             <LinkButton href={waLink(c.client.phone, statementMessage(db, c, v))} tone="white">
               <FileText className="size-5 text-sky" strokeWidth={3} /> Extrato
             </LinkButton>
+            <DocButton make={() => statementDoc(db, c, v)} phone={c.client.phone} text={`Olá ${c.client.name.split(/\s+/)[0]}, segue o extrato do seu empréstimo. Em aberto: ${formatMT(v.balance)}.`}>
+              Extrato PDF
+            </DocButton>
+            <Button
+              tone="white"
+              onClick={() =>
+                quick.open("reminder", {
+                  reminder: { clientId: c.client.id, loanId: l.id, kind: "cobranca", title: `Cobrar ${c.client.name.split(/\s+/)[0]}`, date: v.daysLate > 0 || !v.nextDue ? pf.today : v.nextDue.date },
+                })
+              }
+            >
+              <Bell className="size-5 text-leaf" strokeWidth={2.6} /> Agendar
+            </Button>
           </div>
         )}
       </section>

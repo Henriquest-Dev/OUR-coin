@@ -7,6 +7,8 @@ import { formatMT, parseMT, today, waLink } from "../../shared/format.ts";
 import { receiptMessage } from "../../shared/messages.ts";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, LinkButton, Segmented, Sheet, StateIcon } from "./ui.tsx";
+import { DocButton, ReminderSheet, WhatsAppSheet, type ReminderPreset } from "./whatsapp.tsx";
+import { receiptDoc } from "../lib/docs.ts";
 
 /* ───────── shared bits ───────── */
 
@@ -89,6 +91,11 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
             <LinkButton href={waLink(c.client.phone, receiptMessage(db, c, v, p))} tone="leaf" block>
               <MessageCircle className="size-5" strokeWidth={3} /> Enviar recibo no WhatsApp
             </LinkButton>
+          )}
+          {p && v && c && (
+            <DocButton block make={() => receiptDoc(db, c, v, p)} phone={c.client.phone} text={`Olá ${c.client.name.split(/\s+/)[0]}, segue o recibo do seu pagamento de ${formatMT(p.amount)}. Obrigado!`}>
+              Recibo em PDF
+            </DocButton>
           )}
           <Button tone="white" block onClick={close}>
             Continuar
@@ -349,15 +356,23 @@ export function CollectorSheet({ open, onClose, collector }: { open: boolean; on
 
 /* ───────── global quick actions (FAB, keyboard, AI cards) ───────── */
 
-type QuickKind = "payment" | "client" | "expense" | "cash";
+type QuickKind = "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp";
+interface QuickOpts {
+  loanId?: string;
+  amount?: number;
+  reminder?: ReminderPreset;
+  phone?: string;
+  text?: string;
+  clientId?: string;
+}
 interface QuickCtx {
-  open: (k: QuickKind, opts?: { loanId?: string; amount?: number }) => void;
+  open: (k: QuickKind, opts?: QuickOpts) => void;
 }
 const Quick = createContext<QuickCtx | null>(null);
 export const useQuick = () => useContext(Quick)!;
 
 export function QuickActionsProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{ kind: QuickKind; loanId?: string; amount?: number; n: number } | null>(null);
+  const [state, setState] = useState<({ kind: QuickKind; n: number } & QuickOpts) | null>(null);
   const value = useMemo<QuickCtx>(() => ({ open: (kind, opts) => setState({ kind, ...opts, n: Date.now() }) }), []);
   const close = () => setState(null);
   return (
@@ -367,6 +382,8 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       {state?.kind === "client" && <ClientSheet key={state.n} open onClose={close} />}
       {state?.kind === "expense" && <ExpenseSheet key={state.n} open onClose={close} />}
       {state?.kind === "cash" && <CashSheet key={state.n} open onClose={close} />}
+      {state?.kind === "reminder" && <ReminderSheet key={state.n} open onClose={close} preset={state.reminder} />}
+      {state?.kind === "whatsapp" && <WhatsAppSheet key={state.n} open onClose={close} phone={state.phone} text={state.text} clientId={state.clientId} />}
     </Quick.Provider>
   );
 }

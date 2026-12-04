@@ -1,11 +1,14 @@
 import { z } from "zod";
 import type { Db } from "../shared/types.ts";
 import { buildPortfolio, evaluateLoan } from "../shared/finance.ts";
-import { normalizePhone, today } from "../shared/format.ts";
+import { addDays, addMonths, normalizePhone, today } from "../shared/format.ts";
 import { HttpError } from "./storage.ts";
 
 const id = z.string().min(1).max(64);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida");
+const date = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida")
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "data inválida");
 const cents = z.number().int().positive().max(1e13);
 const text = (max = 500) => z.string().trim().max(max);
 const opt = (max = 500) => text(max).optional().transform((v) => (v ? v : undefined));
@@ -86,6 +89,22 @@ const schemas = {
   "expense.delete": z.object({ id }),
   "cash.create": z.object({ date, type: z.enum(["aporte", "retirada"]), amount: cents, note: opt(200) }),
   "cash.delete": z.object({ id }),
+  "reminder.upsert": z.object({
+    id: id.optional(),
+    title: text(120).min(1, "título obrigatório"),
+    message: text(2000).default(""),
+    phone: z.union([z.literal(""), phone]).optional().transform((v) => v || undefined),
+    clientId: id.optional().or(z.literal("").transform(() => undefined)),
+    loanId: id.optional().or(z.literal("").transform(() => undefined)),
+    date,
+    time: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("").transform(() => undefined)),
+    repeat: z.enum(["nunca", "diario", "semanal", "mensal"]).default("nunca"),
+    kind: z.enum(["cobranca", "resumo"]).optional().or(z.literal("").transform(() => undefined)),
+  }),
+  /** marks it sent/done: one-off reminders are closed, repeating ones move to the next date */
+  "reminder.done": z.object({ id, sent: z.boolean().default(true) }),
+  "reminder.reopen": z.object({ id }),
+  "reminder.delete": z.object({ id }),
   "db.import": z.object({ db: z.record(z.unknown()) }),
 } as const;
 
@@ -147,6 +166,7 @@ export function applyMutation(db: Db, op: string, raw: unknown): string | undefi
       find(db.clients, id, "Cliente");
       if (db.loans.some((l) => l.clientId === id)) throw new HttpError(400, "Este cliente tem empréstimos registados. Apague ou feche os empréstimos primeiro.");
       db.clients = db.clients.filter((c) => c.id !== id);
+      db.reminders = db.reminders.filter((r) => r.clientId !== id);
       return id;
     }
     case "loan.create": {
@@ -189,6 +209,7 @@ export function applyMutation(db: Db, op: string, raw: unknown): string | undefi
       find(db.loans, id, "Empréstimo");
       if (db.payments.some((p) => p.loanId === id)) throw new HttpError(400, "Este empréstimo já tem pagamentos. Apague os pagamentos primeiro, ou dê-o como perdido.");
       db.loans = db.loans.filter((l) => l.id !== id);
+      db.reminders = db.reminders.filter((r) => r.loanId !== id);
       return id;
     }
     case "payment.create": {
@@ -237,11 +258,49 @@ export function applyMutation(db: Db, op: string, raw: unknown): string | undefi
       db.cash = db.cash.filter((c) => c.id !== id);
       return id;
     }
+    case "reminder.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["reminder.upsert"]>;
+      if (v.clientId) find(db.clients, v.clientId, "Cliente");
+      if (v.loanId) find(db.loans, v.loanId, "Empréstimo");
+      if (v.id) {
+        const r = find(db.reminders, v.id, "Lembrete");
+        Object.assign(r, { phone: undefined, clientId: undefined, loanId: undefined, time: undefined, kind: undefined }, v, { id: r.id, createdAt: r.createdAt, doneAt: undefined });
+        return r.id;
+      }
+      const r = { ...v, id: newId(), createdAt: now() };
+      db.reminders.push(r);
+      return r.id;
+    }
+    case "reminder.done": {
+      const { id, sent } = d as { id: string; sent: boolean };
+      const r = find(db.reminders, id, "Lembrete");
+      if (sent) r.lastSentAt = now();
+      if (r.repeat === "nunca") r.doneAt = now();
+      else {
+        // next date after today, so a late reminder doesn't fire again immediately
+        const step = (x: string) => (r.repeat === "diario" ? addDays(x, 1) : r.repeat === "semanal" ? addDays(x, 7) : addMonths(x, 1));
+        let next = step(r.date);
+        while (next <= today()) next = step(next);
+        r.date = next;
+      }
+      return id;
+    }
+    case "reminder.reopen": {
+      const { id } = d as { id: string };
+      find(db.reminders, id, "Lembrete").doneAt = undefined;
+      return id;
+    }
+    case "reminder.delete": {
+      const { id } = d as { id: string };
+      find(db.reminders, id, "Lembrete");
+      db.reminders = db.reminders.filter((r) => r.id !== id);
+      return id;
+    }
     case "db.import": {
       const incoming = (d as unknown as { db: Partial<Db> }).db;
       const lists = ["clients", "loans", "payments", "expenses", "cash", "collectors"] as const;
       for (const k of lists) if (!Array.isArray(incoming[k])) throw new HttpError(400, `Cópia de segurança inválida: falta “${k}”.`);
-      Object.assign(db, { ...incoming, version: 1 });
+      Object.assign(db, { ...incoming, reminders: Array.isArray(incoming.reminders) ? incoming.reminders : [], version: 1 });
       buildPortfolio(db); // throws on malformed records
       return;
     }

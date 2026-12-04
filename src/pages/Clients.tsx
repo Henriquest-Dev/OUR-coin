@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ArrowLeft, Banknote, ChevronRight, MessageCircle, Pencil, Phone, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, Banknote, Bell, ChevronRight, MessageCircle, Pencil, Phone, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { isOpen, type ClientView } from "../../shared/finance.ts";
-import { formatDate, formatMT, formatPhone, waLink } from "../../shared/format.ts";
+import { formatDate, formatMT, formatPhone } from "../../shared/format.ts";
 import { PAYMENT_METHODS } from "../../shared/types.ts";
 import { useData } from "../lib/store.tsx";
 import { ClientSheet, useQuick } from "../components/forms.tsx";
-import { Avatar, Button, Empty, GradeBadge, LinkButton, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
+import { Avatar, Button, Empty, GradeBadge, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
 
 type Filter = "todos" | "atraso" | "ativos" | "sem";
 
@@ -150,9 +150,12 @@ export function ClientDetail() {
             </div>
           </div>
           <div className="flex gap-2">
-            <LinkButton href={waLink(c.client.phone, `Olá ${c.client.name.split(" ")[0]}! `)} tone="leaf" small>
+            <Button onClick={() => quick.open("whatsapp", { clientId: c.client.id, text: `Olá ${c.client.name.split(" ")[0]}! ` })} tone="leaf" small>
               <MessageCircle className="size-4" strokeWidth={3} /> WhatsApp
-            </LinkButton>
+            </Button>
+            <button type="button" onClick={() => quick.open("reminder", { reminder: { clientId: c.client.id, loanId: open[0]?.loan.id, kind: open[0] ? "cobranca" : undefined } })} className="btn border-2 border-line-strong bg-white !px-3 !py-2 text-ink" aria-label="Criar lembrete">
+              <Bell className="size-4" strokeWidth={2.8} />
+            </button>
             <a href={`tel:+${c.client.phone}`} className="btn border-2 border-line-strong bg-white !px-3 !py-2 text-ink" aria-label="Ligar">
               <Phone className="size-4" strokeWidth={3} />
             </a>

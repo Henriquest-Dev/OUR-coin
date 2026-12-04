@@ -16,6 +16,7 @@ import { Cash, Reports } from "./pages/Money.tsx";
 import { More, SettingsPage, Team } from "./pages/Other.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
+import { Reminders } from "./pages/Reminders.tsx";
 
 function Loading({ error, retry }: { error?: string; retry: () => void }) {
   return (
@@ -59,6 +60,7 @@ export default function App() {
                   <Route path="emprestimos" element={<Loans />} />
                   <Route path="emprestimos/novo" element={<NewLoan />} />
                   <Route path="emprestimos/:id" element={<LoanDetail />} />
+                  <Route path="lembretes" element={<Reminders />} />
                   <Route path="caixa" element={<Cash />} />
                   <Route path="relatorios" element={<Reports />} />
                   <Route path="equipa" element={<Team />} />

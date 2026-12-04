@@ -98,6 +98,31 @@ export interface CashEntry {
   createdAt: string;
 }
 
+export type ReminderRepeat = "nunca" | "diario" | "semanal" | "mensal";
+
+/** Something to send on WhatsApp (or just to remember) on a given day. */
+export interface Reminder {
+  id: string;
+  title: string;
+  /** text sent on WhatsApp; empty for a reminder that is only for the owner */
+  message: string;
+  /** who receives it (digits with country code); falls back to the client's phone, then the owner's */
+  phone?: string;
+  clientId?: string;
+  loanId?: string;
+  date: ISODate;
+  /** "HH:MM", local time */
+  time?: string;
+  repeat: ReminderRepeat;
+  /** "cobranca": the collection message is written at send time from the loan; "resumo": the owner's daily report */
+  kind?: "cobranca" | "resumo";
+  lastSentAt?: string;
+  doneAt?: string;
+  createdAt: string;
+}
+
+export const REPEATS: Record<ReminderRepeat, string> = { nunca: "Uma vez", diario: "Todos os dias", semanal: "Todas as semanas", mensal: "Todos os meses" };
+
 export interface Settings {
   businessName: string;
   ownerName: string;
@@ -122,6 +147,7 @@ export interface Db {
   expenses: Expense[];
   cash: CashEntry[];
   collectors: Collector[];
+  reminders: Reminder[];
   updatedAt: string;
 }
 
@@ -147,6 +173,7 @@ export function emptyDb(): Db {
     expenses: [],
     cash: [],
     collectors: [],
+    reminders: [],
     updatedAt: new Date().toISOString(),
   };
 }

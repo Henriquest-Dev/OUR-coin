@@ -10,6 +10,8 @@ import { useQuick } from "../components/forms.tsx";
 import { Avatar, IconBadge, LinkButton, Money, ProgressBar, SectionTitle } from "../components/ui.tsx";
 import { CashflowChart, Donut, TrendBars } from "../components/charts.tsx";
 import { AssistantIcon } from "../components/brand.tsx";
+import { ReminderRow } from "../components/whatsapp.tsx";
+import { InstallCard } from "../components/install.tsx";
 
 const HIDE_KEY = "ourcoin.hide";
 
@@ -55,6 +57,9 @@ export function Home() {
   const [tab, setTab] = useState<"carteira" | "fluxo" | "tendencia">("carteira");
 
   const due = dueToday(pf);
+  const todayReminders = db.reminders
+    .filter((r) => !r.doneAt && r.date <= pf.today)
+    .sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? "")));
   const next = upcoming(pf, 7);
   const owner = db.settings.ownerName || db.settings.businessName;
   const month = monthOf(pf.today);
@@ -238,6 +243,19 @@ export function Home() {
         </div>
 
         <div className="min-w-0 space-y-6">
+          {todayReminders.length > 0 && (
+            <section className="card overflow-hidden">
+              <div className="px-5 pt-5">
+                <SectionTitle action={<Link to="/lembretes" className="text-sm font-semibold text-muted hover:text-ink">Ver todos</Link>}>Lembretes de hoje</SectionTitle>
+              </div>
+              <ul className="-mt-2 divide-y divide-line">
+                {todayReminders.slice(0, 4).map((r) => (
+                  <ReminderRow key={r.id} r={r} />
+                ))}
+              </ul>
+            </section>
+          )}
+          <InstallCard compact dismissible />
           {/* upcoming — horizontal cards */}
           <section>
             <SectionTitle action={<Link to="/emprestimos" className="text-sm font-semibold text-muted hover:text-ink">Ver todos</Link>}>Próximos vencimentos</SectionTitle>

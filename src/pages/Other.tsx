@@ -1,6 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { ChevronRight, KeyRound, LogOut, MessageCircle, Pencil, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { normalizePhone } from "../../shared/format.ts";
+import { dailyReportMessage } from "../../shared/messages.ts";
+import { dueReminders } from "../../shared/reminders.ts";
+import { openWhatsApp } from "../lib/share.ts";
+import { debtorsDoc } from "../lib/docs.ts";
+import { DocButton } from "../components/whatsapp.tsx";
+import { InstallCard } from "../components/install.tsx";
 import type { Frequency, InterestMode } from "../../shared/types.ts";
 import { FREQUENCIES } from "../../shared/types.ts";
 import { collectorStats, dueToday } from "../../shared/finance.ts";
@@ -104,7 +111,6 @@ export function SettingsPage() {
   const [f, setF] = useState({
     businessName: s.businessName,
     ownerName: s.ownerName,
-    ownerPhone: s.ownerPhone,
     defaultRate: String(s.defaultRate),
     defaultInstallments: String(s.defaultInstallments),
     suggestedLateFeePercent: String(s.suggestedLateFeePercent),
@@ -121,7 +127,6 @@ export function SettingsPage() {
       {
         businessName: f.businessName || "OurCoin",
         ownerName: f.ownerName,
-        ownerPhone: f.ownerPhone,
         defaultRate: num(f.defaultRate),
         defaultInterestMode: mode,
         defaultFrequency: freq,
@@ -139,10 +144,9 @@ export function SettingsPage() {
       <section className="card grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
-        <Field label="O teu WhatsApp" hint="Para receberes o resumo do dia. Ex.: 84 123 4567">
-          {(id) => <input id={id} className="field" value={f.ownerPhone} onChange={set("ownerPhone")} inputMode="tel" />}
-        </Field>
       </section>
+      <WhatsAppSection />
+      <InstallCard />
       <section className="card grid gap-4 p-5">
         <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -184,6 +188,71 @@ export function SettingsPage() {
   );
 }
 
+/* ───────── WhatsApp ───────── */
+
+/** The owner's own number: where reports and personal reminders go, and the sender shown on documents. */
+function WhatsAppSection() {
+  const { db, pf, k, m, mutate } = useData();
+  const saved = db.settings.ownerPhone;
+  const [phone, setPhone] = useState(saved ? formatPhone(saved) : "");
+  const [busy, setBusy] = useState(false);
+  const digits = normalizePhone(phone);
+  const changed = digits !== saved;
+  const connect = async () => {
+    setBusy(true);
+    try {
+      await mutate("settings.update", { ownerPhone: digits ? phone : "" }, digits ? "WhatsApp ligado ✓" : "WhatsApp desligado");
+    } catch {
+      /* toast shown */
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card p-5">
+      <SectionTitle action={<span className={`chip ${saved ? "bg-leaf-soft text-leaf-dark" : "bg-[#f0eee8] text-muted"}`}>{saved ? "Ligado" : "Por ligar"}</span>}>WhatsApp</SectionTitle>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-56 flex-1">
+          <Field label="O meu número de WhatsApp" hint="Recebe aqui o resumo do dia e os seus lembretes. Ex.: 84 123 4567">
+            {(id) => <input id={id} className="field" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="84 123 4567" />}
+          </Field>
+        </div>
+        {(changed || !saved) && (
+          <Button onClick={connect} disabled={busy || (!!phone && digits.length < 9)} className="mb-6">
+            <MessageCircle className="size-4" /> {saved ? "Guardar número" : "Ligar WhatsApp"}
+          </Button>
+        )}
+      </div>
+      {saved && !changed && (
+        <>
+          <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-leaf-dark">
+            <CheckCircle2 className="size-4" /> Ligado a {formatPhone(saved)}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button small tone="white" onClick={() => openWhatsApp(saved, "Olá! Este é um teste do OurCoin. Se recebeu esta mensagem, o WhatsApp está ligado. ✅")}>
+              <Send className="size-4" /> Testar
+            </Button>
+            <Button small tone="white" onClick={() => openWhatsApp(saved, dailyReportMessage(db, pf, k, m))}>
+              <MessageCircle className="size-4" /> Resumo de hoje
+            </Button>
+            <DocButton small make={() => debtorsDoc(db, pf)} phone={saved} text="Lista de cobranças em aberto">
+              Cobranças PDF
+            </DocButton>
+            <Link to="/lembretes" className="btn bg-white !px-4 !py-2.5 !text-sm text-ink shadow-sm">
+              <Bell className="size-4" /> Lembretes{dueReminders(db, pf.today).length ? ` (${dueReminders(db, pf.today).length})` : ""}
+            </Link>
+          </div>
+        </>
+      )}
+      <div className="mt-4 grid gap-2 rounded-2xl bg-bg p-3 text-sm text-muted sm:grid-cols-3">
+        <p className="flex gap-2"><MessageCircle className="mt-0.5 size-4 shrink-0 text-forest" /> Mensagens de cobrança, recibos e extratos abrem já escritos na conversa certa.</p>
+        <p className="flex gap-2"><FileDown className="mt-0.5 size-4 shrink-0 text-forest" /> Documentos em PDF seguem anexados pelo menu de partilha do telemóvel.</p>
+        <p className="flex gap-2"><Bell className="mt-0.5 size-4 shrink-0 text-forest" /> Lembretes avisam na hora certa; um toque e a mensagem está enviada.</p>
+      </div>
+    </section>
+  );
+}
+
 /* ───────── Mais (mobile) ───────── */
 
 function ProfileCard() {
@@ -206,6 +275,7 @@ export function More() {
     <div className="space-y-4">
       <h1 className="text-3xl font-bold">Mais</h1>
       <ProfileCard />
+      <InstallCard compact />
       <ul className="card divide-y divide-line overflow-hidden">
         {NAV.filter((n) => n.to !== "/").map((n) => (
           <li key={n.to}>

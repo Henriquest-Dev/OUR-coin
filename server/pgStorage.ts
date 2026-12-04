@@ -61,13 +61,32 @@ export const TABLES = {
   payments: { key: "payments", cols: { id: "id", loanId: "loan_id", date: "date", amount: "amount", method: "method", collectorId: "collector_id", note: "note", createdAt: "created_at" } },
   expenses: { key: "expenses", cols: { id: "id", date: "date", amount: "amount", category: "category", description: "description", createdAt: "created_at" } },
   cash_entries: { key: "cash", cols: { id: "id", date: "date", type: "type", amount: "amount", note: "note", createdAt: "created_at" } },
+  reminders: {
+    key: "reminders",
+    cols: {
+      id: "id",
+      title: "title",
+      message: "message",
+      phone: "phone",
+      clientId: "client_id",
+      loanId: "loan_id",
+      date: "date",
+      time: "time",
+      repeat: "repeat_every",
+      kind: "kind",
+      lastSentAt: "last_sent_at",
+      doneAt: "done_at",
+      createdAt: "created_at",
+    },
+  },
 } as const;
 
 export type TableName = keyof typeof TABLES;
 /** Insert/delete order respects foreign keys (parents first on insert, children first on delete). */
-export const ORDER: TableName[] = ["collectors", "clients", "loans", "payments", "expenses", "cash_entries"];
+export const ORDER: TableName[] = ["collectors", "clients", "loans", "payments", "expenses", "cash_entries", "reminders"];
 const NUMERIC = new Set(["principal", "amount", "installments", "commission_percent", "rate"]);
 const DATE_COLS = new Set(["date", "start_date", "first_due_date", "closed_at"]);
+const TIME_COLS = new Set(["created_at", "last_sent_at", "done_at"]);
 
 export function toRow(table: TableName, obj: Row): Row {
   const out: Row = {};
@@ -76,6 +95,8 @@ export function toRow(table: TableName, obj: Row): Row {
     if (v === undefined || v === "") v = null;
     if (col === "created_at" && !v) v = new Date().toISOString();
     if (col === "charges") v = v ?? [];
+    if (col === "message") v = v ?? "";
+    if (TIME_COLS.has(col) && typeof v === "string") v = new Date(v).toISOString();
     out[col] = v;
   }
   return out;
@@ -89,7 +110,7 @@ export function fromRow(table: TableName, row: Row): Row {
     if (NUMERIC.has(col)) v = Number(v);
     else if (v instanceof Date) v = DATE_COLS.has(col) ? v.toISOString().slice(0, 10) : v.toISOString();
     else if (typeof v === "string" && DATE_COLS.has(col)) v = v.slice(0, 10);
-    else if (typeof v === "string" && col === "created_at") v = new Date(v).toISOString(); // JSON text from the REST transport
+    else if (typeof v === "string" && TIME_COLS.has(col)) v = new Date(v).toISOString(); // JSON text from the REST transport
     out[field] = v;
   }
   if (table === "loans" && !out.charges) out.charges = [];
