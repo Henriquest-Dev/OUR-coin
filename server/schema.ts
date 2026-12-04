@@ -1,18 +1,31 @@
 /**
  * OurCoin — PostgreSQL schema, applied automatically (idempotent) the first time the API connects.
+ * Every business table carries account_id: each account only ever sees its own rows.
  * Money columns are integer centavos (1 MT = 100). Dates are calendar dates in Africa/Maputo.
  */
 export const SCHEMA = /* sql */ `
-create table if not exists ourcoin_meta (
-  id      int primary key default 1 check (id = 1),
-  version bigint not null default 0          -- bumped on every write (optimistic locking)
-);
-insert into ourcoin_meta (id, version) values (1, 0) on conflict (id) do nothing;
+-- ───────────── Contas ─────────────
 
-create table if not exists settings (
-  id   int primary key default 1 check (id = 1),
-  data jsonb not null
+create table if not exists accounts (
+  id            text primary key,
+  email         text not null unique,
+  name          text not null,
+  password_hash text not null,
+  created_at    timestamptz not null default now()
 );
+
+-- versão dos dados de cada conta (bloqueio otimista: duas gravações ao mesmo tempo não se perdem)
+create table if not exists account_meta (
+  account_id text primary key references accounts(id) on delete cascade,
+  version    bigint not null default 0
+);
+
+create table if not exists account_settings (
+  account_id text primary key references accounts(id) on delete cascade,
+  data       jsonb not null
+);
+
+-- ───────────── Dados do negócio ─────────────
 
 create table if not exists collectors (
   id                 text primary key,
@@ -51,12 +64,11 @@ create table if not exists loans (
   first_due_date date not null,
   collateral     text,
   notes          text,
-  charges        jsonb not null default '[]',   -- [{id, date, amount, note}]
+  charges        jsonb not null default '[]',   -- multas: [{id, date, amount, note}]
   closed_as      text check (closed_as in ('perdido', 'cancelado')),
   closed_at      date,
   created_at     timestamptz not null default now()
 );
-create index if not exists loans_client_idx on loans (client_id);
 
 create table if not exists payments (
   id           text primary key,
@@ -68,8 +80,6 @@ create table if not exists payments (
   note         text,
   created_at   timestamptz not null default now()
 );
-create index if not exists payments_loan_idx on payments (loan_id);
-create index if not exists payments_date_idx on payments (date);
 
 create table if not exists expenses (
   id          text primary key,
@@ -98,16 +108,37 @@ create table if not exists ai_jobs (
   created_at timestamptz not null default now()
 );
 
--- Supabase exposes the public schema through its REST API with the publishable key.
--- Row Level Security with no policies blocks that API completely; the app's server
--- connects as the table owner, which is not affected by RLS.
-alter table ourcoin_meta enable row level security;
-alter table settings     enable row level security;
-alter table collectors   enable row level security;
-alter table clients      enable row level security;
-alter table loans        enable row level security;
-alter table payments     enable row level security;
-alter table expenses     enable row level security;
-alter table cash_entries enable row level security;
-alter table ai_jobs      enable row level security;
+-- dono de cada linha (também acrescenta a coluna em bases criadas pela versão anterior)
+alter table collectors   add column if not exists account_id text references accounts(id) on delete cascade;
+alter table clients      add column if not exists account_id text references accounts(id) on delete cascade;
+alter table loans        add column if not exists account_id text references accounts(id) on delete cascade;
+alter table payments     add column if not exists account_id text references accounts(id) on delete cascade;
+alter table expenses     add column if not exists account_id text references accounts(id) on delete cascade;
+alter table cash_entries add column if not exists account_id text references accounts(id) on delete cascade;
+alter table ai_jobs      add column if not exists account_id text references accounts(id) on delete cascade;
+
+create index if not exists collectors_account_idx   on collectors (account_id);
+create index if not exists clients_account_idx      on clients (account_id);
+create index if not exists loans_account_idx        on loans (account_id);
+create index if not exists loans_client_idx         on loans (client_id);
+create index if not exists payments_account_idx     on payments (account_id);
+create index if not exists payments_loan_idx        on payments (loan_id);
+create index if not exists payments_date_idx        on payments (account_id, date);
+create index if not exists expenses_account_idx     on expenses (account_id, date);
+create index if not exists cash_entries_account_idx on cash_entries (account_id);
+create index if not exists ai_jobs_account_idx      on ai_jobs (account_id);
+
+-- ───────────── Segurança (Supabase) ─────────────
+-- A chave pública do Supabase dá acesso às tabelas pela API REST. RLS ativa e sem políticas
+-- bloqueia essa API por completo; o servidor da app liga-se como dono das tabelas e não é afetado.
+alter table accounts         enable row level security;
+alter table account_meta     enable row level security;
+alter table account_settings enable row level security;
+alter table collectors       enable row level security;
+alter table clients          enable row level security;
+alter table loans            enable row level security;
+alter table payments         enable row level security;
+alter table expenses         enable row level security;
+alter table cash_entries     enable row level security;
+alter table ai_jobs          enable row level security;
 `;

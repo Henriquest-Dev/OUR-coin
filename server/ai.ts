@@ -2,7 +2,7 @@ import type { Db } from "../shared/types.ts";
 import { EXPENSE_CATEGORIES, FREQUENCIES, PAYMENT_METHODS } from "../shared/types.ts";
 import { buildPortfolio, collectorStats, dueToday, isOpen, kpis, mission, monthReport, upcoming } from "../shared/finance.ts";
 import { addDays, monthOf, today } from "../shared/format.ts";
-import type { AiJob, Storage } from "./storage.ts";
+import type { AccountStore, AiJob } from "./storage.ts";
 
 /** Defaults — all overridable with environment variables (see README). */
 export const DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
@@ -356,7 +356,7 @@ export async function transcribe(cfg: AiConfig, audioBase64: string, format: "wa
 const BRIEFING_PROMPT = "Faz o resumo do dia de hoje para mim.";
 
 /** Runs one AI job end-to-end and stores the result. Never throws (errors are stored on the job). */
-export async function runAiJob(store: Storage, jobId: string, cfg: AiConfig): Promise<void> {
+export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig): Promise<void> {
   const job = await store.getJob(jobId);
   if (!job || job.status !== "pendente") return;
   const finish = (patch: Partial<AiJob>) => store.setJob({ ...job, request: undefined, ...patch });

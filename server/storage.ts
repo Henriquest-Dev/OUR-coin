@@ -11,10 +11,16 @@ export interface AiJob {
   error?: string;
 }
 
-/** Persistence used by the API. Netlify Blobs in production, a JSON file in local dev. */
-export interface Storage {
-  /** shown in Settings so the owner knows where the data lives */
-  kind: "postgres" | "netlify-blobs" | "ficheiro-local";
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+/** One account's business data. */
+export interface AccountStore {
   readDb(): Promise<{ db: Db; etag?: string }>;
   /** Conditional write; resolves false when someone else wrote first (caller retries). */
   writeDb(db: Db, etag?: string): Promise<boolean>;
@@ -22,8 +28,22 @@ export interface Storage {
   setJob(job: AiJob): Promise<void>;
 }
 
+/** Persistence used by the API: PostgreSQL, Netlify Blobs, or a JSON folder in local dev. */
+export interface Storage {
+  /** shown in Settings so the owner knows where the data lives */
+  kind: "postgres" | "netlify-blobs" | "ficheiro-local";
+  forAccount(accountId: string): AccountStore;
+  /** Creates the account; resolves false when the email is already taken. */
+  createAccount(a: Account): Promise<boolean>;
+  findAccountByEmail(email: string): Promise<Account | null>;
+  getAccount(id: string): Promise<Account | null>;
+  setPassword(id: string, passwordHash: string): Promise<void>;
+  /** Moves data saved before accounts existed (single-owner version) into this account. Returns true if anything moved. */
+  claimLegacy(accountId: string): Promise<boolean>;
+}
+
 /** Read → mutate → conditional write, retried on concurrent edits. */
-export async function updateDb(store: Storage, mutate: (db: Db) => void | Promise<void>): Promise<Db> {
+export async function updateDb(store: AccountStore, mutate: (db: Db) => void | Promise<void>): Promise<Db> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const { db, etag } = await store.readDb();
     await mutate(db);
@@ -42,69 +62,156 @@ export class HttpError extends Error {
   }
 }
 
+export const normEmail = (e: string) => e.trim().toLowerCase();
+
 /* ───────────── Netlify Blobs ───────────── */
 
 export async function netlifyStorage(): Promise<Storage> {
   const { getStore } = await import("@netlify/blobs");
   const data = getStore({ name: "ourcoin", consistency: "strong" });
   const jobs = getStore({ name: "ourcoin-ai-jobs", consistency: "strong" });
+  const accounts = getStore({ name: "ourcoin-accounts", consistency: "strong" });
+  const emailKey = (e: string) => `email/${encodeURIComponent(normEmail(e))}`;
+  const getAccount = async (id: string) => ((await accounts.get(`acc/${id}`, { type: "json" })) as Account | null) ?? null;
+
   return {
     kind: "netlify-blobs",
-    async readDb() {
-      const r = await data.getWithMetadata("db", { type: "json" });
-      return r ? { db: migrate(r.data as Db), etag: r.etag } : { db: emptyDb() };
+    forAccount(acc) {
+      const key = `db/${acc}`;
+      return {
+        async readDb() {
+          const r = await data.getWithMetadata(key, { type: "json" });
+          return r ? { db: migrate(r.data as Db), etag: r.etag } : { db: emptyDb() };
+        },
+        async writeDb(db, etag) {
+          const res = etag ? await data.setJSON(key, db, { onlyIfMatch: etag }) : await data.setJSON(key, db, { onlyIfNew: true });
+          return res.modified;
+        },
+        async getJob(id) {
+          return ((await jobs.get(`${acc}/${id}`, { type: "json" })) as AiJob | null) ?? null;
+        },
+        async setJob(job) {
+          await jobs.setJSON(`${acc}/${job.id}`, job);
+        },
+      };
     },
-    async writeDb(db, etag) {
-      const res = etag ? await data.setJSON("db", db, { onlyIfMatch: etag }) : await data.setJSON("db", db, { onlyIfNew: true });
+    async createAccount(a) {
+      const res = await accounts.setJSON(emailKey(a.email), { id: a.id }, { onlyIfNew: true });
+      if (!res.modified) return false;
+      await accounts.setJSON(`acc/${a.id}`, { ...a, email: normEmail(a.email) });
+      return true;
+    },
+    async findAccountByEmail(email) {
+      const ref = (await accounts.get(emailKey(email), { type: "json" })) as { id: string } | null;
+      return ref ? getAccount(ref.id) : null;
+    },
+    getAccount,
+    async setPassword(id, passwordHash) {
+      const a = await getAccount(id);
+      if (a) await accounts.setJSON(`acc/${id}`, { ...a, passwordHash });
+    },
+    async claimLegacy(acc) {
+      const legacy = await data.get("db", { type: "json" });
+      if (!legacy) return false;
+      const res = await data.setJSON(`db/${acc}`, legacy, { onlyIfNew: true });
+      if (res.modified) await data.delete("db");
       return res.modified;
-    },
-    async getJob(id) {
-      return ((await jobs.get(id, { type: "json" })) as AiJob | null) ?? null;
-    },
-    async setJob(job) {
-      await jobs.setJSON(job.id, job);
     },
   };
 }
 
-/* ───────────── local file (dev) ───────────── */
+/* ───────────── local folder (dev) ───────────── */
 
 export async function fileStorage(dir: string): Promise<Storage> {
   const fs = await import("node:fs/promises");
   const path = await import("node:path");
+  await fs.mkdir(path.join(dir, "accounts"), { recursive: true });
   await fs.mkdir(path.join(dir, "jobs"), { recursive: true });
-  const dbFile = path.join(dir, "db.json");
-  let version = 0;
+  const safe = (s: string) => s.replace(/[^\w-]/g, "");
+  const usersFile = path.join(dir, "accounts.json");
+  const versions = new Map<string, number>();
+  const readUsers = async (): Promise<Account[]> => {
+    try {
+      return JSON.parse(await fs.readFile(usersFile, "utf8"));
+    } catch {
+      return [];
+    }
+  };
+  const writeUsers = (u: Account[]) => fs.writeFile(usersFile, JSON.stringify(u, null, 1));
+
   return {
     kind: "ficheiro-local",
-    async readDb() {
-      try {
-        return { db: migrate(JSON.parse(await fs.readFile(dbFile, "utf8"))), etag: String(version) };
-      } catch {
-        return { db: emptyDb(), etag: String(version) };
-      }
+    forAccount(acc) {
+      const dbFile = path.join(dir, "accounts", `${safe(acc)}.json`);
+      const v = () => String(versions.get(acc) ?? 0);
+      return {
+        async readDb() {
+          try {
+            return { db: migrate(JSON.parse(await fs.readFile(dbFile, "utf8"))), etag: v() };
+          } catch {
+            return { db: emptyDb(), etag: v() };
+          }
+        },
+        async writeDb(db, etag) {
+          if (etag !== undefined && etag !== v()) return false;
+          versions.set(acc, (versions.get(acc) ?? 0) + 1);
+          await fs.writeFile(dbFile, JSON.stringify(db, null, 1));
+          return true;
+        },
+        async getJob(id) {
+          try {
+            return JSON.parse(await fs.readFile(path.join(dir, "jobs", `${safe(acc)}-${safe(id)}.json`), "utf8"));
+          } catch {
+            return null;
+          }
+        },
+        async setJob(job) {
+          await fs.writeFile(path.join(dir, "jobs", `${safe(acc)}-${safe(job.id)}.json`), JSON.stringify(job));
+        },
+      };
     },
-    async writeDb(db, etag) {
-      if (etag !== undefined && etag !== String(version)) return false;
-      version++;
-      await fs.writeFile(dbFile, JSON.stringify(db, null, 1));
+    async createAccount(a) {
+      const users = await readUsers();
+      if (users.some((u) => u.email === normEmail(a.email))) return false;
+      users.push({ ...a, email: normEmail(a.email) });
+      await writeUsers(users);
       return true;
     },
-    async getJob(id) {
-      try {
-        return JSON.parse(await fs.readFile(path.join(dir, "jobs", `${id.replace(/[^\w-]/g, "")}.json`), "utf8"));
-      } catch {
-        return null;
+    async findAccountByEmail(email) {
+      return (await readUsers()).find((u) => u.email === normEmail(email)) ?? null;
+    },
+    async getAccount(id) {
+      return (await readUsers()).find((u) => u.id === id) ?? null;
+    },
+    async setPassword(id, passwordHash) {
+      const users = await readUsers();
+      const u = users.find((x) => x.id === id);
+      if (u) {
+        u.passwordHash = passwordHash;
+        await writeUsers(users);
       }
     },
-    async setJob(job) {
-      await fs.writeFile(path.join(dir, "jobs", `${job.id.replace(/[^\w-]/g, "")}.json`), JSON.stringify(job));
+    async claimLegacy(acc) {
+      const legacy = path.join(dir, "db.json");
+      const target = path.join(dir, "accounts", `${safe(acc)}.json`);
+      try {
+        await fs.access(legacy);
+      } catch {
+        return false;
+      }
+      try {
+        await fs.access(target);
+        return false;
+      } catch {
+        await fs.rename(legacy, target);
+        return true;
+      }
     },
   };
 }
 
 /** Fills fields added in later versions so old data keeps loading. */
-function migrate(db: Db): Db {
+export function migrate(db: Db): Db {
   const base = emptyDb();
   return { ...base, ...db, settings: { ...base.settings, ...db.settings } };
 }

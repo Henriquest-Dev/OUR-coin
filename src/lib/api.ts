@@ -21,6 +21,13 @@ export const auth = {
   },
 };
 
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: string;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -43,7 +50,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError(0, "Sem ligação à internet. Verifique a rede e tente outra vez.");
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== "/login") {
+  if (res.status === 401 && path !== "/login" && path !== "/signup" && path !== "/account/password") {
     auth.set(null);
     window.dispatchEvent(new Event("ourcoin:logout"));
   }
@@ -52,8 +59,11 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
-  login: (password: string) => request<{ token: string }>("/login", { password }),
-  db: () => request<{ db: Db; ai: boolean; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
+  config: () => request<{ signupCode: boolean }>("/config"),
+  login: (email: string, password: string) => request<{ token: string; user: User }>("/login", { email, password }),
+  signup: (b: { name: string; businessName: string; email: string; password: string; code?: string }) => request<{ token: string; user: User }>("/signup", b),
+  changePassword: (current: string, next: string) => request<{ ok: true }>("/account/password", { current, next }),
+  db: () => request<{ db: Db; user: User; ai: boolean; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
   aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),
   voiceReply: (messages: unknown[]) => request<{ content: unknown[] }>("/voice/reply", { messages }),

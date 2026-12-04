@@ -30,6 +30,15 @@ Valores em meticais (MT), telefones +258, fuso horário de Maputo.
   - Propõe pagamentos e despesas que tu confirmas com um toque; nunca regista nada sozinho.
 - **Resumo do dia no teu WhatsApp:** funciona mesmo sem IA.
 
+## Contas
+
+- No ecrã de entrada há **Entrar** e **Criar conta** (nome, nome do negócio, email e palavra-passe com pelo menos 8 caracteres).
+- Cada conta tem os seus próprios dados (clientes, empréstimos, caixa…), separados das outras.
+- As palavras-passe são guardadas como hash PBKDF2-SHA256, nunca em texto. A sessão dura 30 dias.
+- Em **Definições → Conta** vês os dados da conta e mudas a palavra-passe.
+- Para controlar quem cria conta, define `SIGNUP_CODE` (código de convite).
+- Se já havia dados da versão sem contas, a primeira conta criada fica com eles.
+
 ## Pôr no ar (Netlify)
 
 O repositório já tem o `netlify.toml`: o Netlify faz o build (`npm run build`), publica `dist/` e cria as funções do servidor.
@@ -68,8 +77,8 @@ Em **Site configuration → Environment variables**, cria:
 
 | Variável | Obrigatória | O que é |
 | --- | --- | --- |
-| `APP_PASSWORD` | sim | A palavra-passe para entrar na app. |
 | `SESSION_SECRET` | sim | Um texto aleatório e longo (32+ caracteres). Assina as sessões. Gera um, por exemplo, com `openssl rand -hex 32`. |
+| `SIGNUP_CODE` | não | Se definires, só cria conta quem souber este código de convite. Sem ele, qualquer pessoa pode criar conta. |
 | `OPENROUTER_API_KEY` | para o assistente | Chave da API do OpenRouter (openrouter.ai/keys). Sem ela, a app funciona toda menos o assistente e a voz. |
 | `AI_MODEL` | não | Modelo do assistente. Por defeito `nvidia/nemotron-3-ultra-550b-a55b:free`. |
 | `TTS_MODEL` | não | Modelo de voz. Por defeito `fish-audio/s3-pro:free`. |
@@ -91,8 +100,8 @@ Sobre o assistente:
 
 ```bash
 npm install
-cp .env.example .env     # opcional: APP_PASSWORD, SESSION_SECRET, OPENROUTER_API_KEY
-npm run dev              # http://localhost:5173 — palavra-passe por defeito: ourcoin
+cp .env.example .env     # opcional: SESSION_SECRET, OPENROUTER_API_KEY, DATABASE_URL
+npm run dev              # http://localhost:5173 — cria uma conta no primeiro acesso
 node --experimental-strip-types dev/seed.ts   # (opcional) dados de demonstração em .data/
 npm test                 # testes da lógica financeira e da API
 TEST_DATABASE_URL=postgres://…/base_descartavel npm test   # inclui os testes contra PostgreSQL

@@ -1,16 +1,11 @@
 /**
- * Single-owner login: the password lives in the APP_PASSWORD environment variable.
- * Sessions are stateless HMAC-signed tokens (SESSION_SECRET), valid for 30 days.
- * Uses Web Crypto, so it runs the same on Netlify Functions and in local Node.
+ * Accounts: passwords hashed with PBKDF2-SHA256 (Web Crypto, works on Netlify Functions and Node).
+ * Sessions are stateless HMAC-signed tokens bound to an account (SESSION_SECRET), valid 30 days.
  */
 
 const enc = new TextEncoder();
 const SESSION_DAYS = 30;
-
-export interface AuthConfig {
-  password?: string;
-  secret?: string;
-}
+const PBKDF2_ITERATIONS = 210_000;
 
 async function hmac(secret: string, data: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -24,6 +19,11 @@ function b64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function fromB64url(s: string): Uint8Array {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
 /** Constant-time comparison of two strings via their HMACs (lengths may differ). */
 export async function safeEqual(a: string, b: string, secret: string): Promise<boolean> {
   const [x, y] = await Promise.all([hmac(secret, a), hmac(secret, b)]);
@@ -32,22 +32,44 @@ export async function safeEqual(a: string, b: string, secret: string): Promise<b
   return diff === 0;
 }
 
-export async function issueToken(secret: string): Promise<string> {
+async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
+}
+
+/** "pbkdf2$<iterations>$<salt>$<hash>" */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${b64url(salt)}$${b64url(await pbkdf2(password, salt, PBKDF2_ITERATIONS))}`;
+}
+
+export async function verifyPassword(password: string, stored: string, secret: string): Promise<boolean> {
+  const [kind, iter, salt, hash] = stored.split("$");
+  if (kind !== "pbkdf2" || !iter || !salt || !hash) return false;
+  const got = b64url(await pbkdf2(password, fromB64url(salt), Number(iter)));
+  return safeEqual(got, hash, secret);
+}
+
+/** A hash to compare against when the email doesn't exist, so timing doesn't reveal which emails have accounts. */
+export const DUMMY_HASH = "pbkdf2$210000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+export async function issueToken(secret: string, accountId: string): Promise<string> {
   const exp = Date.now() + SESSION_DAYS * 86_400_000;
-  const payload = `v1.${exp}`;
+  const payload = `v2.${accountId}.${exp}`;
   return `${payload}.${await hmac(secret, payload)}`;
 }
 
-export async function verifyToken(token: string | null | undefined, secret: string): Promise<boolean> {
-  if (!token) return false;
+/** Returns the account id, or null when the token is missing, expired or forged. */
+export async function verifyToken(token: string | null | undefined, secret: string): Promise<string | null> {
+  if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 3 || parts[0] !== "v1") return false;
-  const exp = Number(parts[1]);
-  if (!Number.isFinite(exp) || exp < Date.now()) return false;
-  return safeEqual(parts[2], await hmac(secret, `${parts[0]}.${parts[1]}`), secret);
+  if (parts.length !== 4 || parts[0] !== "v2" || !/^[\w-]{8,64}$/.test(parts[1])) return null;
+  const exp = Number(parts[2]);
+  if (!Number.isFinite(exp) || exp < Date.now()) return null;
+  return (await safeEqual(parts[3], await hmac(secret, parts.slice(0, 3).join(".")), secret)) ? parts[1] : null;
 }
 
 /** Signs an internal call (API → background AI worker) so the worker can't be triggered from outside. */
-export async function signInternal(secret: string, jobId: string): Promise<string> {
-  return hmac(secret, `ai-job:${jobId}`);
+export async function signInternal(secret: string, accountId: string, jobId: string): Promise<string> {
+  return hmac(secret, `ai-job:${accountId}:${jobId}`);
 }

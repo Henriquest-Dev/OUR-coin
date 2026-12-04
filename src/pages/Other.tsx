@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { ArrowRight, ChevronRight, LogOut, MessageCircle, Pencil, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { ChevronRight, KeyRound, LogOut, MessageCircle, Pencil, Trash2, UserPlus, UsersRound } from "lucide-react";
 import type { Frequency, InterestMode } from "../../shared/types.ts";
 import { FREQUENCIES } from "../../shared/types.ts";
 import { collectorStats, dueToday } from "../../shared/finance.ts";
 import { formatMT, formatPhone, monthOf, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
-import { api, ApiError, auth } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
-import { BrandMark, NAV, logout } from "../components/Layout.tsx";
+import { NAV, logout } from "../components/Layout.tsx";
 
 /* ───────── Equipa ───────── */
 
@@ -183,6 +183,7 @@ export function SettingsPage() {
         <span className={`size-3 rounded-full ${aiEnabled ? "bg-leaf" : "bg-coral"}`} />
         <p className="font-bold">{aiEnabled ? "Assistente ligado." : "Assistente desligado: falta OPENROUTER_API_KEY no Netlify."}</p>
       </section>
+      <AccountSection />
       <div className="flex flex-wrap gap-3">
         <Button type="submit">Guardar</Button>
         <Button tone="white" onClick={logout}>
@@ -224,70 +225,58 @@ export function More() {
   );
 }
 
-/* ───────── Login ───────── */
+/* ───────── Conta ───────── */
 
-export function Login({ onDone }: { onDone: () => void }) {
-  const [pw, setPw] = useState("");
-  const [err, setErr] = useState("");
+function AccountSection() {
+  const { user, toast } = useData();
+  const [open, setOpen] = useState(false);
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const [err, setErr] = useState("");
+  const save = async () => {
     setBusy(true);
     setErr("");
     try {
-      const { token } = await api.login(pw);
-      auth.set(token);
-      onDone();
-    } catch (e2) {
-      setErr(e2 instanceof ApiError ? e2.message : "Não foi possível entrar.");
+      await api.changePassword(cur, next);
+      toast("Palavra-passe alterada ✓");
+      setCur("");
+      setNext("");
+      setOpen(false);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Não foi possível alterar.");
     } finally {
       setBusy(false);
     }
   };
   return (
-    <div className="hero flex min-h-dvh flex-col !rounded-none px-6 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:grid lg:grid-cols-2 lg:items-center lg:gap-16 lg:px-16">
-      <div className="mx-auto w-full max-w-md lg:mx-0">
-        <div className="flex items-center gap-3">
-          <BrandMark size={44} />
-          <span className="text-xl font-bold tracking-tight">
-            Our<span className="text-lime">Coin</span>
-          </span>
+    <section className="card p-5">
+      <SectionTitle>Conta</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Avatar name={user.name} size={48} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-bold">{user.name}</p>
+          <p className="truncate text-sm text-muted">{user.email}</p>
         </div>
-        <h1 className="mt-10 text-[2.75rem] leading-[1.05] font-bold tracking-tight lg:text-6xl">
-          O teu dinheiro,
-          <br />
-          <span className="text-lime">bem cuidado.</span>
-        </h1>
-        <p className="mt-4 max-w-sm text-white/70">Clientes, empréstimos, cobranças e caixa num só lugar — com um assistente que te avisa de tudo.</p>
-        {/* decorative stat stack */}
-        <div className="relative mt-10 hidden h-44 sm:block" aria-hidden>
-          <div className="absolute top-6 left-10 w-60 rotate-[-6deg] rounded-[22px] bg-white/10 p-4 backdrop-blur">
-            <p className="text-xs text-white/60">Cobrado hoje</p>
-            <p className="text-2xl font-bold">12 450 MT</p>
-          </div>
-          <div className="absolute top-0 left-0 w-56 rounded-[22px] bg-lime p-4 text-forest shadow-xl">
-            <p className="text-xs font-semibold opacity-70">Meta do dia</p>
-            <p className="text-2xl font-bold">86%</p>
-            <div className="mt-2 flex gap-1">
-              {Array.from({ length: 14 }, (_, i) => (
-                <span key={i} className={`h-1.5 flex-1 rounded-full ${i < 12 ? "bg-forest" : "bg-forest/20"}`} />
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-      <form onSubmit={submit} className="mx-auto mt-auto w-full max-w-md rounded-[28px] bg-white p-6 text-ink lg:mt-0">
-        <h2 className="text-xl font-bold tracking-tight">Entrar</h2>
-        <p className="mb-5 text-sm text-muted">Usa a palavra-passe do teu OurCoin.</p>
-        <label className="label" htmlFor="pw">
-          Palavra-passe
-        </label>
-        <input id="pw" type="password" className="field" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus autoComplete="current-password" required />
-        {err && <p className="mt-2 text-sm font-semibold text-coral-dark">{err}</p>}
-        <Button type="submit" block className="mt-5" disabled={busy || !pw}>
-          {busy ? "A entrar…" : "Entrar"} <ArrowRight className="size-4" />
+        <Button tone="white" small onClick={() => setOpen((x) => !x)} aria-expanded={open}>
+          <KeyRound className="size-4" /> Palavra-passe
         </Button>
-      </form>
-    </div>
+      </div>
+      <p className="mt-2 text-xs text-muted">Conta criada em {new Date(user.createdAt).toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric" })}.</p>
+      {open && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <Field label="Palavra-passe atual">{(id) => <input id={id} type="password" className="field" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" />}</Field>
+          <Field label="Nova palavra-passe" hint="Pelo menos 8 caracteres">
+            {(id) => <input id={id} type="password" className="field" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />}
+          </Field>
+          {err && <p className="text-sm font-semibold text-coral-dark sm:col-span-2">{err}</p>}
+          <div className="sm:col-span-2">
+            <Button onClick={save} disabled={busy || !cur || next.length < 8}>
+              {busy ? "A guardar…" : "Alterar palavra-passe"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

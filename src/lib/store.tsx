@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Db } from "../../shared/types.ts";
 import { buildPortfolio, kpis, mission, type Kpis, type Mission, type Portfolio } from "../../shared/finance.ts";
 import type { MutationInput, MutationOp } from "../../server/mutations.ts";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, type User } from "./api.ts";
 
 interface Toast {
   id: number;
@@ -15,6 +15,7 @@ interface DataCtx {
   pf: Portfolio;
   k: Kpis;
   m: Mission;
+  user: User;
   aiEnabled: boolean;
   voice: { tts: boolean; stt: boolean };
   storage: string;
@@ -33,6 +34,7 @@ export function useData(): DataCtx {
 
 export function DataProvider({ children, fallback }: { children: ReactNode; fallback: (state: { error?: string; retry: () => void }) => ReactNode }) {
   const [db, setDb] = useState<Db | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [aiEnabled, setAi] = useState(false);
   const [storage, setStorage] = useState("");
   const [voice, setVoice] = useState({ tts: false, stt: false });
@@ -52,6 +54,7 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
       const r = await api.db();
       setDb(r.db);
       setAi(r.ai);
+      setUser(r.user);
       setStorage(r.storage);
       setVoice(r.voice ?? { tts: false, stt: false });
     } catch (e) {
@@ -86,11 +89,11 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
   );
 
   const value = useMemo(() => {
-    if (!db) return null;
+    if (!db || !user) return null;
     const pf = buildPortfolio(db);
-    return { db, pf, k: kpis(db, pf), m: mission(db, pf), aiEnabled, voice, storage, mutate, refresh, toast };
+    return { db, pf, k: kpis(db, pf), m: mission(db, pf), user, aiEnabled, voice, storage, mutate, refresh, toast };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, aiEnabled, voice, storage, mutate, refresh, toast, tick]);
+  }, [db, user, aiEnabled, voice, storage, mutate, refresh, toast, tick]);
 
   return (
     <>

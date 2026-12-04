@@ -7,7 +7,7 @@ import { databaseUrl, pgStorage } from "../server/pgStorage.ts";
 
 /**
  * Local development: serves /api/* from the same handler Netlify uses, with data in .data/
- * and AI jobs run in-process. Reads APP_PASSWORD, SESSION_SECRET, OPENROUTER_API_KEY (and optional DATABASE_URL, AI_MODEL, TTS_MODEL) from .env.
+ * and AI jobs run in-process. Reads SESSION_SECRET, SIGNUP_CODE, OPENROUTER_API_KEY (and optional DATABASE_URL, AI_MODEL, TTS_MODEL) from .env.
  */
 export function devApi(env: Record<string, string>): Plugin {
   return {
@@ -16,7 +16,7 @@ export function devApi(env: Record<string, string>): Plugin {
       const url = databaseUrl((k) => env[k]);
       const store = url ? await pgStorage(url) : await fileStorage(".data");
       const apiEnv = {
-        APP_PASSWORD: env.APP_PASSWORD ?? "ourcoin",
+        SIGNUP_CODE: env.SIGNUP_CODE,
         SESSION_SECRET: env.SESSION_SECRET ?? "dev-secret-change-me-please",
         OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
         AI_MODEL: env.AI_MODEL,
@@ -35,8 +35,8 @@ export function devApi(env: Record<string, string>): Plugin {
         const response = await handleApi(request, {
           store,
           env: apiEnv,
-          startAiJob: async (jobId) => {
-            void runAiJob(store, jobId, aiConfig(apiEnv));
+          startAiJob: async (accountId, jobId) => {
+            void runAiJob(store.forAccount(accountId), jobId, aiConfig(apiEnv));
           },
         });
         res.statusCode = response.status;

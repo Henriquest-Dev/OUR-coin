@@ -1,11 +1,12 @@
 import { applyMutation } from "./mutations.ts";
-import { issueToken, safeEqual, signInternal, verifyToken } from "./auth.ts";
-import { HttpError, updateDb, type Storage } from "./storage.ts";
+import { DUMMY_HASH, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
+import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
 import { AiError, complete, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
 export interface ApiEnv {
-  APP_PASSWORD?: string;
   SESSION_SECRET?: string;
+  /** optional: when set, creating an account requires this invite code */
+  SIGNUP_CODE?: string;
   OPENROUTER_API_KEY?: string;
   AI_MODEL?: string;
   TTS_MODEL?: string;
@@ -24,48 +25,118 @@ export interface ApiDeps {
   store: Storage;
   env: ApiEnv;
   /** Starts an AI job without waiting for it (background function on Netlify, a promise in dev). */
-  startAiJob: (jobId: string, req: Request) => Promise<void>;
+  startAiJob: (accountId: string, jobId: string, req: Request) => Promise<void>;
 }
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-let failedLogins = 0;
+const publicUser = (a: Account) => ({ id: a.id, name: a.name, email: a.email, createdAt: a.createdAt });
+
+/* brute-force brake: per email, in-memory (per function instance) */
+const failures = new Map<string, { n: number; at: number }>();
+async function slowDown(email: string) {
+  const f = failures.get(email);
+  if (f && Date.now() - f.at < 15 * 60_000) await new Promise((r) => setTimeout(r, Math.min(5000, 400 * f.n)));
+}
+function recordFailure(email: string) {
+  const f = failures.get(email);
+  failures.set(email, { n: (f && Date.now() - f.at < 15 * 60_000 ? f.n : 0) + 1, at: Date.now() });
+  if (failures.size > 5000) failures.clear();
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function checkPassword(p: unknown): string {
+  if (typeof p !== "string" || p.length < 8) throw new HttpError(400, "A palavra-passe tem de ter pelo menos 8 caracteres.");
+  if (p.length > 200) throw new HttpError(400, "A palavra-passe é demasiado longa.");
+  return p;
+}
 
 export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api/, "") || "/";
   const { env, store } = deps;
   try {
-    if (!env.APP_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 16) {
-      throw new HttpError(503, "A app ainda não está configurada: defina APP_PASSWORD e SESSION_SECRET (16+ caracteres) nas variáveis de ambiente do Netlify.");
+    if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 16) {
+      throw new HttpError(503, "A app ainda não está configurada: defina SESSION_SECRET (16+ caracteres) nas variáveis de ambiente do Netlify.");
     }
     const secret = env.SESSION_SECRET;
 
-    if (path === "/login" && req.method === "POST") {
-      const { password } = (await req.json().catch(() => ({}))) as { password?: string };
-      if (typeof password === "string" && (await safeEqual(password, env.APP_PASSWORD, secret))) {
-        failedLogins = 0;
-        return json({ token: await issueToken(secret) });
-      }
-      failedLogins++;
-      await new Promise((r) => setTimeout(r, Math.min(5000, 400 * failedLogins)));
-      throw new HttpError(401, "Palavra-passe errada.");
+    /* ── public ── */
+
+    if (path === "/config" && req.method === "GET") {
+      return json({ signupCode: Boolean(env.SIGNUP_CODE) });
     }
 
+    if (path === "/signup" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { name?: string; businessName?: string; email?: string; password?: string; code?: string };
+      const name = String(b.name ?? "").trim().slice(0, 80);
+      const businessName = String(b.businessName ?? "").trim().slice(0, 80);
+      const email = normEmail(String(b.email ?? ""));
+      if (!name) throw new HttpError(400, "Escreve o teu nome.");
+      if (!EMAIL_RE.test(email) || email.length > 160) throw new HttpError(400, "Email inválido.");
+      const password = checkPassword(b.password);
+      if (env.SIGNUP_CODE && !(await safeEqual(String(b.code ?? "").trim(), env.SIGNUP_CODE, secret))) throw new HttpError(403, "Código de convite errado.");
+
+      const account: Account = { id: crypto.randomUUID(), email, name, passwordHash: await hashPassword(password), createdAt: new Date().toISOString() };
+      if (!(await store.createAccount(account))) throw new HttpError(409, "Já existe uma conta com este email. Entra com a tua palavra-passe.");
+      await store.claimLegacy(account.id);
+      await updateDb(store.forAccount(account.id), (db) => {
+        if (businessName && (!db.settings.businessName || db.settings.businessName === "OurCoin")) db.settings.businessName = businessName;
+        if (!db.settings.ownerName) db.settings.ownerName = name;
+      });
+      return json({ token: await issueToken(secret, account.id), user: publicUser(account) }, 201);
+    }
+
+    if (path === "/login" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
+      const email = normEmail(String(b.email ?? ""));
+      const password = typeof b.password === "string" ? b.password : "";
+      await slowDown(email);
+      const account = email ? await store.findAccountByEmail(email) : null;
+      const ok = await verifyPassword(password, account?.passwordHash ?? DUMMY_HASH, secret);
+      if (!account || !ok) {
+        recordFailure(email);
+        throw new HttpError(401, "Email ou palavra-passe errados.");
+      }
+      failures.delete(email);
+      return json({ token: await issueToken(secret, account.id), user: publicUser(account) });
+    }
+
+    /* ── signed in ── */
+
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-    if (!(await verifyToken(token, secret))) throw new HttpError(401, "Sessão expirada. Entre outra vez.");
+    const accountId = await verifyToken(token, secret);
+    if (!accountId) throw new HttpError(401, "Sessão expirada. Entra outra vez.");
+    const account = await store.getAccount(accountId);
+    if (!account) throw new HttpError(401, "Esta conta já não existe.");
+    const data = store.forAccount(accountId);
+
+    if (path === "/me" && req.method === "GET") return json({ user: publicUser(account) });
+
+    if (path === "/account/password" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { current?: string; next?: string };
+      if (!(await verifyPassword(String(b.current ?? ""), account.passwordHash, secret))) throw new HttpError(400, "A palavra-passe atual está errada.");
+      await store.setPassword(account.id, await hashPassword(checkPassword(b.next)));
+      return json({ ok: true });
+    }
 
     if (path === "/db" && req.method === "GET") {
-      const { db } = await store.readDb();
-      return json({ db, ai: Boolean(env.OPENROUTER_API_KEY), voice: { tts: Boolean(env.OPENROUTER_API_KEY), stt: Boolean(env.OPENROUTER_API_KEY && env.OPENROUTER_STT_MODEL) }, storage: store.kind });
+      const { db } = await data.readDb();
+      return json({
+        db,
+        user: publicUser(account),
+        ai: Boolean(env.OPENROUTER_API_KEY),
+        voice: { tts: Boolean(env.OPENROUTER_API_KEY), stt: Boolean(env.OPENROUTER_API_KEY && env.OPENROUTER_STT_MODEL) },
+        storage: store.kind,
+      });
     }
 
     if (path === "/mutate" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { op?: string; data?: unknown } | null;
       if (!body?.op) throw new HttpError(400, "Pedido inválido");
       let id: string | undefined;
-      const db = await updateDb(store, (db) => {
+      const db = await updateDb(data, (db) => {
         id = applyMutation(db, body.op!, body.data);
       });
       return json({ db, id });
@@ -80,14 +151,14 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
         throw new HttpError(400, (e as Error).message);
       }
       const jobId = crypto.randomUUID();
-      await store.setJob({ id: jobId, status: "pendente", createdAt: new Date().toISOString(), request });
-      await deps.startAiJob(jobId, req);
+      await data.setJob({ id: jobId, status: "pendente", createdAt: new Date().toISOString(), request });
+      await deps.startAiJob(accountId, jobId, req);
       return json({ jobId }, 202);
     }
 
     const jobMatch = path.match(/^\/ai\/job\/([\w-]{8,64})$/);
     if (jobMatch && req.method === "GET") {
-      const job = await store.getJob(jobMatch[1]);
+      const job = await data.getJob(jobMatch[1]);
       if (!job) throw new HttpError(404, "Pedido não encontrado");
       return json({ status: job.status, result: job.result, error: job.error });
     }
@@ -103,7 +174,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       } catch (e) {
         throw new HttpError(400, (e as Error).message);
       }
-      const { db } = await store.readDb();
+      const { db } = await data.readDb();
       return json(await complete(aiConfig(env), db, messages, { voice: true }));
     }
 
@@ -132,8 +203,10 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
 
 /** Body of the background worker: checks the internal signature, then runs the job. */
 export async function handleAiWorker(req: Request, store: Storage, env: ApiEnv): Promise<void> {
+  const accountId = req.headers.get("x-account-id") ?? "";
   const jobId = req.headers.get("x-job-id") ?? "";
   const sig = req.headers.get("x-job-sig") ?? "";
-  if (!env.SESSION_SECRET || !jobId || !(await safeEqual(sig, await signInternal(env.SESSION_SECRET, jobId), env.SESSION_SECRET))) return;
-  await runAiJob(store, jobId, aiConfig(env));
+  if (!env.SESSION_SECRET || !jobId || !accountId) return;
+  if (!(await safeEqual(sig, await signInternal(env.SESSION_SECRET, accountId, jobId), env.SESSION_SECRET))) return;
+  await runAiJob(store.forAccount(accountId), jobId, aiConfig(env));
 }

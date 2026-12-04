@@ -13,7 +13,8 @@ import { ClientDetail, Clients } from "./pages/Clients.tsx";
 import { LoanDetail, Loans } from "./pages/Loans.tsx";
 import { NewLoan } from "./pages/NewLoan.tsx";
 import { Cash, Reports } from "./pages/Money.tsx";
-import { Login, More, SettingsPage, Team } from "./pages/Other.tsx";
+import { More, SettingsPage, Team } from "./pages/Other.tsx";
+import { AuthPage } from "./pages/Auth.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
 
 function Loading({ error, retry }: { error?: string; retry: () => void }) {
@@ -45,7 +46,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       {!authed ? (
-        <Login onDone={() => setAuthed(true)} />
+        <AuthPage onDone={() => setAuthed(true)} />
       ) : (
         <DataProvider fallback={(s) => <Loading {...s} />}>
           <BrowserRouter>
