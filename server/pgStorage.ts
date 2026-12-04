@@ -61,6 +61,31 @@ export const TABLES = {
   payments: { key: "payments", cols: { id: "id", loanId: "loan_id", date: "date", amount: "amount", method: "method", collectorId: "collector_id", note: "note", createdAt: "created_at" } },
   expenses: { key: "expenses", cols: { id: "id", date: "date", amount: "amount", category: "category", description: "description", createdAt: "created_at" } },
   cash_entries: { key: "cash", cols: { id: "id", date: "date", type: "type", amount: "amount", note: "note", createdAt: "created_at" } },
+  wallets: { key: "wallets", cols: { id: "id", name: "name", kind: "kind", initialBalance: "initial_balance", color: "color", archived: "archived", createdAt: "created_at" } },
+  categories: { key: "categories", cols: { id: "id", name: "name", kind: "kind", budget: "budget", icon: "icon", createdAt: "created_at" } },
+  people: { key: "people", cols: { id: "id", name: "name", phone: "phone", relation: "relation", notes: "notes", createdAt: "created_at" } },
+  bills: {
+    key: "bills",
+    cols: { id: "id", name: "name", amount: "amount", day: "day", categoryId: "category_id", walletId: "wallet_id", personId: "person_id", active: "active", notes: "notes", createdAt: "created_at" },
+  },
+  incomes: { key: "incomes", cols: { id: "id", name: "name", kind: "kind", amount: "amount", day: "day", walletId: "wallet_id", personId: "person_id", active: "active", createdAt: "created_at" } },
+  transactions: {
+    key: "txns",
+    cols: {
+      id: "id",
+      date: "date",
+      kind: "kind",
+      amount: "amount",
+      walletId: "wallet_id",
+      toWalletId: "to_wallet_id",
+      categoryId: "category_id",
+      personId: "person_id",
+      billId: "bill_id",
+      incomeId: "income_id",
+      note: "note",
+      createdAt: "created_at",
+    },
+  },
   reminders: {
     key: "reminders",
     cols: {
@@ -83,8 +108,8 @@ export const TABLES = {
 
 export type TableName = keyof typeof TABLES;
 /** Insert/delete order respects foreign keys (parents first on insert, children first on delete). */
-export const ORDER: TableName[] = ["collectors", "clients", "loans", "payments", "expenses", "cash_entries", "reminders"];
-const NUMERIC = new Set(["principal", "amount", "installments", "commission_percent", "rate"]);
+export const ORDER: TableName[] = ["collectors", "clients", "loans", "payments", "expenses", "cash_entries", "reminders", "wallets", "categories", "people", "bills", "incomes", "transactions"];
+const NUMERIC = new Set(["principal", "amount", "installments", "commission_percent", "rate", "initial_balance", "budget", "day"]);
 const DATE_COLS = new Set(["date", "start_date", "first_due_date", "closed_at"]);
 const TIME_COLS = new Set(["created_at", "last_sent_at", "done_at"]);
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { MessageCircle, Check } from "lucide-react";
-import type { Client, Collector, Expense, ExpenseCategory, PaymentMethod } from "../../shared/types.ts";
+import type { Category, CategoryKind, Client, Collector, Expense, ExpenseCategory, FixedBill, Income, IncomeKind, PaymentMethod, Person, Txn, Wallet } from "../../shared/types.ts";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { isOpen } from "../../shared/finance.ts";
 import { formatMT, parseMT, today, waLink } from "../../shared/format.ts";
@@ -9,6 +9,7 @@ import { useData } from "../lib/store.tsx";
 import { Button, Field, LinkButton, Segmented, Sheet, StateIcon } from "./ui.tsx";
 import { DocButton, ReminderSheet, WhatsAppSheet, type ReminderPreset } from "./whatsapp.tsx";
 import { receiptDoc } from "../lib/docs.ts";
+import { BillSheet, CategorySheet, IncomeSheet, PersonSheet, SettleSheet, TxnSheet, WalletSheet, type TxnPreset } from "./money.tsx";
 
 /* ───────── shared bits ───────── */
 
@@ -356,7 +357,7 @@ export function CollectorSheet({ open, onClose, collector }: { open: boolean; on
 
 /* ───────── global quick actions (FAB, keyboard, AI cards) ───────── */
 
-type QuickKind = "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp";
+type QuickKind = "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp" | "txn" | "wallet" | "category" | "bill" | "income" | "person" | "settle";
 interface QuickOpts {
   loanId?: string;
   amount?: number;
@@ -364,6 +365,15 @@ interface QuickOpts {
   phone?: string;
   text?: string;
   clientId?: string;
+  txn?: Txn;
+  txnPreset?: TxnPreset;
+  wallet?: Wallet;
+  category?: Category;
+  categoryKind?: CategoryKind;
+  bill?: FixedBill;
+  income?: Income;
+  incomeKind?: IncomeKind;
+  person?: Person;
 }
 interface QuickCtx {
   open: (k: QuickKind, opts?: QuickOpts) => void;
@@ -383,6 +393,13 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       {state?.kind === "expense" && <ExpenseSheet key={state.n} open onClose={close} />}
       {state?.kind === "cash" && <CashSheet key={state.n} open onClose={close} />}
       {state?.kind === "reminder" && <ReminderSheet key={state.n} open onClose={close} preset={state.reminder} />}
+      {state?.kind === "txn" && <TxnSheet key={state.n} open onClose={close} txn={state.txn} preset={state.txnPreset} />}
+      {state?.kind === "wallet" && <WalletSheet key={state.n} open onClose={close} wallet={state.wallet} />}
+      {state?.kind === "category" && <CategorySheet key={state.n} open onClose={close} category={state.category} kind={state.categoryKind} />}
+      {state?.kind === "bill" && <BillSheet key={state.n} open onClose={close} bill={state.bill} />}
+      {state?.kind === "income" && <IncomeSheet key={state.n} open onClose={close} income={state.income} kind={state.incomeKind} />}
+      {state?.kind === "person" && <PersonSheet key={state.n} open onClose={close} person={state.person} />}
+      {state?.kind === "settle" && <SettleSheet key={state.n} open onClose={close} bill={state.bill} income={state.income} />}
       {state?.kind === "whatsapp" && <WhatsAppSheet key={state.n} open onClose={close} phone={state.phone} text={state.text} clientId={state.clientId} />}
     </Quick.Provider>
   );

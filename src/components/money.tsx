@@ -1,0 +1,665 @@
+/*
+ * Personal finance forms (movement, wallet, expense field, fixed bill, income, person) and
+ * small shared pieces (wallet picker, movement row).
+ */
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Trash2 } from "lucide-react";
+import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet, WalletKind } from "../../shared/types.ts";
+import { INCOME_KINDS, WALLET_KINDS } from "../../shared/types.ts";
+import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
+import { walletViews } from "../../shared/money.ts";
+import { useData } from "../lib/store.tsx";
+import { Button, Field, Segmented, Sheet } from "./ui.tsx";
+
+/* ───────── bits ───────── */
+
+const toInput = (c: number) => (c ? (c / 100).toString().replace(".", ",") : "");
+
+function MoneyInput({ id, value, onChange, autoFocus, allowNegative }: { id: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; allowNegative?: boolean }) {
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        className="field pr-12 text-lg font-semibold"
+        inputMode={allowNegative ? "text" : "decimal"}
+        autoComplete="off"
+        placeholder="0"
+        value={value}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <span className="absolute top-1/2 right-4 -translate-y-1/2 font-bold text-muted">MT</span>
+    </div>
+  );
+}
+
+/** "-1 500,50" → -150050; empty → 0; invalid → null */
+function parseSigned(v: string): number | null {
+  const t = v.trim();
+  if (!t) return 0;
+  const neg = t.startsWith("-");
+  const c = parseMT(neg ? t.slice(1) : t);
+  return c === null ? null : neg ? -c : c;
+}
+
+export const WALLET_COLORS = ["#1a8050", "#d2453f", "#12382b", "#c98a12", "#2d3a73", "#8c3b2a", "#4a6b12", "#0f766e"];
+const ICONS = ["🛒", "🏠", "💡", "🚌", "📱", "💊", "📚", "👨‍👩‍👧", "🎉", "📦", "🍽️", "⛽", "👕", "💇", "🎁", "⛪", "🐷", "💼", "🤝", "🏪", "✨", "💳", "🚗", "🧾"];
+
+export function WalletDot({ wallet, size = 36 }: { wallet?: Wallet; size?: number }) {
+  const initials = (wallet?.name ?? "?").replace(/[^A-Za-zÀ-ú0-9 ]/g, "").split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase();
+  return (
+    <span className="grid shrink-0 place-items-center rounded-full text-xs font-bold text-white" style={{ width: size, height: size, background: wallet?.color ?? "#12382b" }} aria-hidden>
+      {initials || "?"}
+    </span>
+  );
+}
+
+function useSubmit() {
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch {
+      /* toast already shown */
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, run };
+}
+
+function WalletSelect({ id, value, onChange, exclude, label = "Escolher…" }: { id: string; value: string; onChange: (v: string) => void; exclude?: string; label?: string }) {
+  const { db, pf } = useData();
+  const views = walletViews(db, pf.today.slice(0, 7));
+  return (
+    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)} required>
+      <option value="">{label}</option>
+      {views
+        .filter((v) => (!v.wallet.archived || v.wallet.id === value) && v.wallet.id !== exclude)
+        .map((v) => (
+          <option key={v.wallet.id} value={v.wallet.id}>
+            {v.wallet.name} — {formatMT(v.balance)}
+          </option>
+        ))}
+    </select>
+  );
+}
+
+function PersonSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const { db } = useData();
+  return (
+    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Ninguém</option>
+      {[...db.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Expense/income fields as tappable chips, with a quick "new field". */
+function CategoryChips({ kind, value, onChange }: { kind: CategoryKind; value: string; onChange: (v: string) => void }) {
+  const { db, mutate } = useData();
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const cats = db.categories.filter((c) => c.kind === kind);
+  const add = async () => {
+    if (!name.trim()) return;
+    const id = await mutate("category.upsert", { name: name.trim(), kind }).catch(() => undefined);
+    if (id) onChange(id);
+    setName("");
+    setAdding(false);
+  };
+  return (
+    <div className="flex flex-wrap gap-2">
+      {cats.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          onClick={() => onChange(value === c.id ? "" : c.id)}
+          aria-pressed={value === c.id}
+          className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold transition ${value === c.id ? "bg-forest text-white" : "bg-[#f0eee8] text-ink hover:bg-lime-soft"}`}
+        >
+          {c.icon && <span aria-hidden>{c.icon}</span>} {c.name}
+        </button>
+      ))}
+      {adding ? (
+        <span className="flex items-center gap-1 rounded-full bg-[#f0eee8] p-1">
+          <input
+            className="w-36 rounded-full bg-white px-3 py-1.5 text-sm outline-none"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Nome do campo"
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void add();
+              }
+            }}
+          />
+          <button type="button" onClick={() => void add()} className="grid size-8 place-items-center rounded-full bg-forest text-white" aria-label="Criar campo">
+            <Check className="size-4" />
+          </button>
+        </span>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="rounded-full border-2 border-dashed border-line-strong px-3 py-1.5 text-sm font-semibold text-muted hover:text-ink">
+          + Novo campo
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ───────── movement ───────── */
+
+export interface TxnPreset {
+  kind?: TxnKind;
+  walletId?: string;
+  toWalletId?: string;
+  categoryId?: string;
+  personId?: string;
+  amount?: number;
+  note?: string;
+  date?: string;
+}
+
+export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; onClose: () => void; txn?: Txn; preset?: TxnPreset }) {
+  const { db, mutate } = useData();
+  const firstWallet = db.wallets.find((w) => !w.archived)?.id ?? "";
+  const [kind, setKind] = useState<TxnKind>(txn?.kind ?? preset.kind ?? "despesa");
+  const [amount, setAmount] = useState(toInput(txn?.amount ?? preset.amount ?? 0));
+  const [walletId, setWalletId] = useState(txn?.walletId ?? preset.walletId ?? firstWallet);
+  const [toWalletId, setTo] = useState(txn?.toWalletId ?? preset.toWalletId ?? "");
+  const [categoryId, setCat] = useState(txn?.categoryId ?? preset.categoryId ?? "");
+  const [personId, setPerson] = useState(txn?.personId ?? preset.personId ?? "");
+  const [date, setDate] = useState(txn?.date ?? preset.date ?? today());
+  const [note, setNote] = useState(txn?.note ?? preset.note ?? "");
+  const { busy, run } = useSubmit();
+  const cents = parseMT(amount);
+  const cat = db.categories.find((c) => c.id === categoryId);
+  const switchKind = (k: TxnKind) => {
+    setKind(k);
+    if (cat && cat.kind !== k) setCat("");
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!cents || !walletId) return;
+    void run(async () => {
+      await mutate(
+        "txn.upsert",
+        { id: txn?.id, kind, amount: cents, walletId, toWalletId: kind === "transferencia" ? toWalletId : "", categoryId: kind === "transferencia" ? "" : categoryId, personId, date, note },
+        txn ? "Movimento atualizado ✓" : kind === "despesa" ? "Despesa registada ✓" : kind === "receita" ? "Receita registada ✓" : "Transferência feita ✓",
+      );
+      onClose();
+    });
+  };
+  const remove = () =>
+    txn &&
+    window.confirm("Apagar este movimento?") &&
+    void run(async () => {
+      await mutate("txn.delete", { id: txn.id }, "Movimento apagado");
+      onClose();
+    });
+  if (!db.wallets.length) {
+    return (
+      <Sheet open={open} onClose={onClose} title="Primeiro, as carteiras">
+        <p className="mb-4 text-muted">Para registar movimentos precisa de pelo menos uma carteira (dinheiro em mão, M-Pesa, banco…).</p>
+        <Button block onClick={() => void mutate("setup.personal", {}, "Carteiras criadas ✓").catch(() => {})}>
+          Criar as 3 carteiras habituais
+        </Button>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet open={open} onClose={onClose} title={txn ? "Editar movimento" : kind === "despesa" ? "Nova despesa" : kind === "receita" ? "Nova receita" : "Transferir entre carteiras"}>
+      <form onSubmit={submit} className="grid gap-4">
+        <div className="tabs" role="radiogroup" aria-label="Tipo">
+          {(
+            [
+              ["despesa", "Despesa"],
+              ["receita", "Receita"],
+              ["transferencia", "Transferência"],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} type="button" role="radio" aria-checked={kind === k} className="tab" onClick={() => switchKind(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <Field label="Valor">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} autoFocus={!txn} />}</Field>
+        <div className={`grid gap-3 ${kind === "transferencia" ? "grid-cols-2" : ""}`}>
+          <Field label={kind === "receita" ? "Entra na carteira" : kind === "transferencia" ? "De" : "Sai da carteira"}>{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} />}</Field>
+          {kind === "transferencia" && <Field label="Para">{(id) => <WalletSelect id={id} value={toWalletId} onChange={setTo} exclude={walletId} />}</Field>}
+        </div>
+        {kind !== "transferencia" && <Field label={kind === "despesa" ? "Campo de despesa" : "Tipo de receita"}>{() => <CategoryChips kind={kind} value={categoryId} onChange={setCat} />}</Field>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />}</Field>
+          {kind !== "transferencia" ? (
+            <Field label={kind === "despesa" ? "Para quem" : "De quem"}>{(id) => <PersonSelect id={id} value={personId} onChange={setPerson} />}</Field>
+          ) : (
+            <span />
+          )}
+        </div>
+        <Field label="Descrição">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Opcional — ex.: chapa, pão, renda" />}</Field>
+        <Button type="submit" block disabled={busy || !cents || !walletId || (kind === "transferencia" && !toWalletId)}>
+          <Check className="size-5" strokeWidth={3} /> {busy ? "A guardar…" : "Guardar"}
+        </Button>
+        {txn && (
+          <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
+            <Trash2 className="size-4" /> Apagar movimento
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ───────── wallet ───────── */
+
+export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose: () => void; wallet?: Wallet }) {
+  const { db, pf, mutate } = useData();
+  const current = wallet ? (walletViews(db, pf.today.slice(0, 7)).find((v) => v.wallet.id === wallet.id)?.balance ?? 0) : 0;
+  const [name, setName] = useState(wallet?.name ?? "");
+  const [kind, setKind] = useState<WalletKind>(wallet?.kind ?? "outro");
+  const [balance, setBalance] = useState(wallet ? (current / 100).toString().replace(".", ",") : "");
+  const [color, setColor] = useState(wallet?.color ?? WALLET_COLORS[db.wallets.length % WALLET_COLORS.length]);
+  const { busy, run } = useSubmit();
+  const desired = parseSigned(balance);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (desired === null) return;
+    void run(async () => {
+      // the balance typed is today's; the stored opening balance absorbs the difference
+      const initialBalance = wallet ? wallet.initialBalance + (desired - current) : desired;
+      await mutate("wallet.upsert", { id: wallet?.id, name: name.trim() || WALLET_KINDS[kind], kind, initialBalance, color }, wallet ? "Carteira atualizada ✓" : "Carteira criada ✓");
+      onClose();
+    });
+  };
+  const remove = () =>
+    wallet &&
+    window.confirm(`Remover a carteira ${wallet.name}? Se tiver movimentos, fica arquivada com o histórico.`) &&
+    void run(async () => {
+      await mutate("wallet.delete", { id: wallet.id }, "Carteira removida");
+      onClose();
+    });
+  return (
+    <Sheet open={open} onClose={onClose} title={wallet ? "Editar carteira" : "Nova carteira"}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="Tipo">
+          {() => (
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(WALLET_KINDS) as WalletKind[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={kind === k}
+                  onClick={() => {
+                    setKind(k);
+                    if (!name.trim() || Object.values(WALLET_KINDS).includes(name)) setName(WALLET_KINDS[k]);
+                  }}
+                  className={`rounded-full px-3 py-2 text-sm font-semibold ${kind === k ? "bg-forest text-white" : "bg-[#f0eee8] text-ink"}`}
+                >
+                  {WALLET_KINDS[k]}
+                </button>
+              ))}
+            </div>
+          )}
+        </Field>
+        <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: BCI, Loja, Mealheiro" required />}</Field>
+        <Field label="Quanto tem nesta carteira hoje" hint="Pode ser negativo (ex.: conta a descoberto)" error={desired === null ? "Valor inválido" : undefined}>
+          {(id) => <MoneyInput id={id} value={balance} onChange={setBalance} allowNegative />}
+        </Field>
+        <Field label="Cor">
+          {() => (
+            <div className="flex flex-wrap gap-2">
+              {WALLET_COLORS.map((c) => (
+                <button key={c} type="button" aria-label={`Cor ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={`size-9 rounded-full ring-offset-2 ${color === c ? "ring-2 ring-ink" : ""}`} style={{ background: c }} />
+              ))}
+            </div>
+          )}
+        </Field>
+        <Button type="submit" block disabled={busy || desired === null}>
+          {busy ? "A guardar…" : wallet ? "Guardar" : "Criar carteira"}
+        </Button>
+        {wallet && (
+          <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
+            <Trash2 className="size-4" /> Remover carteira
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ───────── expense field ───────── */
+
+export function CategorySheet({ open, onClose, category, kind: initialKind = "despesa" }: { open: boolean; onClose: () => void; category?: Category; kind?: CategoryKind }) {
+  const { mutate } = useData();
+  const [name, setName] = useState(category?.name ?? "");
+  const [kind, setKind] = useState<CategoryKind>(category?.kind ?? initialKind);
+  const [icon, setIcon] = useState(category?.icon ?? "");
+  const [budget, setBudget] = useState(toInput(category?.budget ?? 0));
+  const { busy, run } = useSubmit();
+  const b = budget.trim() ? parseMT(budget) : 0;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await mutate("category.upsert", { id: category?.id, name: name.trim(), kind, icon: icon || undefined, budget: kind === "despesa" ? (b ?? 0) : 0 }, category ? "Campo atualizado ✓" : "Campo criado ✓");
+      onClose();
+    });
+  };
+  const remove = () =>
+    category &&
+    window.confirm(`Apagar o campo ${category.name}? Os movimentos ficam, mas sem campo.`) &&
+    void run(async () => {
+      await mutate("category.delete", { id: category.id }, "Campo apagado");
+      onClose();
+    });
+  return (
+    <Sheet open={open} onClose={onClose} title={category ? "Editar campo" : kind === "despesa" ? "Novo campo de despesa" : "Novo tipo de receita"}>
+      <form onSubmit={submit} className="grid gap-4">
+        {!category && <Segmented label="Tipo" value={kind} onChange={setKind} options={[{ value: "despesa", label: "Despesa" }, { value: "receita", label: "Receita" }]} />}
+        <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Mercearia, Escola dos filhos, Igreja" required />}</Field>
+        <Field label="Ícone">
+          {() => (
+            <div className="flex flex-wrap gap-1.5">
+              {ICONS.map((i) => (
+                <button key={i} type="button" aria-pressed={icon === i} onClick={() => setIcon(icon === i ? "" : i)} className={`grid size-10 place-items-center rounded-full text-lg ${icon === i ? "bg-lime" : "bg-[#f0eee8]"}`}>
+                  {i}
+                </button>
+              ))}
+            </div>
+          )}
+        </Field>
+        {kind === "despesa" && (
+          <Field label="Limite por mês" hint="Opcional — avisa quando estiver perto" error={b === null ? "Valor inválido" : undefined}>
+            {(id) => <MoneyInput id={id} value={budget} onChange={setBudget} />}
+          </Field>
+        )}
+        <Button type="submit" block disabled={busy || !name.trim() || b === null}>
+          {busy ? "A guardar…" : "Guardar"}
+        </Button>
+        {category && (
+          <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
+            <Trash2 className="size-4" /> Apagar campo
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ───────── fixed bill ───────── */
+
+export function BillSheet({ open, onClose, bill }: { open: boolean; onClose: () => void; bill?: FixedBill }) {
+  const { mutate } = useData();
+  const [f, setF] = useState({
+    name: bill?.name ?? "",
+    amount: toInput(bill?.amount ?? 0),
+    day: String(bill?.day ?? 5),
+    categoryId: bill?.categoryId ?? "",
+    walletId: bill?.walletId ?? "",
+    personId: bill?.personId ?? "",
+    notes: bill?.notes ?? "",
+    active: bill?.active ?? true,
+  });
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const { busy, run } = useSubmit();
+  const cents = parseMT(f.amount);
+  const day = Math.round(Number(f.day));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!cents || !(day >= 1 && day <= 31)) return;
+    void run(async () => {
+      await mutate("bill.upsert", { id: bill?.id, ...f, amount: cents, day }, bill ? "Despesa fixa atualizada ✓" : "Despesa fixa criada ✓");
+      onClose();
+    });
+  };
+  const remove = () =>
+    bill &&
+    window.confirm(`Apagar a despesa fixa ${bill.name}?`) &&
+    void run(async () => {
+      await mutate("bill.delete", { id: bill.id }, "Despesa fixa apagada");
+      onClose();
+    });
+  return (
+    <Sheet open={open} onClose={onClose} title={bill ? "Editar despesa fixa" : "Nova despesa fixa"}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="O que é">{(id) => <input id={id} className="field" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Ex.: Renda, Luz, Água, Internet, Escola" required />}</Field>
+        <div className="grid grid-cols-[1fr_7rem] gap-3">
+          <Field label="Valor por mês">{(id) => <MoneyInput id={id} value={f.amount} onChange={(v) => set("amount", v)} />}</Field>
+          <Field label="Dia">{(id) => <input id={id} className="field" inputMode="numeric" value={f.day} onChange={(e) => set("day", e.target.value.replace(/\D/g, "").slice(0, 2))} required />}</Field>
+        </div>
+        <Field label="Campo de despesa">{() => <CategoryChips kind="despesa" value={f.categoryId} onChange={(v) => set("categoryId", v)} />}</Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Paga com">{(id) => <WalletSelect id={id} value={f.walletId} onChange={(v) => set("walletId", v)} label="Na altura" />}</Field>
+          <Field label="Paga a">{(id) => <PersonSelect id={id} value={f.personId} onChange={(v) => set("personId", v)} />}</Field>
+        </div>
+        <label className="flex items-center gap-3 font-semibold">
+          <input type="checkbox" className="size-5 accent-[var(--color-leaf)]" checked={f.active} onChange={(e) => set("active", e.target.checked)} /> Ativa
+        </label>
+        <Button type="submit" block disabled={busy || !cents || !(day >= 1 && day <= 31)}>
+          {busy ? "A guardar…" : "Guardar"}
+        </Button>
+        {bill && (
+          <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
+            <Trash2 className="size-4" /> Apagar
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ───────── income (salary, commissions…) ───────── */
+
+export function IncomeSheet({ open, onClose, income, kind: initialKind = "salario" }: { open: boolean; onClose: () => void; income?: Income; kind?: IncomeKind }) {
+  const { mutate } = useData();
+  const [kind, setKind] = useState<IncomeKind>(income?.kind ?? initialKind);
+  const [name, setName] = useState(income?.name ?? INCOME_KINDS[initialKind]);
+  const [amount, setAmount] = useState(toInput(income?.amount ?? 0));
+  const [day, setDay] = useState(income?.day ? String(income.day) : kind === "salario" ? "25" : "");
+  const [walletId, setWalletId] = useState(income?.walletId ?? "");
+  const [personId, setPerson] = useState(income?.personId ?? "");
+  const [active, setActive] = useState(income?.active ?? true);
+  const { busy, run } = useSubmit();
+  const cents = amount.trim() ? parseMT(amount) : 0;
+  const d = day ? Math.round(Number(day)) : undefined;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (cents === null) return;
+    void run(async () => {
+      await mutate("income.upsert", { id: income?.id, name: name.trim() || INCOME_KINDS[kind], kind, amount: cents, day: d, walletId, personId, active }, income ? "Rendimento atualizado ✓" : "Rendimento criado ✓");
+      onClose();
+    });
+  };
+  const remove = () =>
+    income &&
+    window.confirm(`Apagar ${income.name}?`) &&
+    void run(async () => {
+      await mutate("income.delete", { id: income.id }, "Apagado");
+      onClose();
+    });
+  return (
+    <Sheet open={open} onClose={onClose} title={income ? "Editar rendimento" : "Novo rendimento"}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Segmented
+          label="Tipo"
+          value={kind}
+          onChange={(k) => {
+            if (!name.trim() || Object.values(INCOME_KINDS).includes(name)) setName(INCOME_KINDS[k]);
+            setKind(k);
+          }}
+          options={(Object.keys(INCOME_KINDS) as IncomeKind[]).map((k) => ({ value: k, label: INCOME_KINDS[k] }))}
+        />
+        <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Salário da escola" required />}</Field>
+        <div className="grid grid-cols-[1fr_7rem] gap-3">
+          <Field label={kind === "comissao" ? "Valor médio (opcional)" : "Valor por mês"} error={cents === null ? "Valor inválido" : undefined}>
+            {(id) => <MoneyInput id={id} value={amount} onChange={setAmount} />}
+          </Field>
+          <Field label="Dia">{(id) => <input id={id} className="field" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="—" />}</Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Entra na carteira">{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} label="Na altura" />}</Field>
+          <Field label="Quem paga">{(id) => <PersonSelect id={id} value={personId} onChange={setPerson} />}</Field>
+        </div>
+        <label className="flex items-center gap-3 font-semibold">
+          <input type="checkbox" className="size-5 accent-[var(--color-leaf)]" checked={active} onChange={(e) => setActive(e.target.checked)} /> Ativo
+        </label>
+        <Button type="submit" block disabled={busy || cents === null || (d !== undefined && !(d >= 1 && d <= 31))}>
+          {busy ? "A guardar…" : "Guardar"}
+        </Button>
+        {income && (
+          <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
+            <Trash2 className="size-4" /> Apagar
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/** Pay a fixed bill / receive an income: confirm the amount and wallet. */
+export function SettleSheet({ open, onClose, bill, income }: { open: boolean; onClose: () => void; bill?: FixedBill; income?: Income }) {
+  const { mutate } = useData();
+  const item = bill ?? income!;
+  const [amount, setAmount] = useState(toInput(item.amount));
+  const [walletId, setWalletId] = useState(item.walletId ?? "");
+  const [date, setDate] = useState(today());
+  const { busy, run } = useSubmit();
+  const cents = parseMT(amount);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!cents || !walletId) return;
+    void run(async () => {
+      if (bill) await mutate("bill.pay", { id: bill.id, amount: cents, walletId, date }, `${bill.name} paga ✓`);
+      else await mutate("income.receive", { id: income!.id, amount: cents, walletId, date }, `${income!.name} recebido ✓`);
+      onClose();
+    });
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title={bill ? `Pagar ${bill.name}` : `Recebi ${income!.name}`}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label={bill ? "Valor pago" : "Valor recebido"}>{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} autoFocus={!item.amount} />}</Field>
+        <Field label={bill ? "Pago com" : "Entrou em"}>{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} />}</Field>
+        <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />}</Field>
+        <Button type="submit" block disabled={busy || !cents || !walletId}>
+          <Check className="size-5" strokeWidth={3} /> {busy ? "A guardar…" : bill ? "Confirmar pagamento" : "Confirmar"}
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
+/* ───────── person ───────── */
+
+export function PersonSheet({ open, onClose, person, onSaved }: { open: boolean; onClose: () => void; person?: Person; onSaved?: (id: string) => void }) {
+  const { mutate } = useData();
+  const [f, setF] = useState({ name: person?.name ?? "", phone: person?.phone ?? "", relation: person?.relation ?? "", notes: person?.notes ?? "" });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const { busy, run } = useSubmit();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const id = await mutate("person.upsert", { id: person?.id, ...f }, person ? "Pessoa atualizada ✓" : "Pessoa adicionada ✓");
+      onClose();
+      if (id) onSaved?.(id);
+    });
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title={person ? "Editar pessoa" : "Nova pessoa"}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="Nome">{(id) => <input id={id} className="field" value={f.name} onChange={set("name")} required autoComplete="off" />}</Field>
+        <Field label="WhatsApp / telefone" hint="Opcional. Ex.: 84 123 4567">{(id) => <input id={id} className="field" value={f.phone} onChange={set("phone")} inputMode="tel" />}</Field>
+        <Field label="Relação">
+          {(id) => (
+            <>
+              <input id={id} className="field" value={f.relation} onChange={set("relation")} placeholder="Ex.: Família, Patrão, Fornecedor" list={`${id}-l`} />
+              <datalist id={`${id}-l`}>
+                {["Família", "Amigo", "Patrão", "Cliente", "Fornecedor", "Senhorio", "Empregado"].map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+            </>
+          )}
+        </Field>
+        <Field label="Notas">{(id) => <input id={id} className="field" value={f.notes} onChange={set("notes")} placeholder="Opcional" />}</Field>
+        <Button type="submit" block disabled={busy || !f.name.trim()}>
+          {busy ? "A guardar…" : "Guardar"}
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
+/* ───────── movement row ───────── */
+
+export function TxnRow({ t, onClick, showDate = true }: { t: Txn; onClick?: () => void; showDate?: boolean }) {
+  const { db } = useData();
+  const cat = db.categories.find((c) => c.id === t.categoryId);
+  const wallet = db.wallets.find((w) => w.id === t.walletId);
+  const to = db.wallets.find((w) => w.id === t.toWalletId);
+  const person = db.people.find((p) => p.id === t.personId);
+  const title = t.kind === "transferencia" ? `${wallet?.name ?? "?"} → ${to?.name ?? "?"}` : t.note || cat?.name || (t.kind === "despesa" ? "Despesa" : "Receita");
+  const sub = [t.kind !== "transferencia" ? wallet?.name : t.note, person?.name, t.kind !== "transferencia" && t.note && cat ? cat.name : undefined, showDate ? formatDate(t.date) : undefined].filter(Boolean).join(" · ");
+  const icon: ReactNode = cat?.icon ? (
+    <span className="text-lg" aria-hidden>
+      {cat.icon}
+    </span>
+  ) : t.kind === "despesa" ? (
+    <ArrowUpRight className="size-5 text-coral-dark" />
+  ) : t.kind === "receita" ? (
+    <ArrowDownLeft className="size-5 text-leaf-dark" />
+  ) : (
+    <ArrowLeftRight className="size-5 text-forest" />
+  );
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg">
+        <span className={`grid size-11 shrink-0 place-items-center rounded-full ${t.kind === "despesa" ? "bg-coral-soft" : t.kind === "receita" ? "bg-leaf-soft" : "bg-[#f0eee8]"}`}>{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold">{title}</span>
+          <span className="block truncate text-xs text-muted">{sub}</span>
+        </span>
+        <span className={`shrink-0 font-bold tabular-nums ${t.kind === "despesa" ? "text-ink" : t.kind === "receita" ? "text-leaf-dark" : "text-muted"}`}>
+          {t.kind === "despesa" ? "−" : t.kind === "receita" ? "+" : ""}
+          {formatMT(t.amount)}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Movements grouped by day, newest first. */
+export function TxnList({ txns, onPick, empty }: { txns: Txn[]; onPick: (t: Txn) => void; empty?: ReactNode }) {
+  const groups = useMemo(() => {
+    const sorted = [...txns].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+    const out: [string, Txn[]][] = [];
+    for (const t of sorted) {
+      const last = out.at(-1);
+      if (last && last[0] === t.date) last[1].push(t);
+      else out.push([t.date, [t]]);
+    }
+    return out;
+  }, [txns]);
+  if (!txns.length) return <>{empty}</>;
+  return (
+    <div className="space-y-4">
+      {groups.map(([d, ts]) => (
+        <section key={d}>
+          <p className="mb-1.5 px-1 text-xs font-semibold tracking-wide text-muted uppercase">{d === today() ? "Hoje" : formatDate(d, { weekday: "long", day: "numeric", month: "long" })}</p>
+          <ul className="card divide-y divide-line overflow-hidden">
+            {ts.map((t) => (
+              <TxnRow key={t.id} t={t} onClick={() => onPick(t)} showDate={false} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}

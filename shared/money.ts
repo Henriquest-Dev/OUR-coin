@@ -1,0 +1,167 @@
+/*
+ * Personal finance: wallet balances, month summary by expense field, fixed bills and regular
+ * income for the month. Pure functions over the Db, shared by the app, the server and the AI.
+ */
+import type { Category, Cents, Db, FixedBill, Income, ISODate, Txn, Wallet } from "./types.ts";
+import { addDays, addMonths, monthOf } from "./format.ts";
+
+export interface WalletView {
+  wallet: Wallet;
+  balance: Cents;
+  inMonth: Cents;
+  outMonth: Cents;
+}
+
+/** Effect of one movement on one wallet. */
+export function txnDelta(t: Txn, walletId: string): Cents {
+  if (t.kind === "receita") return t.walletId === walletId ? t.amount : 0;
+  if (t.kind === "despesa") return t.walletId === walletId ? -t.amount : 0;
+  return (t.toWalletId === walletId ? t.amount : 0) - (t.walletId === walletId ? t.amount : 0);
+}
+
+export function walletViews(db: Db, month: string): WalletView[] {
+  return db.wallets.map((w) => {
+    let balance = w.initialBalance;
+    let inMonth = 0;
+    let outMonth = 0;
+    for (const t of db.txns) {
+      const d = txnDelta(t, w.id);
+      if (!d) continue;
+      balance += d;
+      if (monthOf(t.date) === month) {
+        if (d > 0) inMonth += d;
+        else outMonth -= d;
+      }
+    }
+    return { wallet: w, balance, inMonth, outMonth };
+  });
+}
+
+export const totalBalance = (views: WalletView[]) => views.filter((v) => !v.wallet.archived).reduce((s, v) => s + v.balance, 0);
+
+export interface CategorySpend {
+  category: Category | null;
+  amount: Cents;
+  budget?: Cents;
+  /** 0..n share of the budget used */
+  used?: number;
+}
+
+export interface MonthMoney {
+  month: string;
+  income: Cents;
+  expense: Cents;
+  net: Cents;
+  expenses: CategorySpend[];
+  incomes: CategorySpend[];
+  /** fixed bills of the month: paid / still to pay */
+  billsPaid: Cents;
+  billsLeft: Cents;
+}
+
+export function monthMoney(db: Db, month: string, today?: ISODate): MonthMoney {
+  const txs = db.txns.filter((t) => monthOf(t.date) === month);
+  const sum = (kind: "despesa" | "receita") => {
+    const by = new Map<string, Cents>();
+    for (const t of txs) if (t.kind === kind) by.set(t.categoryId ?? "", (by.get(t.categoryId ?? "") ?? 0) + t.amount);
+    // budgets show even with nothing spent yet
+    if (kind === "despesa") for (const c of db.categories) if (c.kind === "despesa" && c.budget && !by.has(c.id)) by.set(c.id, 0);
+    return [...by.entries()]
+      .map(([id, amount]) => {
+        const category = db.categories.find((c) => c.id === id) ?? null;
+        const budget = category?.budget;
+        return { category, amount, budget, used: budget ? amount / budget : undefined };
+      })
+      .sort((a, b) => b.amount - a.amount);
+  };
+  const expenses = sum("despesa");
+  const incomes = sum("receita");
+  const income = incomes.reduce((s, x) => s + x.amount, 0);
+  const expense = expenses.reduce((s, x) => s + x.amount, 0);
+  const bills = billsOfMonth(db, month, today ?? `${month}-01`);
+  return {
+    month,
+    income,
+    expense,
+    net: income - expense,
+    expenses,
+    incomes,
+    billsPaid: bills.filter((b) => b.paid).reduce((s, b) => s + (b.paid?.amount ?? 0), 0),
+    billsLeft: bills.filter((b) => !b.paid).reduce((s, b) => s + b.bill.amount, 0),
+  };
+}
+
+/** Due date of a monthly item in a given month ("2026-02" + day 31 → 28 Feb). */
+export function dueIn(month: string, day: number): ISODate {
+  const last = Number(addDays(addMonths(`${month}-01`, 1), -1).slice(8, 10));
+  return `${month}-${String(Math.min(Math.max(1, day), last)).padStart(2, "0")}`;
+}
+
+export type DueState = "pago" | "atrasado" | "hoje" | "breve" | "depois";
+
+export interface BillView {
+  bill: FixedBill;
+  due: ISODate;
+  paid?: Txn;
+  state: DueState;
+}
+
+const stateOf = (due: ISODate, today: ISODate, done: boolean): DueState =>
+  done ? "pago" : due < today ? "atrasado" : due === today ? "hoje" : due <= addDays(today, 5) ? "breve" : "depois";
+
+export function billsOfMonth(db: Db, month: string, today: ISODate): BillView[] {
+  return db.bills
+    .filter((b) => b.active)
+    .map((bill) => {
+      const due = dueIn(month, bill.day);
+      const paid = db.txns.find((t) => t.billId === bill.id && monthOf(t.date) === month);
+      return { bill, due, paid, state: stateOf(due, today, !!paid) };
+    })
+    .sort((a, b) => Number(!!a.paid) - Number(!!b.paid) || a.due.localeCompare(b.due));
+}
+
+export interface IncomeView {
+  income: Income;
+  due?: ISODate;
+  received: Cents;
+  last?: Txn;
+  state: DueState;
+}
+
+export function incomesOfMonth(db: Db, month: string, today: ISODate): IncomeView[] {
+  return db.incomes
+    .filter((i) => i.active)
+    .map((income) => {
+      const txs = db.txns.filter((t) => t.incomeId === income.id && monthOf(t.date) === month);
+      const received = txs.reduce((s, t) => s + t.amount, 0);
+      const due = income.day ? dueIn(month, income.day) : undefined;
+      const done = income.kind === "comissao" ? false : received > 0;
+      return { income, due, received, last: txs.at(-1), state: due ? stateOf(due, today, done) : done ? "pago" : "depois" };
+    });
+}
+
+export interface PersonTotals {
+  received: Cents;
+  given: Cents;
+  last?: Txn;
+}
+
+export function personTotals(db: Db, personId: string): PersonTotals {
+  const txs = db.txns.filter((t) => t.personId === personId).sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    received: txs.filter((t) => t.kind === "receita").reduce((s, t) => s + t.amount, 0),
+    given: txs.filter((t) => t.kind === "despesa").reduce((s, t) => s + t.amount, 0),
+    last: txs.at(-1),
+  };
+}
+
+/** Spending per day for the last n days (for the home chart). */
+export function dailySpend(db: Db, end: ISODate, days = 30): { date: ISODate; in: Cents; out: Cents }[] {
+  const out: { date: ISODate; in: Cents; out: Cents }[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const date = addDays(end, -i);
+    const txs = db.txns.filter((t) => t.date === date);
+    out.push({ date, in: txs.filter((t) => t.kind === "receita").reduce((s, t) => s + t.amount, 0), out: txs.filter((t) => t.kind === "despesa").reduce((s, t) => s + t.amount, 0) });
+  }
+  return out;
+}

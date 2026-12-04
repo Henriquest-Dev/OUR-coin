@@ -16,7 +16,7 @@ import { useData } from "../lib/store.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
-import { NAV, logout } from "../components/Layout.tsx";
+import { NAV_GROUPS, SETTINGS, logout } from "../components/Layout.tsx";
 
 /* ───────── Equipa ───────── */
 
@@ -276,18 +276,27 @@ export function More() {
       <h1 className="text-3xl font-bold">Mais</h1>
       <ProfileCard />
       <InstallCard compact />
+      {[...NAV_GROUPS, { title: "Conta", items: [SETTINGS] }].map((g) => (
+        <section key={g.title}>
+          <p className="mb-2 px-1 text-xs font-bold tracking-wider text-muted uppercase">{g.title}</p>
+          <ul className="card divide-y divide-line overflow-hidden">
+            {g.items
+              .filter((n) => n.to !== "/")
+              .map((n) => (
+                <li key={n.to}>
+                  <Link to={n.to} className="flex items-center gap-4 p-4 font-semibold hover:bg-bg">
+                    <span className={`grid size-11 place-items-center rounded-full ${n.ai ? "bg-forest text-lime" : "bg-[#f0eee8] text-forest"}`}>
+                      <n.icon className="size-6" strokeWidth={2.5} />
+                    </span>
+                    <span className="flex-1">{n.label}</span>
+                    <ChevronRight className="text-muted" />
+                  </Link>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
       <ul className="card divide-y divide-line overflow-hidden">
-        {NAV.filter((n) => n.to !== "/").map((n) => (
-          <li key={n.to}>
-            <Link to={n.to} className="flex items-center gap-4 p-4 font-semibold hover:bg-bg">
-              <span className={`grid size-11 place-items-center rounded-full ${n.ai ? "bg-forest text-lime" : "bg-[#f0eee8] text-forest"}`}>
-                <n.icon className="size-6" strokeWidth={2.5} />
-              </span>
-              <span className="flex-1">{n.label}</span>
-              <ChevronRight className="text-muted" />
-            </Link>
-          </li>
-        ))}
         <li>
           <button type="button" onClick={logout} className="flex w-full items-center gap-4 p-4 font-semibold text-coral-dark hover:bg-bg">
             <span className="grid size-11 place-items-center rounded-full bg-coral-soft">

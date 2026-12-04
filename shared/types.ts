@@ -98,6 +98,138 @@ export interface CashEntry {
   createdAt: string;
 }
 
+/* ───────── personal finance ───────── */
+
+export type WalletKind = "dinheiro" | "mpesa" | "emola" | "mkesh" | "banco" | "empresa" | "poupanca" | "outro";
+
+/** Where money is kept: cash in hand, M-Pesa, bank, business… The total is spread across wallets. */
+export interface Wallet {
+  id: string;
+  name: string;
+  kind: WalletKind;
+  /** balance when the wallet was added; movements are added on top */
+  initialBalance: Cents;
+  color?: string;
+  archived?: boolean;
+  createdAt: string;
+}
+
+export type CategoryKind = "despesa" | "receita";
+
+/** Expense (or income) field written by the user, optionally with a monthly limit. */
+export interface Category {
+  id: string;
+  name: string;
+  kind: CategoryKind;
+  /** monthly limit for expense categories */
+  budget?: Cents;
+  icon?: string;
+  createdAt: string;
+}
+
+/** Someone the user receives money from or gives money to. */
+export interface Person {
+  id: string;
+  name: string;
+  phone?: string;
+  /** e.g. "Família", "Patrão", "Fornecedor" */
+  relation?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+/** A fixed monthly expense (rent, electricity, school fees…). */
+export interface FixedBill {
+  id: string;
+  name: string;
+  amount: Cents;
+  /** day of the month it is due (1–31; short months use their last day) */
+  day: number;
+  categoryId?: string;
+  walletId?: string;
+  personId?: string;
+  active: boolean;
+  notes?: string;
+  createdAt: string;
+}
+
+export type IncomeKind = "salario" | "comissao" | "renda" | "negocio" | "outro";
+
+/** Money that comes in regularly: salary, commissions, rent received… */
+export interface Income {
+  id: string;
+  name: string;
+  kind: IncomeKind;
+  /** expected amount (commissions vary: the real amount is typed when it arrives) */
+  amount: Cents;
+  day?: number;
+  walletId?: string;
+  personId?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export type TxnKind = "despesa" | "receita" | "transferencia";
+
+/** One movement in the personal wallets. */
+export interface Txn {
+  id: string;
+  date: ISODate;
+  kind: TxnKind;
+  amount: Cents;
+  walletId: string;
+  /** transfers only */
+  toWalletId?: string;
+  categoryId?: string;
+  personId?: string;
+  billId?: string;
+  incomeId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export const WALLET_KINDS: Record<WalletKind, string> = {
+  dinheiro: "Dinheiro em mão",
+  mpesa: "M-Pesa",
+  emola: "e-Mola",
+  mkesh: "mKesh",
+  banco: "Banco",
+  empresa: "Empresa",
+  poupanca: "Poupança",
+  outro: "Outra",
+};
+
+export const INCOME_KINDS: Record<IncomeKind, string> = {
+  salario: "Salário",
+  comissao: "Comissões",
+  renda: "Renda recebida",
+  negocio: "Negócio",
+  outro: "Outro",
+};
+
+export const DEFAULT_WALLETS: { name: string; kind: WalletKind; color: string }[] = [
+  { name: "Dinheiro em mão", kind: "dinheiro", color: "#1a8050" },
+  { name: "M-Pesa", kind: "mpesa", color: "#d2453f" },
+  { name: "Banco", kind: "banco", color: "#12382b" },
+];
+
+export const DEFAULT_CATEGORIES: { name: string; kind: CategoryKind; icon: string }[] = [
+  { name: "Alimentação", kind: "despesa", icon: "🛒" },
+  { name: "Casa e renda", kind: "despesa", icon: "🏠" },
+  { name: "Energia e água", kind: "despesa", icon: "💡" },
+  { name: "Transporte", kind: "despesa", icon: "🚌" },
+  { name: "Crédito e internet", kind: "despesa", icon: "📱" },
+  { name: "Saúde", kind: "despesa", icon: "💊" },
+  { name: "Educação", kind: "despesa", icon: "📚" },
+  { name: "Família", kind: "despesa", icon: "👨‍👩‍👧" },
+  { name: "Lazer", kind: "despesa", icon: "🎉" },
+  { name: "Outras despesas", kind: "despesa", icon: "📦" },
+  { name: "Salário", kind: "receita", icon: "💼" },
+  { name: "Comissões", kind: "receita", icon: "🤝" },
+  { name: "Negócio", kind: "receita", icon: "🏪" },
+  { name: "Outras receitas", kind: "receita", icon: "✨" },
+];
+
 export type ReminderRepeat = "nunca" | "diario" | "semanal" | "mensal";
 
 /** Something to send on WhatsApp (or just to remember) on a given day. */
@@ -148,6 +280,12 @@ export interface Db {
   cash: CashEntry[];
   collectors: Collector[];
   reminders: Reminder[];
+  wallets: Wallet[];
+  categories: Category[];
+  people: Person[];
+  bills: FixedBill[];
+  incomes: Income[];
+  txns: Txn[];
   updatedAt: string;
 }
 
@@ -174,6 +312,12 @@ export function emptyDb(): Db {
     cash: [],
     collectors: [],
     reminders: [],
+    wallets: [],
+    categories: [],
+    people: [],
+    bills: [],
+    incomes: [],
+    txns: [],
     updatedAt: new Date().toISOString(),
   };
 }

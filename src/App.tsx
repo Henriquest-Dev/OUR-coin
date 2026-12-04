@@ -17,6 +17,7 @@ import { More, SettingsPage, Team } from "./pages/Other.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
 import { Reminders } from "./pages/Reminders.tsx";
+import { ExpensesPage, IncomePage, PeoplePage, PersonDetail, PersonalHome, WalletsPage } from "./pages/Personal.tsx";
 
 function Loading({ error, retry }: { error?: string; retry: () => void }) {
   return (
@@ -54,7 +55,13 @@ export default function App() {
             <QuickActionsProvider>
               <Routes>
                 <Route element={<Layout />}>
-                  <Route index element={<Home />} />
+                  <Route index element={<PersonalHome />} />
+                  <Route path="carteiras" element={<WalletsPage />} />
+                  <Route path="despesas" element={<ExpensesPage />} />
+                  <Route path="rendimentos" element={<IncomePage />} />
+                  <Route path="pessoas" element={<PeoplePage />} />
+                  <Route path="pessoas/:id" element={<PersonDetail />} />
+                  <Route path="cobrancas" element={<Home />} />
                   <Route path="clientes" element={<Clients />} />
                   <Route path="clientes/:id" element={<ClientDetail />} />
                   <Route path="emprestimos" element={<Loans />} />
@@ -67,7 +74,7 @@ export default function App() {
                   <Route path="assistente" element={<Assistant />} />
                   <Route path="definicoes" element={<SettingsPage />} />
                   <Route path="mais" element={<More />} />
-                  <Route path="*" element={<Home />} />
+                  <Route path="*" element={<PersonalHome />} />
                 </Route>
               </Routes>
             </QuickActionsProvider>

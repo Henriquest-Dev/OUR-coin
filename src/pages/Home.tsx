@@ -113,8 +113,8 @@ export function Home() {
       <header className="flex items-center gap-3">
         <span className="grid size-12 place-items-center rounded-full bg-forest font-bold text-lime">{initials(owner) || "C"}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm text-muted">{greeting()}</p>
-          <p className="truncate text-lg leading-tight font-bold tracking-tight">{db.settings.ownerName || db.settings.businessName}</p>
+          <p className="text-sm text-muted">Empréstimos e cobranças</p>
+          <h1 className="truncate text-lg leading-tight font-bold tracking-tight">{db.settings.businessName || `${greeting()}${db.settings.ownerName ? `, ${db.settings.ownerName.split(/\s+/)[0]}` : ""}`}</h1>
         </div>
         <Link to="/clientes" className="grid size-11 place-items-center rounded-full bg-white shadow-sm" aria-label="Procurar clientes">
           <Search className="size-5" />

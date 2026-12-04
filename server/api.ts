@@ -175,6 +175,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       await updateDb(store.forAccount(account.id), (db) => {
         if (businessName && (!db.settings.businessName || db.settings.businessName === "OurCoin")) db.settings.businessName = businessName;
         if (!db.settings.ownerName) db.settings.ownerName = name;
+        applyMutation(db, "setup.personal", {}); // three wallets and the usual expense fields
       });
       return json({ token: await issueToken(secret, account.id), user: publicUser(account) }, 201);
     }

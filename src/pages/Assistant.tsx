@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, History, MessageCircle, Mic, Phone, Plus, Send, Sun, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowUp, Check, Copy, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Trash2, X } from "lucide-react";
 import { AssistantIcon } from "../components/brand.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
@@ -10,6 +10,8 @@ import { api, runAi, type ChatMeta } from "../lib/api.ts";
 import { VoiceMode } from "../components/VoiceMode.tsx";
 import { Button, IconBadge, LinkButton, Money, Sheet, StateIcon } from "../components/ui.tsx";
 import { MAX_WORDS, wordCount } from "../../server/guard.ts";
+import { PERSONAL_TOOLS, PersonalToolCard } from "../components/aiCards.tsx";
+import { useDictation } from "../lib/dictation.ts";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
 type Block =
@@ -49,7 +51,14 @@ const ls = {
     }
   },
 };
-const SUGGESTIONS = ["Quem está atrasado e quanto deve?", "Quanto lucrei este mês?", "Escreve lembretes para os clientes atrasados", "Quem devo cobrar primeiro hoje?", "Quanto entra esta semana?", "Recebi 500 MT da Ana em M-Pesa"];
+const SUGGESTIONS = [
+  "Gastei 150 MT de chapa hoje",
+  "Quanto gastei este mês e em quê?",
+  "Cria campos de despesa para a minha casa",
+  "O meu salário é 25 000 MT e entra no dia 25",
+  "Que contas fixas faltam pagar?",
+  "Quem está atrasado nos empréstimos?",
+];
 
 function loadLegacy(): { msgs: Msg[]; tools: ToolState } | null {
   try {
@@ -130,35 +139,195 @@ function HistorySheet({ open, onClose, current, onPick, onNew }: { open: boolean
   );
 }
 
-/** Tiny formatter for the assistant's text: **bold**, *bold*, bullets and line breaks. */
+/** Inline formatting: **bold**, *bold*, `code`. */
+function inline(text: string, key = 0): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g).map((part, j) =>
+    /^\*\*.+\*\*$/.test(part) ? (
+      <strong key={`${key}-${j}`}>{part.slice(2, -2)}</strong>
+    ) : /^\*.+\*$/.test(part) ? (
+      <strong key={`${key}-${j}`}>{part.slice(1, -1)}</strong>
+    ) : /^`.+`$/.test(part) ? (
+      <code key={`${key}-${j}`} className="rounded bg-[#f0eee8] px-1 text-[0.9em]">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
+/** Small markdown reader for the assistant's replies: headings, lists, numbered lists, paragraphs. */
 function Rich({ text }: { text: string }) {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const out: ReactNode[] = [];
+  let list: { ordered: boolean; items: string[] } | null = null;
+  let para: string[] = [];
+  const flushPara = () => {
+    if (para.length) out.push(<p key={out.length}>{para.flatMap((l, i) => (i ? [<br key={`b${i}`} />, ...inline(l, i)] : inline(l, i)))}</p>);
+    para = [];
+  };
+  const flushList = () => {
+    if (!list) return;
+    const Tag = list.ordered ? "ol" : "ul";
+    out.push(
+      <Tag key={out.length} className={`space-y-1 pl-5 ${list.ordered ? "list-decimal" : "list-disc"} marker:text-muted`}>
+        {list.items.map((it, i) => (
+          <li key={i} className="pl-0.5">
+            {inline(it, i)}
+          </li>
+        ))}
+      </Tag>,
+    );
+    list = null;
+  };
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const h = /^(#{1,4})\s+(.*)$/.exec(line);
+    const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
+    const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    if (!line.trim()) {
+      flushPara();
+      flushList();
+    } else if (h) {
+      flushPara();
+      flushList();
+      out.push(
+        <p key={out.length} className={`font-bold ${h[1].length <= 2 ? "text-[1.05rem]" : ""} pt-1`}>
+          {inline(h[2].replace(/\*\*/g, ""))}
+        </p>,
+      );
+    } else if (ul || ol) {
+      flushPara();
+      const ordered = !!ol;
+      if (list && list.ordered !== ordered) flushList();
+      list ??= { ordered, items: [] };
+      list.items.push((ul ?? ol)![1]);
+    } else if (/^-{3,}$/.test(line.trim())) {
+      flushPara();
+      flushList();
+      out.push(<hr key={out.length} className="border-line" />);
+    } else {
+      flushList();
+      para.push(line);
+    }
+  }
+  flushPara();
+  flushList();
+  return <div className="space-y-2.5 leading-relaxed break-words">{out}</div>;
+}
+
+function UserBubble({ children }: { children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
-      {text.split(/\n{2,}/).map((para, i) => (
-        <p key={i} className="whitespace-pre-wrap">
-          {para.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g).map((part, j) =>
-            /^\*\*.+\*\*$/.test(part) ? <strong key={j}>{part.slice(2, -2)}</strong> : /^\*.+\*$/.test(part) ? <strong key={j}>{part.slice(1, -1)}</strong> : part,
-          )}
-        </p>
-      ))}
+    <div className="flex justify-end">
+      <div className="max-w-[85%] rounded-[22px] rounded-br-md bg-forest px-4 py-2.5 font-medium whitespace-pre-wrap text-white">{children}</div>
     </div>
   );
 }
 
-function Bubble({ who, children }: { who: "user" | "ai"; children: ReactNode }) {
-  return who === "user" ? (
-    <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-[24px] rounded-br-md bg-forest px-4 py-3 font-medium text-white">{children}</div>
-    </div>
-  ) : (
-    <div className="flex items-end gap-2">
-      <IconBadge tone="dark" size={34}>
+function AiRow({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <IconBadge tone="dark" size={32}>
         <AssistantIcon />
       </IconBadge>
-      <div className="card max-w-[88%] min-w-0 rounded-[24px] rounded-bl-md px-4 py-3">{children}</div>
+      <div className="min-w-0 flex-1">
+        <div className="card rounded-[22px] rounded-tl-md px-4 py-3">{children}</div>
+        {actions && <div className="mt-1 flex gap-1 pl-1">{actions}</div>}
+      </div>
     </div>
   );
 }
+
+function MiniAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-muted transition hover:bg-white hover:text-ink [&>svg]:size-3.5">
+      {children}
+    </button>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <MiniAction
+      label="Copiar resposta"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          window.setTimeout(() => setDone(false), 1500);
+        });
+      }}
+    >
+      {done ? <Check /> : <Copy />} {done ? "Copiado" : "Copiar"}
+    </MiniAction>
+  );
+}
+
+const STEPS = ["A ler as tuas carteiras e movimentos…", "A fazer as contas…", "A preparar a resposta…"];
+
+/** What the assistant is doing right now, with time passed and a stop button. */
+function Working({ live, started, onStop }: { live: string | null; started: number; onStop: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, []);
+  const secs = Math.max(0, Math.floor((now - started) / 1000));
+  const step = live ? "A escrever…" : STEPS[Math.min(STEPS.length - 1, Math.floor(secs / 4))];
+  return (
+    <div className="flex items-start gap-2.5" aria-live="polite">
+      <IconBadge tone="dark" size={32}>
+        <AssistantIcon />
+      </IconBadge>
+      <div className="min-w-0 flex-1">
+        {live ? (
+          <div className="card rounded-[22px] rounded-tl-md px-4 py-3">
+            <Rich text={live} />
+            <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 animate-pulse rounded-full bg-leaf" aria-hidden />
+          </div>
+        ) : (
+          <div className="card flex w-fit items-center gap-3 rounded-[22px] rounded-tl-md px-4 py-3">
+            <span className="flex gap-1" aria-hidden>
+              {[0, 1, 2].map((i) => (
+                <motion.span key={i} className="size-2 rounded-full bg-forest" animate={{ opacity: [0.25, 1, 0.25] }} transition={{ repeat: Infinity, duration: 1, delay: i * 0.18 }} />
+              ))}
+            </span>
+            <span className="text-sm font-semibold text-muted">{step}</span>
+          </div>
+        )}
+        <div className="mt-1 flex items-center gap-2 pl-1 text-xs text-muted">
+          <span className="tabular-nums">{secs}s</span>
+          <button type="button" onClick={onStop} className="flex items-center gap-1 rounded-full px-2 py-1 font-semibold hover:bg-white hover:text-ink">
+            <Square className="size-3 fill-current" /> Parar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Live bars for the dictation strip. */
+function Bars({ level, live }: { level: number; live: boolean }) {
+  return (
+    <span className="flex h-6 items-center gap-[3px]" aria-hidden>
+      {Array.from({ length: 18 }, (_, i) => {
+        const wave = live ? 0.35 + 0.65 * Math.abs(Math.sin(i * 1.3)) : 0.25 + level * (0.4 + 0.6 * Math.abs(Math.sin(i * 1.7)));
+        return (
+          <motion.span
+            key={i}
+            className="w-[3px] rounded-full bg-coral"
+            animate={live ? { scaleY: [0.3, wave, 0.3] } : { scaleY: Math.max(0.15, Math.min(1, wave)) }}
+            transition={live ? { repeat: Infinity, duration: 0.9 + (i % 4) * 0.15, delay: i * 0.04 } : { duration: 0.08 }}
+            style={{ height: 24, originY: 0.5 }}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
 export function Assistant() {
   const { db, pf, aiEnabled, voice, mutate } = useData();
@@ -173,12 +342,25 @@ export function Assistant() {
   const words = wordCount(input);
   const tooLong = words > MAX_WORDS;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [started, setStarted] = useState(0);
+  const [error, setError] = useState<{ text: string; retry?: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const abort = useRef<AbortController | null>(null);
   /** text of the reply while it is being written (streaming) */
   const [live, setLive] = useState<string | null>(null);
   /** follow the conversation down unless the user scrolled up to read */
   const stick = useRef(true);
+
+  const dict = useDictation({
+    serverStt: voice.stt,
+    onText: (t) => {
+      setInput((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t));
+      window.setTimeout(() => box.current?.focus(), 30);
+    },
+    onError: (m) => setError({ text: m }),
+  });
+  const dictating = dict.state !== "idle";
 
   useEffect(() => {
     const onScroll = () => {
@@ -188,6 +370,14 @@ export function Assistant() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  // the box grows with the text, up to ~6 lines
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+  }, [input, dictating]);
 
   const toBottom = (smooth = true) => end.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
 
@@ -222,6 +412,7 @@ export function Assistant() {
     })();
     return () => {
       alive = false;
+      abort.current?.abort();
     };
   }, []);
 
@@ -249,7 +440,7 @@ export function Assistant() {
       setTools(r.chat.tools ?? {});
       window.setTimeout(() => toBottom(false), 50);
     } catch (e) {
-      setError((e as Error).message);
+      setError({ text: (e as Error).message });
     } finally {
       setLoading(false);
     }
@@ -261,43 +452,62 @@ export function Assistant() {
   }, [live]);
 
   /** Builds the next user turn: answers any pending tool calls first (the API requires it), then the text. */
-  const nextTurn = (text: string): Msg[] => {
-    const last = msgs.at(-1);
+  const nextTurn = (base: Msg[], text: string): Msg[] => {
+    const last = base.at(-1);
     const pending = last?.role === "assistant" && Array.isArray(last.content) ? (last.content.filter((b) => b.type === "tool_use") as { id: string }[]) : [];
     const results: Block[] = pending.map((t) => ({ type: "tool_result", tool_use_id: t.id, content: tools[t.id] ?? "O cartão foi mostrado ao dono, que ainda não agiu." }));
-    return [...msgs, { role: "user", content: results.length ? [...results, { type: "text", text }] : text }];
+    return [...base, { role: "user", content: results.length ? [...results, { type: "text", text }] : text }];
   };
 
-  const ask = async (text: string) => {
+  const ask = async (text: string, base: Msg[] = msgs) => {
     if (busy || loading) return;
     if (wordCount(text) > MAX_WORDS) {
-      setError(`A mensagem é demasiado longa. Escreve no máximo ${MAX_WORDS} palavras.`);
+      setError({ text: `A mensagem é demasiado longa. Escreve no máximo ${MAX_WORDS} palavras.` });
       return;
     }
+    if (dictating) dict.cancel();
     setError(null);
-    const next = nextTurn(text);
+    const next = nextTurn(base, text);
     setMsgs(next);
     setInput("");
     setBusy(true);
+    setStarted(Date.now());
     stick.current = true;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
     try {
       setLive("");
       // the reply is written in the background (no time limit) and shown as it grows
-      const r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next }, (t) => setLive(t));
+      const r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next }, (t) => !ctrl.signal.aborted && setLive(t), ctrl.signal);
+      if (ctrl.signal.aborted) throw new Error("Cancelado");
       setMsgs((m) => [...m, { role: "assistant", content: r.content as Block[] }]);
     } catch (e) {
-      setError((e as Error).message);
-      setMsgs(msgs); // roll back so the user can retry the same question
-      setInput(text);
+      const stopped = ctrl.signal.aborted;
+      setMsgs(base); // roll back so the user can retry the same question
+      if (stopped) {
+        setInput(text);
+      } else {
+        setError({ text: (e as Error).message, retry: text });
+      }
     } finally {
+      abort.current = null;
       setLive(null);
       setBusy(false);
     }
   };
 
+  const stop = () => abort.current?.abort();
+
+  /** Asks the last question again (drops the last answer). */
+  const retryLast = () => {
+    const lastUser = [...msgs].map((m, i) => [m, i] as const).reverse().find(([m]) => m.role === "user" && userText(m));
+    if (!lastUser) return;
+    void ask(userText(lastUser[0])!, msgs.slice(0, lastUser[1]));
+  };
+
   /** Voice turn: fast synchronous reply (no background job), shared with the chat history. */
   const askVoice = async (text: string): Promise<{ text: string; hasTools: boolean } | null> => {
-    const next = nextTurn(text);
+    const next = nextTurn(msgs, text);
     setMsgs(next);
     try {
       const r = await api.voiceReply(next);
@@ -310,7 +520,7 @@ export function Assistant() {
       return { text: spoken || "Deixei uma proposta no ecrã.", hasTools: content.some((b) => b.type === "tool_use") };
     } catch (e) {
       setMsgs(next.slice(0, -1));
-      setError((e as Error).message);
+      setError({ text: (e as Error).message });
       return { text: (e as Error).message, hasTools: false };
     }
   };
@@ -324,9 +534,19 @@ export function Assistant() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const send = () => {
+    if (input.trim() && !tooLong && !busy) void ask(input.trim());
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (input.trim() && !tooLong) void ask(input.trim());
+    send();
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Enter sends on a computer; on the phone Enter makes a new line and the button sends
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !coarse()) {
+      e.preventDefault();
+      send();
+    }
   };
   const reset = () => {
     if (busy) return;
@@ -341,6 +561,7 @@ export function Assistant() {
   function ToolCard({ block }: { block: Extract<Block, { type: "tool_use" }> }) {
     const state = tools[block.id];
     const i = block.input;
+    if (PERSONAL_TOOLS.includes(block.name)) return <PersonalToolCard name={block.name} input={i} state={state} mark={(o) => mark(block.id, o)} />;
     if (block.name === "draft_whatsapp") {
       return (
         <div className="mt-3 rounded-[20px] bg-leaf-soft p-3">
@@ -364,7 +585,7 @@ export function Assistant() {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(i.date)) && String(i.date) <= today() ? String(i.date) : today();
       return (
         <div className="mt-3 rounded-[20px] bg-lime-soft p-3">
-          <p className="text-xs font-semibold text-forest">Registar pagamento?</p>
+          <p className="text-xs font-bold tracking-wide text-forest uppercase">Registar pagamento do empréstimo?</p>
           {loan && client ? (
             <p className="mt-1 font-bold">
               <Money cents={cents} className="font-bold" /> de {client.client.name} · {PAYMENT_METHODS[method]} · {formatDate(date)}
@@ -403,7 +624,7 @@ export function Assistant() {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(i.date)) ? String(i.date) : today();
       return (
         <div className="mt-3 rounded-[20px] bg-coral-soft p-3">
-          <p className="text-xs font-semibold text-coral-dark">Registar despesa?</p>
+          <p className="text-xs font-bold tracking-wide text-coral-dark uppercase">Despesa do negócio de empréstimos?</p>
           <p className="mt-1 font-bold">
             <Money cents={cents} className="font-bold" /> · {EXPENSE_CATEGORIES[cat]} · {String(i.description)} · {formatDate(date)}
           </p>
@@ -443,6 +664,8 @@ export function Assistant() {
     );
   }
 
+  const lastAiIdx = msgs.reduce((acc, m, i) => (m.role === "assistant" ? i : acc), -1);
+
   return (
     <div className="mx-auto flex max-w-3xl flex-col">
       {/* stays at the top while scrolling, so the call button is always one tap away */}
@@ -453,7 +676,7 @@ export function Assistant() {
           </IconBadge>
           <div className="min-w-0">
             <h1 className="text-xl leading-tight font-bold">Assistente</h1>
-            <p className="truncate text-sm text-muted">{msgs.length ? titleOf(msgs) : "As tuas finanças, ao teu lado"}</p>
+            <p className="truncate text-sm text-muted">{busy ? "A trabalhar…" : msgs.length ? titleOf(msgs) : "O teu dinheiro, ao teu lado"}</p>
           </div>
         </div>
         <div className="flex shrink-0 gap-1.5">
@@ -473,36 +696,26 @@ export function Assistant() {
         </div>
       </div>
 
-      <div className="flex-1 space-y-4 pb-4">
+      <div className="flex-1 space-y-5 pb-4">
         {loading && <p className="py-10 text-center text-sm text-muted">A abrir a conversa…</p>}
-        {!loading && msgs.length === 0 && voice.tts && (
-          <button type="button" onClick={() => setVoiceOpen(true)} className="hero relative flex w-full items-center gap-4 overflow-hidden p-5 text-left transition active:scale-[0.99]">
-            <span className="absolute -top-10 -right-6 size-40 rounded-full bg-lime/25 blur-3xl" aria-hidden />
-            <span className="relative grid size-14 shrink-0 place-items-center rounded-full bg-lime text-forest">
-              <span className="absolute inset-0 animate-ping rounded-full bg-lime/40 [animation-duration:2.4s]" />
-              <Mic className="relative size-6" />
-            </span>
-            <span className="relative min-w-0 flex-1">
-              <span className="block text-lg font-bold">Fala com o teu assistente</span>
-              <span className="block text-sm text-white/70">Pergunta em voz alta e ouve a resposta, como numa chamada.</span>
-            </span>
-            <span className="relative flex items-end gap-1" aria-hidden>
-              {[10, 18, 12, 22, 14].map((h, i) => (
-                <span key={i} className="w-1 animate-pulse rounded-full bg-lime" style={{ height: h, animationDelay: `${i * 0.15}s` }} />
-              ))}
-            </span>
-          </button>
-        )}
         {!loading && msgs.length === 0 && (
-          <div className="card flex flex-col items-center gap-4 p-6 text-center">
+          <div className="flex flex-col items-center gap-4 px-2 pt-4 text-center">
             <StateIcon kind="ai"><AssistantIcon /></StateIcon>
-            <p className="text-lg font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
-            <Button tone="grape" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} disabled={busy}>
-              <Sun className="size-4" /> Resumo do dia
-            </Button>
-            <div className="flex flex-wrap justify-center gap-2">
+            <div>
+              <p className="text-xl font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
+              <p className="mt-1 text-sm text-muted">Diga ou escreva o que gastou, recebeu ou quer saber. Eu registo nas carteiras depois de confirmar.</p>
+            </div>
+            <div className="grid w-full gap-2 sm:grid-cols-2">
+              <button type="button" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} className="flex items-center gap-3 rounded-[20px] bg-forest p-3.5 text-left font-semibold text-white">
+                <Sun className="size-5 shrink-0 text-lime" /> Resumo do dia
+              </button>
+              {voice.tts && (
+                <button type="button" onClick={() => setVoiceOpen(true)} className="flex items-center gap-3 rounded-[20px] bg-lime p-3.5 text-left font-semibold text-forest">
+                  <Phone className="size-5 shrink-0" /> Falar por chamada
+                </button>
+              )}
               {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" onClick={() => ask(s)} className="rounded-full bg-[#f0eee8] px-3.5 py-2 text-sm font-semibold hover:bg-lime-soft">
+                <button key={s} type="button" onClick={() => ask(s)} className="rounded-[20px] bg-white p-3.5 text-left text-sm font-semibold shadow-sm transition hover:bg-lime-soft">
                   {s}
                 </button>
               ))}
@@ -512,85 +725,139 @@ export function Assistant() {
 
         {msgs.map((m, idx) => {
           if (m.role === "user") {
-            const text = typeof m.content === "string" ? m.content : (m.content.find((b) => b.type === "text") as { text?: string } | undefined)?.text;
-            return text ? (
-              <Bubble key={idx} who="user">
-                {text}
-              </Bubble>
-            ) : null;
+            const text = userText(m);
+            return text ? <UserBubble key={idx}>{text}</UserBubble> : null;
           }
           const blocks = Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }];
           const texts = blocks.filter((b) => b.type === "text") as { text: string }[];
           const uses = blocks.filter((b) => b.type === "tool_use") as Extract<Block, { type: "tool_use" }>[];
           if (!texts.length && !uses.length) return null;
+          const all = texts.map((t) => t.text).join("\n\n");
           return (
-            <motion.div key={idx} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-              <Bubble who="ai">
+            <motion.div key={idx} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+              <AiRow
+                actions={
+                  all.trim() ? (
+                    <>
+                      <CopyButton text={all} />
+                      {idx === lastAiIdx && !busy && (
+                        <MiniAction label="Gerar outra resposta" onClick={retryLast}>
+                          <RotateCcw /> Repetir
+                        </MiniAction>
+                      )}
+                    </>
+                  ) : undefined
+                }
+              >
                 {texts.map((t, j) => (
                   <Rich key={j} text={t.text} />
                 ))}
                 {uses.map((u) => (
                   <ToolCard key={u.id} block={u} />
                 ))}
-              </Bubble>
+              </AiRow>
             </motion.div>
           );
         })}
 
-        {busy && live && (
-          <Bubble who="ai">
-            <Rich text={live} />
-            <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 animate-pulse rounded-full bg-leaf" aria-hidden />
-          </Bubble>
-        )}
-        {busy && !live && (
-          <div className="flex items-end gap-2" aria-live="polite">
-            <IconBadge tone="dark" size={34}>
-              <AssistantIcon />
-            </IconBadge>
-            <div className="card flex gap-1.5 rounded-[24px] rounded-bl-md px-5 py-4">
-              {[0, 1, 2].map((i) => (
-                <motion.span key={i} className="size-2.5 rounded-full bg-forest" animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }} />
-              ))}
-              <span className="sr-only">A pensar…</span>
-            </div>
-          </div>
-        )}
+        {busy && <Working live={live} started={started} onStop={stop} />}
         {error && (
-          <div className="flex items-center gap-3 rounded-2xl bg-coral-soft p-3 font-bold text-coral-dark">
-            <AlertCircle className="size-5 shrink-0" /> {error}
+          <div className="flex flex-wrap items-center gap-3 rounded-[20px] bg-coral-soft p-3 text-coral-dark">
+            <AlertCircle className="size-5 shrink-0" />
+            <span className="min-w-0 flex-1 font-semibold">{error.text}</span>
+            {error.retry && (
+              <Button small tone="white" onClick={() => void ask(error.retry!)}>
+                <RotateCcw className="size-4" /> Tentar outra vez
+              </Button>
+            )}
+            <button type="button" aria-label="Fechar" onClick={() => setError(null)} className="grid size-8 place-items-center rounded-full hover:bg-white/60">
+              <X className="size-4" />
+            </button>
           </div>
         )}
         <div ref={end} />
       </div>
 
-      {words > MAX_WORDS * 0.8 && (
-        <p className={`sticky bottom-[9.5rem] mb-1 self-end rounded-full px-3 py-1 text-xs font-semibold lg:bottom-20 ${tooLong ? "bg-coral-soft text-coral-dark" : "bg-white text-muted"}`}>
-          {words}/{MAX_WORDS} palavras{tooLong ? " — encurta a mensagem" : ""}
-        </p>
-      )}
-      <form onSubmit={submit} className="sticky bottom-28 flex gap-2 rounded-full bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.25)] lg:bottom-4">
-        <input className="min-w-0 flex-1 rounded-full px-4 font-medium outline-none" placeholder="Escreve uma pergunta…" value={input} onChange={(e) => {
-            setInput(e.target.value);
-            stick.current = true;
-          }}
-          onFocus={() => {
-            stick.current = true;
-            // wait for the phone keyboard to open, then keep the latest messages visible
-            window.setTimeout(() => toBottom(), 300);
-          }}
-          disabled={busy || loading}
-          maxLength={1800}
-          aria-label="Mensagem para o assistente"
-        />
-        {voice.tts && !input.trim() ? (
-          <Button tone="sky" small onClick={() => setVoiceOpen(true)} aria-label="Conversa por voz">
-            <Mic className="size-5" />
-          </Button>
+      <form onSubmit={submit} className="sticky bottom-28 z-10 rounded-[28px] bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.3)] lg:bottom-4">
+        {dictating ? (
+          <div className="flex items-center gap-2" aria-live="polite">
+            <button type="button" onClick={dict.cancel} aria-label="Cancelar ditado" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-muted">
+              <X className="size-5" />
+            </button>
+            <div className="min-w-0 flex-1 px-1">
+              <div className="flex items-center gap-2">
+                <span className="relative flex size-2.5">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-coral/60" />
+                  <span className="relative size-2.5 rounded-full bg-coral" />
+                </span>
+                <span className="text-sm font-semibold">
+                  {dict.state === "transcribing" ? "A transcrever…" : dict.state === "starting" ? "A ligar o microfone…" : `A ouvir · ${fmtSecs(dict.seconds)}`}
+                </span>
+                {dict.state === "listening" && <Bars level={dict.level} live={dict.live} />}
+              </div>
+              <p className={`mt-0.5 line-clamp-3 text-[0.95rem] ${dict.interim ? "text-ink" : "text-muted"}`}>
+                {dict.interim || (dict.live ? "Fale à vontade, as palavras aparecem aqui." : dict.state === "transcribing" ? "Só um momento…" : "Fale e toque ✓ quando terminar.")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={dict.stop}
+              disabled={dict.state !== "listening"}
+              aria-label="Terminar ditado"
+              className="grid size-11 shrink-0 place-items-center rounded-full bg-forest text-lime disabled:opacity-50"
+            >
+              <Check className="size-5" strokeWidth={3} />
+            </button>
+          </div>
         ) : (
-          <Button type="submit" tone="grape" small disabled={busy || !input.trim() || tooLong} aria-label="Enviar">
-            <Send className="size-5" strokeWidth={3} />
-          </Button>
+          <>
+            <textarea
+              ref={box}
+              rows={1}
+              className="block max-h-[168px] w-full resize-none bg-transparent px-3 pt-2 pb-1 font-medium outline-none placeholder:text-muted/80"
+              placeholder={busy ? "A responder…" : "Pergunte ou diga o que gastou…"}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                stick.current = true;
+              }}
+              onKeyDown={onKey}
+              onFocus={() => {
+                stick.current = true;
+                // wait for the phone keyboard to open, then keep the latest messages visible
+                window.setTimeout(() => toBottom(), 300);
+              }}
+              disabled={loading}
+              maxLength={1800}
+              aria-label="Mensagem para o assistente"
+            />
+            <div className="flex items-center justify-between gap-2 pl-1">
+              <span className={`px-2 text-xs font-semibold ${tooLong ? "text-coral-dark" : "text-muted"}`}>
+                {words > MAX_WORDS * 0.8 ? `${words}/${MAX_WORDS} palavras${tooLong ? " — encurte" : ""}` : ""}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {dict.supported && (
+                  <button type="button" onClick={dict.start} disabled={busy} aria-label="Ditar mensagem" title="Ditar" className="grid size-10 place-items-center rounded-full text-forest transition hover:bg-[#f0eee8] disabled:opacity-40">
+                    <Mic className="size-5" />
+                  </button>
+                )}
+                {busy ? (
+                  <button type="button" onClick={stop} aria-label="Parar resposta" className="grid size-10 place-items-center rounded-full bg-ink text-white">
+                    <Square className="size-4 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!input.trim() || tooLong || loading}
+                    aria-label="Enviar"
+                    className="grid size-10 place-items-center rounded-full bg-forest text-lime transition disabled:bg-[#e6e4dd] disabled:text-muted"
+                  >
+                    <ArrowUp className="size-5" strokeWidth={2.6} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
         )}
       </form>
       <HistorySheet open={history} onClose={() => setHistory(false)} current={chatId} onPick={(id) => void openChat(id)} onNew={reset} />
@@ -599,4 +866,8 @@ export function Assistant() {
       </AnimatePresence>
     </div>
   );
+}
+
+function userText(m: Msg): string | undefined {
+  return typeof m.content === "string" ? m.content : (m.content.find((b) => b.type === "text") as { text?: string } | undefined)?.text;
 }

@@ -1,4 +1,5 @@
 -- OurCoin — cole isto no Supabase: SQL Editor → New query → Run
+-- Pode correr mais de uma vez: só cria o que falta.
 
 -- ───────────── Contas ─────────────
 
@@ -126,6 +127,124 @@ create table if not exists ai_jobs (
   created_at timestamptz not null default now()
 );
 
+create table if not exists reminders (
+  id           text primary key,
+  account_id   text references accounts(id) on delete cascade,
+  title        text not null,
+  message      text not null default '',
+  phone        text,
+  client_id    text,
+  loan_id      text,
+  date         date not null,
+  time         text,
+  repeat_every text not null default 'nunca',
+  kind         text,
+  last_sent_at timestamptz,
+  done_at      timestamptz,
+  created_at   timestamptz not null default now()
+);
+create index if not exists reminders_account_idx on reminders (account_id, date);
+
+-- ───────────── Finanças pessoais ─────────────
+
+-- carteiras: dinheiro em mão, M-Pesa, banco, empresa… (o total é a soma das carteiras)
+create table if not exists wallets (
+  id              text primary key,
+  account_id      text references accounts(id) on delete cascade,
+  name            text not null,
+  kind            text not null default 'outro',
+  initial_balance bigint not null default 0,
+  color           text,
+  archived        boolean,
+  created_at      timestamptz not null default now()
+);
+
+-- campos de despesa (e de receita), com limite mensal opcional
+create table if not exists categories (
+  id         text primary key,
+  account_id text references accounts(id) on delete cascade,
+  name       text not null,
+  kind       text not null default 'despesa',
+  budget     bigint,
+  icon       text,
+  created_at timestamptz not null default now()
+);
+
+-- pessoas de quem se recebe ou a quem se dá dinheiro
+create table if not exists people (
+  id         text primary key,
+  account_id text references accounts(id) on delete cascade,
+  name       text not null,
+  phone      text,
+  relation   text,
+  notes      text,
+  created_at timestamptz not null default now()
+);
+
+-- despesas fixas mensais (renda, luz, propinas…)
+create table if not exists bills (
+  id          text primary key,
+  account_id  text references accounts(id) on delete cascade,
+  name        text not null,
+  amount      bigint not null,
+  day         int not null,
+  category_id text,
+  wallet_id   text,
+  person_id   text,
+  active      boolean not null default true,
+  notes       text,
+  created_at  timestamptz not null default now()
+);
+
+-- rendimentos regulares: salário, comissões, rendas…
+create table if not exists incomes (
+  id         text primary key,
+  account_id text references accounts(id) on delete cascade,
+  name       text not null,
+  kind       text not null default 'outro',
+  amount     bigint not null default 0,
+  day        int,
+  wallet_id  text,
+  person_id  text,
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- movimentos das carteiras: despesa, receita ou transferência (valores em centavos)
+create table if not exists transactions (
+  id           text primary key,
+  account_id   text references accounts(id) on delete cascade,
+  date         date not null,
+  kind         text not null,
+  amount       bigint not null check (amount > 0),
+  wallet_id    text not null,
+  to_wallet_id text,
+  category_id  text,
+  person_id    text,
+  bill_id      text,
+  income_id    text,
+  note         text,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists wallets_account_idx      on wallets (account_id);
+create index if not exists categories_account_idx   on categories (account_id);
+create index if not exists people_account_idx       on people (account_id);
+create index if not exists bills_account_idx        on bills (account_id);
+create index if not exists incomes_account_idx      on incomes (account_id);
+create index if not exists transactions_account_idx on transactions (account_id, date);
+
+create table if not exists chats (
+  id         text primary key,
+  account_id text not null references accounts(id) on delete cascade,
+  title      text not null,
+  messages   jsonb not null default '[]',
+  tools      jsonb not null default '{}',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists chats_account_idx on chats (account_id, updated_at desc);
+
 -- dono de cada linha (também acrescenta a coluna em bases criadas pela versão anterior)
 alter table collectors   add column if not exists account_id text references accounts(id) on delete cascade;
 alter table clients      add column if not exists account_id text references accounts(id) on delete cascade;
@@ -162,6 +281,14 @@ alter table payments         enable row level security;
 alter table expenses         enable row level security;
 alter table cash_entries     enable row level security;
 alter table ai_jobs          enable row level security;
+alter table reminders        enable row level security;
+alter table chats            enable row level security;
+alter table wallets          enable row level security;
+alter table categories       enable row level security;
+alter table people           enable row level security;
+alter table bills            enable row level security;
+alter table incomes          enable row level security;
+alter table transactions     enable row level security;
 
 -- ───────────── Consultas prontas (para ver os dados no painel do Supabase) ─────────────
 

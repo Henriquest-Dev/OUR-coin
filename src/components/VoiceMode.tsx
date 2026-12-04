@@ -9,11 +9,11 @@ interface SRResult {
   isFinal: boolean;
   0: { transcript: string };
 }
-interface SREvent {
+export interface SREvent {
   resultIndex: number;
   results: ArrayLike<SRResult>;
 }
-interface Recognizer {
+export interface Recognizer {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -27,7 +27,7 @@ interface Recognizer {
   abort(): void;
 }
 type RecognizerCtor = new () => Recognizer;
-const getRecognizer = (): RecognizerCtor | undefined =>
+export const getRecognizer = (): RecognizerCtor | undefined =>
   typeof window === "undefined" ? undefined : ((window as unknown as { SpeechRecognition?: RecognizerCtor; webkitSpeechRecognition?: RecognizerCtor }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: RecognizerCtor }).webkitSpeechRecognition);
 
 export type Gender = "feminina" | "masculina";
@@ -58,7 +58,7 @@ export function sentences(text: string): string[] {
 }
 
 /* ── WAV encoding for the server-side transcription fallback ── */
-async function blobToWavBase64(blob: Blob): Promise<string> {
+export async function blobToWavBase64(blob: Blob): Promise<string> {
   const ctx = new AudioContext();
   const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
   const rate = 16000;

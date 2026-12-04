@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { BarChart3, Banknote, Bell, BookOpen, Home, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "lucide-react";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { notify, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
@@ -10,17 +10,35 @@ import { auth } from "../lib/api.ts";
 import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
 export { BrandMark };
 
-const NAV = [
-  { to: "/", label: "Início", icon: Home, end: true },
-  { to: "/clientes", label: "Clientes", icon: Users },
-  { to: "/emprestimos", label: "Empréstimos", icon: BookOpen },
-  { to: "/lembretes", label: "Lembretes", icon: Bell },
-  { to: "/caixa", label: "Caixa", icon: Wallet },
-  { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
-  { to: "/equipa", label: "Equipa", icon: UsersRound },
-  { to: "/assistente", label: "Assistente", icon: AssistantIcon, ai: true },
-  { to: "/definicoes", label: "Definições", icon: Settings },
+type NavItem = { to: string; label: string; icon: typeof Home | typeof AssistantIcon; end?: boolean; ai?: boolean };
+
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Finanças",
+    items: [
+      { to: "/", label: "Início", icon: Home, end: true },
+      { to: "/carteiras", label: "Carteiras", icon: Wallet },
+      { to: "/despesas", label: "Despesas", icon: Receipt },
+      { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
+      { to: "/pessoas", label: "Pessoas", icon: Contact },
+      { to: "/lembretes", label: "Lembretes", icon: Bell },
+      { to: "/assistente", label: "Assistente", icon: AssistantIcon, ai: true },
+    ],
+  },
+  {
+    title: "Empréstimos",
+    items: [
+      { to: "/cobrancas", label: "Painel", icon: LayoutDashboard },
+      { to: "/clientes", label: "Clientes", icon: Users },
+      { to: "/emprestimos", label: "Empréstimos", icon: BookOpen },
+      { to: "/caixa", label: "Caixa", icon: HandCoins },
+      { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
+      { to: "/equipa", label: "Equipa", icon: UsersRound },
+    ],
+  },
 ];
+const SETTINGS: NavItem = { to: "/definicoes", label: "Definições", icon: Settings };
+const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS];
 
 export function logout() {
   auth.set(null);
@@ -30,41 +48,60 @@ export function logout() {
 function ActionMenu({ onClose }: { onClose: () => void }) {
   const quick = useQuick();
   const nav = useNavigate();
-  const items: { label: string; sub: string; icon: ReactNode; run: () => void }[] = [
-    { label: "Recebi um pagamento", sub: "Registar e enviar recibo", icon: <HandCoins />, run: () => quick.open("payment") },
-    { label: "Novo empréstimo", sub: "Em 4 passos", icon: <Banknote />, run: () => nav("/emprestimos/novo") },
-    { label: "Novo cliente", sub: "Ficha completa", icon: <UserPlus />, run: () => quick.open("client") },
-    { label: "Despesa", sub: "Transporte, crédito, salários…", icon: <Receipt />, run: () => quick.open("expense") },
-    { label: "Movimento de caixa", sub: "Pôr ou tirar dinheiro", icon: <Wallet />, run: () => quick.open("cash") },
-    { label: "Lembrete", sub: "Cobrança, conta a pagar, mensagem", icon: <Bell />, run: () => quick.open("reminder") },
-    { label: "Mensagem WhatsApp", sub: "Para qualquer número", icon: <MessageCircle />, run: () => quick.open("whatsapp") },
+  const groups: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
+    {
+      title: "O meu dinheiro",
+      items: [
+        { label: "Despesa", sub: "Gastei dinheiro", icon: <ArrowUpRight />, run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }), lime: true },
+        { label: "Receita", sub: "Entrou dinheiro", icon: <ArrowDownLeft />, run: () => quick.open("txn", { txnPreset: { kind: "receita" } }) },
+        { label: "Transferência", sub: "Entre carteiras", icon: <ArrowLeftRight />, run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }) },
+        { label: "Despesa fixa", sub: "Renda, luz, escola…", icon: <CalendarClock />, run: () => quick.open("bill") },
+        { label: "Lembrete", sub: "Conta a pagar, cobrança, mensagem", icon: <Bell />, run: () => quick.open("reminder") },
+        { label: "Mensagem WhatsApp", sub: "Para qualquer número", icon: <MessageCircle />, run: () => quick.open("whatsapp") },
+      ],
+    },
+    {
+      title: "Empréstimos",
+      items: [
+        { label: "Recebi um pagamento", sub: "De um cliente, com recibo", icon: <HandCoins />, run: () => quick.open("payment") },
+        { label: "Novo empréstimo", sub: "Em 4 passos", icon: <Banknote />, run: () => nav("/emprestimos/novo") },
+        { label: "Novo cliente", sub: "Ficha completa", icon: <UserPlus />, run: () => quick.open("client") },
+        { label: "Despesa do negócio", sub: "Transporte, crédito, salários…", icon: <Receipt />, run: () => quick.open("expense") },
+        { label: "Movimento de caixa", sub: "Pôr ou tirar dinheiro do negócio", icon: <Wallet />, run: () => quick.open("cash") },
+      ],
+    },
   ];
   return (
     <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]" onClick={onClose} />
       <motion.div
-        className="absolute inset-x-3 bottom-28 mx-auto max-w-sm rounded-[28px] bg-white p-2 shadow-2xl lg:inset-x-auto lg:top-20 lg:right-8 lg:bottom-auto lg:w-96"
+        className="absolute inset-x-3 bottom-28 mx-auto max-h-[calc(100dvh-9rem)] max-w-sm overflow-y-auto overscroll-contain rounded-[28px] bg-white p-2 shadow-2xl lg:max-h-[calc(100dvh-7rem)] lg:inset-x-auto lg:top-20 lg:right-8 lg:bottom-auto lg:w-96"
         initial={{ y: 24, opacity: 0, scale: 0.97 }}
         animate={{ y: 0, opacity: 1, scale: 1 }}
         exit={{ y: 24, opacity: 0 }}
         transition={{ type: "spring", stiffness: 420, damping: 32 }}
       >
-        {items.map((it, i) => (
-          <button
-            key={it.label}
-            type="button"
-            onClick={() => {
-              onClose();
-              it.run();
-            }}
-            className="flex w-full items-center gap-3.5 rounded-[22px] p-3 text-left transition hover:bg-[#f4f3ee]"
-          >
-            <span className={`grid size-11 shrink-0 place-items-center rounded-full [&>svg]:size-5 ${i === 0 ? "bg-lime text-forest" : "bg-[#f0eee8] text-forest"}`}>{it.icon}</span>
-            <span className="min-w-0">
-              <span className="block font-semibold">{it.label}</span>
-              <span className="block text-sm text-muted">{it.sub}</span>
-            </span>
-          </button>
+        {groups.map((g) => (
+          <div key={g.title}>
+            <p className="px-3 pt-2 pb-1 text-xs font-bold tracking-wide text-muted uppercase">{g.title}</p>
+            {g.items.map((it) => (
+              <button
+                key={it.label}
+                type="button"
+                onClick={() => {
+                  onClose();
+                  it.run();
+                }}
+                className="flex w-full items-center gap-3 rounded-[20px] px-3 py-2 text-left transition hover:bg-[#f4f3ee]"
+              >
+                <span className={`grid size-10 shrink-0 place-items-center rounded-full [&>svg]:size-5 ${it.lime ? "bg-lime text-forest" : "bg-[#f0eee8] text-forest"}`}>{it.icon}</span>
+                <span className="min-w-0">
+                  <span className="block font-semibold leading-tight">{it.label}</span>
+                  <span className="block truncate text-[0.82rem] text-muted">{it.sub}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         ))}
       </motion.div>
     </motion.div>
@@ -115,32 +152,37 @@ export function Layout() {
     <div className="min-h-dvh lg:pl-[17rem]">
       {/* desktop sidebar */}
       <aside className="fixed inset-y-3 left-3 z-30 hidden w-64 flex-col rounded-[28px] bg-white p-4 shadow-[0_8px_30px_-16px_rgb(15_26_21/0.18)] lg:flex">
-        <div className="mb-7 flex items-center gap-3 px-2 pt-1">
+        <div className="mb-5 flex items-center gap-3 px-2 pt-1">
           <BrandMark size={40} />
           <div className="min-w-0">
             <p className="text-lg leading-none"><Wordmark /></p>
-            <p className="mt-1 truncate text-xs text-muted">{db.settings.businessName}</p>
+            <p className="mt-1 truncate text-xs text-muted">{db.settings.businessName || db.settings.ownerName || "Finanças pessoais"}</p>
           </div>
         </div>
-        <nav aria-label="Principal" className="flex flex-1 flex-col gap-1">
-          {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.end}
-              className={({ isActive }) => `flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition ${isActive ? "bg-forest text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <n.icon className={`size-[1.15rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
-                  <span className="flex-1">{n.label}</span>
-                  {n.to === "/lembretes" && dueCount > 0 && <span className={`grid min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${isActive ? "bg-lime text-forest" : "bg-coral text-white"}`}>{dueCount}</span>}
-                </>
-              )}
-            </NavLink>
+        <nav aria-label="Principal" className="-mx-1 flex flex-1 flex-col gap-0.5 overflow-y-auto px-1">
+          {[...NAV_GROUPS, { title: "", items: [SETTINGS] }].map((g) => (
+            <div key={g.title || "conta"} className={g.title ? "mb-2" : "mt-auto"}>
+              {g.title && <p className="px-4 pb-1 text-[0.7rem] font-bold tracking-wider text-muted/80 uppercase">{g.title}</p>}
+              {g.items.map((n) => (
+                <NavLink
+                  key={n.to}
+                  to={n.to}
+                  end={n.end}
+                  className={({ isActive }) => `flex items-center gap-3 rounded-full px-4 py-2 text-[0.9rem] font-semibold transition ${isActive ? "bg-forest text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
+                >
+                  {({ isActive }) => (
+                    <>
+                      <n.icon className={`size-[1.1rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
+                      <span className="flex-1">{n.label}</span>
+                      {n.to === "/lembretes" && dueCount > 0 && <span className={`grid min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${isActive ? "bg-lime text-forest" : "bg-coral text-white"}`}>{dueCount}</span>}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
-        <button type="button" onClick={() => setMenu(true)} className="btn mb-2 bg-lime text-forest">
+        <button type="button" onClick={() => setMenu(true)} className="btn mt-2 mb-1 bg-lime text-forest">
           <Plus className="size-5" strokeWidth={2.6} /> Registar
         </button>
         <button type="button" onClick={logout} className="flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold text-muted hover:bg-[#f4f3ee]">
@@ -158,7 +200,7 @@ export function Layout() {
       <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
         <div className="flex w-full max-w-sm items-center justify-between rounded-full bg-[#101a15] p-2 shadow-[0_14px_40px_-10px_rgb(15_26_21/0.55)]">
           <Tab to="/" icon={Home} label="Início" end />
-          <Tab to="/clientes" icon={Users} label="Clientes" />
+          <Tab to="/carteiras" icon={Wallet} label="Carteiras" />
           <button
             type="button"
             aria-label="Registar"
@@ -191,4 +233,4 @@ function Tab({ to, icon: Icon, label, end, badge = 0 }: { to: string; icon: type
   );
 }
 
-export { NAV };
+export { NAV, NAV_GROUPS, SETTINGS };

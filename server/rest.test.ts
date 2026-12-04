@@ -19,7 +19,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("rest storage (gateway function)", () => {
   it("accounts, isolation, full flow, concurrency, jobs, wrong token", async () => {
     const admin = postgres(url!, { max: 4, onnotice: () => {} });
-    await admin.unsafe("drop table if exists chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, account_secrets, app_config, app_secret, account_settings, account_meta, accounts cascade");
+    await admin.unsafe("drop table if exists transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, account_secrets, app_config, app_secret, account_settings, account_meta, accounts cascade");
     await admin.unsafe(`do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
       do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
       do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;`);
@@ -87,6 +87,25 @@ describe.skipIf(!url)("rest storage (gateway function)", () => {
     expect((await store.forAccount(accA).getJob("job-1"))?.result).toEqual({ content: [] });
     expect(await store.forAccount("someone-else").getJob("job-1")).toBeNull();
     expect(await store.getSecret()).toBe(await store.getSecret());
+
+    // personal finance tables
+    const w = await call("/mutate", { op: "wallet.upsert", data: { name: "BCI", kind: "banco", initialBalance: 500000 } }, ta);
+    const cat = (await call("/db", undefined, ta)).data.db.categories.find((x: { name: string }) => x.name === "Transporte").id;
+    await call("/mutate", { op: "category.upsert", data: { id: cat, name: "Transporte", kind: "despesa", budget: 100000 } }, ta);
+    await call("/mutate", { op: "txn.upsert", data: { kind: "despesa", date: "2026-12-01", amount: 2500, walletId: w.data.id, categoryId: cat, note: "chapa" } }, ta);
+    const bill = await call("/mutate", { op: "bill.upsert", data: { name: "Luz", amount: 150000, day: 5, walletId: w.data.id } }, ta);
+    await call("/mutate", { op: "bill.pay", data: { id: bill.data.id, date: "2026-12-05" } }, ta);
+    await call("/mutate", { op: "income.upsert", data: { name: "Salário", kind: "salario", amount: 2000000, day: 25 } }, ta);
+    await call("/mutate", { op: "person.upsert", data: { name: "Mana", phone: "84 111 2222" } }, ta);
+    const fresh = (await restStorage(execWith(token)).forAccount(accA).readDb()).db;
+    expect(fresh.wallets).toHaveLength(4);
+    expect(fresh.wallets.find((x) => x.name === "BCI")).toMatchObject({ initialBalance: 500000, kind: "banco" });
+    expect(fresh.categories.find((x) => x.id === cat)?.budget).toBe(100000);
+    expect(fresh.txns).toHaveLength(2);
+    expect(fresh.txns.find((t) => t.note === "chapa")).toMatchObject({ amount: 2500, date: "2026-12-01", categoryId: cat });
+    expect(fresh.bills[0]).toMatchObject({ day: 5, amount: 150000, active: true });
+    expect(fresh.incomes[0]).toMatchObject({ kind: "salario", day: 25 });
+    expect(fresh.people[0].phone).toBe("258841112222");
 
     // conversation history
     const chat = { id: "chat-1", title: "Lucro", messages: [{ role: "user", content: "olá" }], tools: { t1: "ok" }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };

@@ -16,7 +16,7 @@ describe.skipIf(!url)("postgres storage", () => {
   it("accounts, isolation, full flow, concurrency, import, legacy claim", async () => {
     const admin = postgres(url!, { max: 1, onnotice: () => {} });
     await admin.unsafe(
-      "drop table if exists chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, accounts cascade",
+      "drop table if exists transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, accounts cascade",
     );
     // a database left by the single-owner version, with one client and its settings
     await admin.unsafe(`

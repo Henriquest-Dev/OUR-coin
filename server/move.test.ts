@@ -14,7 +14,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("move data to PostgreSQL", () => {
   it("keeps accounts, passwords, sessions and business data", async () => {
     const admin = postgres(url!, { max: 1, onnotice: () => {} });
-    await admin.unsafe("drop table if exists ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, account_secrets, app_config, app_secret, accounts cascade");
+    await admin.unsafe("drop table if exists transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, account_secrets, app_config, app_secret, accounts cascade");
     await admin.end();
 
     const from = await fileStorage(mkdtempSync(join(tmpdir(), "ourcoin-")));
