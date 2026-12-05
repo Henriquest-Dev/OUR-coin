@@ -472,8 +472,50 @@ function cleanText(t: string, voice: boolean): string {
 
 export class AiError extends Error {}
 
-async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal, retried = false): Promise<Response> {
-  if (!cfg.apiKey) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
+/*
+ * When the main models cannot answer (busy, down, or the free daily allowance is used up), the same request
+ * goes to the next group of models. Nemotron stays first; the person never sees the switch.
+ */
+const FREE_BACKUP = ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"];
+const PAID_BACKUP = ["qwen/qwen3.7-flash", "openai/gpt-oss-120b", "deepseek/deepseek-v4.1-flash-1017"];
+
+/** The groups of models to try after the one in `body`, in order (each one at most 3 models). */
+export function backupTiers(body: unknown, dailyUsedUp = false): unknown[] {
+  const b = body as { model?: string; models?: string[] };
+  const first = b.models ?? (b.model ? [b.model] : []);
+  if (!first.length) return [];
+  const paidSame = [...new Set(first.map((m) => m.replace(/:free$/, "")))];
+  const tiers: string[][] = [];
+  if (!dailyUsedUp && first.some((m) => m.endsWith(":free"))) tiers.push(FREE_BACKUP);
+  if (paidSame.join() !== first.join()) tiers.push(paidSame.slice(0, 3));
+  tiers.push(PAID_BACKUP);
+  const { model: _drop, ...rest } = b;
+  void _drop;
+  return tiers.map((models) => ({ ...rest, models }));
+}
+
+async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  // chat answers can move to backup models; voice keeps its own model
+  let queue = path === "/chat/completions" ? [body, ...backupTiers(body)] : [body];
+  let dailyUsedUp = false;
+  let last: AiError | null = null;
+  while (queue.length) {
+    const r = await tryOnce(cfg, path, queue.shift(), signal);
+    if (r instanceof Response) return r;
+    last = r.error;
+    if (!r.next || signal?.aborted) break;
+    if (r.dailyUsedUp && !dailyUsedUp && path === "/chat/completions") {
+      // the free allowance is gone: the other free models would fail too, go to the paid ones
+      dailyUsedUp = true;
+      queue = backupTiers(body, true);
+    }
+  }
+  throw last ?? new AiError("O assistente não conseguiu responder. Tenta outra vez.");
+}
+
+/** One call. A Response when it worked; otherwise the error and whether another model may help. */
+async function tryOnce(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Response | { error: AiError; next: boolean; dailyUsedUp?: boolean }> {
+  if (!cfg.apiKey) return { error: new AiError("O assistente não está disponível de momento. Tenta mais tarde."), next: false };
   let res: Response;
   try {
     res = await fetch(`${OPENROUTER}${path}`, {
@@ -488,26 +530,24 @@ async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: A
       signal,
     });
   } catch {
-    throw new AiError("Não foi possível contactar o assistente. Verifica a ligação e tenta outra vez.");
+    if (signal?.aborted) return { error: new AiError("Pedido cancelado."), next: false };
+    return { error: new AiError("Não foi possível contactar o assistente. Verifica a ligação e tenta outra vez."), next: true };
   }
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-    const m = err.error?.message ?? "";
-    console.error("assistant upstream error", res.status, m);
-    if (res.status === 401 || res.status === 402) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
-    if (res.status === 429) {
-      // the free daily allowance is used up: waiting a minute will not help
-      if (/per-day|per day|daily/i.test(m)) throw new AiError("O assistente chegou ao limite de pedidos de hoje. Volta a funcionar mais tarde.");
-      // a short rush: try once more after a moment, without bothering the person
-      if (!retried && !signal?.aborted) {
-        await new Promise((r) => setTimeout(r, 1500));
-        return openrouter(cfg, path, body, signal, true);
-      }
-      throw new AiError("O assistente está muito procurado agora. Tenta daqui a um minuto.");
-    }
-    throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
+  if (res.ok) return res;
+  const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  const m = err.error?.message ?? "";
+  const models = (body as { models?: string[]; model?: string }).models ?? [(body as { model?: string }).model];
+  console.error("assistant upstream error", res.status, models.join(","), m);
+  if (res.status === 401) return { error: new AiError("O assistente não está disponível de momento. Tenta mais tarde."), next: false };
+  // no credit for paid models: nothing else can answer
+  if (res.status === 402) return { error: new AiError("O assistente chegou ao limite de pedidos de hoje. Volta a funcionar mais tarde."), next: false };
+  if (res.status === 429) {
+    const daily = /per-day|per day|daily/i.test(m);
+    return { error: new AiError(daily ? "O assistente chegou ao limite de pedidos de hoje. Volta a funcionar mais tarde." : "O assistente está muito procurado agora. Tenta daqui a um minuto."), next: true, dailyUsedUp: daily };
   }
-  return res;
+  // model gone, provider down or overloaded: another model may answer
+  if (res.status >= 500 || res.status === 404 || res.status === 408) return { error: new AiError("O assistente não conseguiu responder. Tenta outra vez."), next: true };
+  return { error: new AiError("O assistente não conseguiu responder. Tenta outra vez."), next: false };
 }
 
 /** Owner check: what the provider says about the key (usage, limits). */

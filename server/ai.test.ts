@@ -44,3 +44,23 @@ describe("speed and style", () => {
     expect(noEmoji("Olá! 👋 Tudo bem? 💰").trim()).toBe("Olá! Tudo bem?");
   });
 });
+
+describe("backup models", async () => {
+  const { backupTiers } = await import("./ai.ts");
+  it("keeps the main models first, then free backups, the paid twins and other paid models", () => {
+    const tiers = backupTiers({ models: ["nvidia/a:free", "nvidia/b:free"], tools: [1] }) as { models: string[]; tools: number[] }[];
+    expect(tiers[0].models.every((m) => m.endsWith(":free"))).toBe(true);
+    expect(tiers[1].models).toEqual(["nvidia/a", "nvidia/b"]);
+    expect(tiers[2].models.some((m) => m.endsWith(":free"))).toBe(false);
+    expect(tiers.every((t) => t.tools[0] === 1 && t.models.length <= 3)).toBe(true);
+  });
+  it("skips the free backups when the daily allowance is used up", () => {
+    const tiers = backupTiers({ models: ["nvidia/a:free"] }, true) as { models: string[] }[];
+    expect(tiers.flatMap((t) => t.models).some((m) => m.endsWith(":free"))).toBe(false);
+  });
+  it("turns a single model into a list", () => {
+    const tiers = backupTiers({ model: "nvidia/a" }) as { model?: string; models: string[] }[];
+    expect(tiers[0].model).toBeUndefined();
+    expect(tiers).toHaveLength(1);
+  });
+});
