@@ -10,7 +10,24 @@ import { INCOME_KINDS, REPEATS, WALLET_KINDS } from "../shared/types.ts";
 import { billsOfMonth, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews } from "../shared/money.ts";
 
 /** Defaults — all overridable with environment variables (see README). */
-export const DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
+export const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+/** Quick answers (greetings, registering, simple questions, voice): starts in about half a second. */
+const FAST_MODELS = ["nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free"];
+/** Analysis, plans and comparisons: a bigger model that thinks a little first. */
+const SMART_MODELS = ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-ultra-550b-a55b:free"];
+
+/** Only questions that need real reasoning go to the slower model; everything else is answered at once. */
+export function needsThinking(text: string): boolean {
+  const t = text.toLowerCase();
+  if (t.length > 280) return true;
+  return /analis|plano|planea|planej|estrat[eé]g|compar|previs|proje[cç]|porqu[eê]|por que|aconselh|conselho|devo |vale a pena|investir|poupar mais|or[cç]amento|simula|explica|como posso|o que achas|relat[oó]rio (do|deste) m[eê]s|resumo (do|deste) m[eê]s|tend[eê]ncia/.test(t);
+}
+
+function modelChoice(cfg: AiConfig, messages: ChatMessage[], voice?: boolean) {
+  const smart = !voice && needsThinking(lastUserText(messages));
+  const list = smart ? (cfg.model ? [cfg.model, ...SMART_MODELS.filter((m) => m !== cfg.model)] : SMART_MODELS) : FAST_MODELS;
+  return { models: list, reasoning: smart ? { effort: "low", exclude: true } : { enabled: false } };
+}
 export const DEFAULT_TTS_MODEL = "fish-audio/s3-pro:free";
 const OPENROUTER = "https://openrouter.ai/api/v1";
 
@@ -152,11 +169,19 @@ O que fazes:
 - Os campos "id" servem só para as ferramentas: nunca os mostres; usa os nomes.
 - Fazes contas: quanto há no total e em cada carteira, quanto se gastou por campo, o que falta pagar este mês, quanto sobra até ao salário, quem cobrar primeiro, etc.
 - Ações (todas ficam como proposta num cartão; a pessoa confirma na app; nunca digas que já ficou feito):
-  • "gastei/paguei/recebi/transferi…" → propose_transaction (escolhe a carteira e o campo mais prováveis pelos nomes; se a pessoa não disse a carteira, usa a de dinheiro em mão e diz que pode mudar no cartão).
+  • "gastei/paguei/comprei…" → propose_transaction com kind "despesa" (o dinheiro SAI da carteira).
+  • "recebi/ganhei/entrou", e também "adiciona/adicionar/põe/pôr/mete/meter/carreguei/depositei/coloca X na carteira (ou no M-Pesa, no banco…)" → propose_transaction com kind "receita": o dinheiro ENTRA e o saldo sobe. Estas palavras querem dizer aumentar o saldo, nunca tirar.
+  • Só é despesa quando a pessoa fala em gastar ou pagar, ou diz mesmo "despesa"/"gasto". Se disser "adicionar uma despesa", é despesa: diz numa frase que esse valor sai da carteira.
+  • Se não for claro se entra ou sai, pergunta numa frase curta antes de propor.
+  • "o meu M-Pesa tem X" ou "corrige o saldo" → calcula a diferença para o saldo atual e propõe uma receita (se faltar) ou despesa (se sobrar) com a nota "Acerto de saldo".
+  • "transferi/passei/mandei de uma carteira para outra" → kind "transferencia".
+  • Escolhe a carteira e o campo mais prováveis pelos nomes; se a pessoa não disse a carteira, usa a de dinheiro em mão e diz que pode mudar no cartão.
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
   • nova carteira → propose_wallet; despesa fixa mensal → propose_fixed_bill; salário, comissões ou outro rendimento regular → propose_income; nova pessoa → propose_person; lembrete → propose_reminder.
   • pagamento recebido de um empréstimo → propose_payment; despesa do negócio de empréstimos → propose_expense.
   • mensagens de WhatsApp → draft_whatsapp. Lembretes de cobrança são sempre educados: sem ameaças, sem humilhação, sem expor a dívida a terceiros. Se te pedirem uma mensagem ameaçadora, recusa com simpatia e oferece uma versão firme mas respeitosa.
+- Relatórios e avisos automáticos ("manda-me o relatório às 6h", "lembra-me todos os meses de pagar a renda") → propose_reminder. A pessoa recebe o aviso na hora, mesmo com a app fechada, e envia para o WhatsApp com um toque. Diz isto numa frase, sem prometer que a mensagem é enviada sozinha.
+- Rapidez: a cumprimentos, agradecimentos e perguntas simples responde logo, numa ou duas frases. Só te alongas quando pedem análise, plano ou explicação.
 - No "resumo do dia": total nas carteiras; gastos de hoje e do mês vs limites; despesas fixas a vencer; rendimentos a chegar; depois cobranças de empréstimos (se houver); 1–2 sugestões concretas.
 
 Formato: frases curtas; listas com "•"; títulos curtos com "##" quando a resposta for longa; valores como "1 250 MT", datas como "3 dez". Sem tabelas. Nunca uses emojis, nem nas mensagens de WhatsApp.
@@ -326,11 +351,13 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_reminder",
-    description: "Propõe criar um lembrete (conta a pagar, cobrança, mensagem a enviar num dia).",
+    description:
+      "Propõe criar um lembrete (conta a pagar, cobrança, mensagem a enviar num dia). Na hora certa o telemóvel da pessoa recebe um aviso, mesmo com a app fechada, com um botão para enviar no WhatsApp. Para relatórios ou resumos automáticos (ex.: 'manda-me o relatório todos os dias às 6h') usa report=true, repeat='diario' e a hora pedida.",
     parameters: {
       type: "object",
       properties: {
         title: { type: "string" },
+        report: { type: "boolean", description: "true quando é o resumo/relatório do dia da própria pessoa (o texto é escrito na hora com os números do dia)" },
         date: { type: "string", description: "AAAA-MM-DD" },
         time: { type: "string", description: "HH:MM" },
         repeat: { type: "string", enum: ["nunca", "diario", "semanal", "mensal"] },
@@ -479,13 +506,11 @@ export async function complete(cfg: AiConfig, db: Db, messages: ChatMessage[], o
   if (g) return g;
   const system = `${SYSTEM}${opts.voice ? `\n\n${VOICE_RULES}` : ""}\n\n<dados>\n${buildSnapshot(db)}\n</dados>`;
   const res = await openrouter(cfg, "/chat/completions", {
-    model: cfg.model || DEFAULT_MODEL,
+    ...modelChoice(cfg, messages, opts.voice),
     messages: [{ role: "system", content: system }, ...toOpenAI(messages)],
     tools: TOOLS.map((t) => ({ type: "function", function: t })),
     tool_choice: "auto",
     max_tokens: opts.voice ? 400 : 4000,
-    // voice needs a fast first word; text chat can afford to think
-    reasoning: opts.voice ? { enabled: false } : { effort: "medium", exclude: true },
   });
   const data = (await res.json()) as {
     choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
@@ -515,14 +540,13 @@ export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessag
   }
   const system = `${SYSTEM}\n\n<dados>\n${buildSnapshot(db)}\n</dados>`;
   const res = await openrouter(cfg, "/chat/completions", {
-    model: cfg.model || DEFAULT_MODEL,
+    // simple messages go to the fast model with no thinking; only real analysis waits for reasoning
+    ...modelChoice(cfg, messages),
     messages: [{ role: "system", content: system }, ...toOpenAI(messages)],
     tools: TOOLS.map((t) => ({ type: "function", function: t })),
     tool_choice: "auto",
     max_tokens: 4000,
     stream: true,
-    // a short think keeps the first word quick while answers stay careful
-    reasoning: { effort: "low", exclude: true },
   });
   if (!res.body) throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
   const reader = res.body.getReader();
@@ -654,7 +678,7 @@ export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig
     const reply = await completeStream(cfg, db, messages, (t) => {
       text += t;
       const now = Date.now();
-      if (now - last > 700) {
+      if (now - last > 450) {
         last = now;
         const snapshot = text;
         saving = saving.then(() => store.setJob({ ...job, result: { partial: snapshot } })).catch(() => {});

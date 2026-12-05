@@ -145,7 +145,7 @@ export async function runAi<T>(body: unknown, onPartial?: (text: string) => void
   while (Date.now() - started < 5 * 60_000) {
     if (signal?.aborted) throw new ApiError(0, "Cancelado");
     // poll often while text is arriving, so the reply grows on screen
-    await new Promise((r) => setTimeout(r, shown ? 450 : 700));
+    await new Promise((r) => setTimeout(r, shown ? 400 : Date.now() - started < 4000 ? 350 : 700));
     const job = await api.aiJob(jobId).catch((e) => {
       if (e instanceof ApiError && e.status === 404) return { status: "pendente" as const, partial: "" };
       throw e;

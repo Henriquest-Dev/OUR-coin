@@ -5,7 +5,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Plus, Tags, Trash2, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Plus, Tags, Trash2, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
 import { INCOME_KINDS, REPEATS, WALLET_KINDS, type IncomeKind, type ReminderRepeat, type TxnKind, type WalletKind } from "../../shared/types.ts";
 import { formatDate, formatMT, formatPhone, normalizePhone, parseMT, today } from "../../shared/format.ts";
 import { walletViews } from "../../shared/money.ts";
@@ -163,6 +163,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
       repeat: (str(i.repeat) in REPEATS ? str(i.repeat) : "nunca") as ReminderRepeat,
       message: str(i.message).slice(0, 2000),
       incomeKind: (str(i.kind) in INCOME_KINDS ? str(i.kind) : "outro") as IncomeKind,
+      report: i.report === true || i.kind === "resumo",
     };
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
@@ -298,8 +299,13 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
           }, `${kind} de ${formatMT(cents)} na carteira ${walletName(f.walletId)}.`)
         }
       >
-        <p className="text-xl font-bold tabular-nums">{formatMT(cents)}</p>
+        <p className={`text-xl font-bold tabular-nums ${kind === "receita" ? "text-leaf-dark" : kind === "despesa" ? "text-coral-dark" : ""}`}>
+          {kind === "receita" ? "+" : kind === "despesa" ? "−" : ""}
+          {formatMT(cents)}
+        </p>
         <p className="text-sm text-muted">{[f.note, f.personId ? db.people.find((p) => p.id === f.personId)?.name : "", formatDate(f.date)].filter(Boolean).join(" · ")}</p>
+        <BalanceShift wallets={wallets} id={f.walletId} delta={kind === "receita" ? cents : -cents} onFlip={kind === "despesa" && !state ? () => set("kind", "receita") : undefined} />
+        {kind === "transferencia" && <BalanceShift wallets={wallets} id={f.toWalletId} delta={cents} />}
         {noWallets ? (
           <p className="mt-2 text-sm font-semibold text-coral-dark">Primeiro crie as carteiras (no Início).</p>
         ) : (
@@ -549,9 +555,23 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
             <F label="WhatsApp de quem recebe">
               <input className={box} {...txt("phone")} inputMode="tel" placeholder="O meu" />
             </F>
-            <F label="Mensagem" wide>
-              <textarea className={`${box} min-h-20`} {...txt("message")} maxLength={2000} placeholder="Opcional: texto que vai no WhatsApp" />
+            <F label="O que envia" wide>
+              <div className="flex gap-1.5">
+                {[
+                  [false, "Uma mensagem"],
+                  [true, "Resumo do dia"],
+                ].map(([v, l]) => (
+                  <button key={String(v)} type="button" onClick={() => set("report", v as boolean)} className={`flex-1 rounded-full py-1.5 text-sm font-semibold transition ${f.report === v ? "bg-forest text-white" : "bg-white text-ink"}`}>
+                    {l as string}
+                  </button>
+                ))}
+              </div>
             </F>
+            {!f.report && (
+              <F label="Mensagem" wide>
+                <textarea className={`${box} min-h-20`} {...txt("message")} maxLength={2000} placeholder="Opcional: texto que vai no WhatsApp" />
+              </F>
+            )}
           </div>
         }
         onConfirm={() =>
@@ -559,7 +579,9 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
             () =>
               mutate(
                 "reminder.upsert",
-                { title, date: f.date, time: f.time || undefined, repeat: f.repeat, message: f.message.trim(), phone: ph.length >= 9 ? ph : undefined },
+                f.report
+                  ? { title, date: f.date, time: f.time || "06:00", repeat: f.repeat, message: "", phone: ph.length >= 9 ? ph : db.settings.ownerPhone || undefined, kind: "resumo" as const }
+                  : { title, date: f.date, time: f.time || undefined, repeat: f.repeat, message: f.message.trim(), phone: ph.length >= 9 ? ph : undefined },
                 "Lembrete criado",
               ),
             `lembrete "${title}" para ${formatDate(f.date)}.`,
@@ -572,11 +594,40 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
           {f.time ? ` às ${f.time}` : ""} · {REPEATS[f.repeat]}
           {ph ? ` · WhatsApp +${ph}` : ""}
         </p>
-        {f.message && <p className="mt-1.5 line-clamp-3 rounded-xl bg-white p-2 text-sm">{f.message}</p>}
+        {f.report ? (
+          <p className="mt-1.5 rounded-xl bg-white p-2 text-sm">Resumo do dia com os números da hora. Recebes um aviso no telemóvel, mesmo com a app fechada, e envias para o WhatsApp com um toque.</p>
+        ) : (
+          f.message && <p className="mt-1.5 line-clamp-3 rounded-xl bg-white p-2 text-sm">{f.message}</p>
+        )}
       </Shell>
     );
   }
   return null;
+}
+
+/** "M-Pesa: 4 250 MT → 3 250 MT", so it is clear whether the money goes in or out. */
+function BalanceShift({ wallets, id, delta, onFlip }: { wallets: ReturnType<typeof walletViews>; id: string; delta: number; onFlip?: () => void }) {
+  const w = wallets.find((x) => x.wallet.id === id);
+  if (!w || !delta) return null;
+  const after = w.balance + delta;
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
+      <span className="font-semibold">{w.wallet.name}:</span>
+      <span className="text-muted tabular-nums">{formatMT(w.balance)}</span>
+      <ArrowRight className="size-3.5 text-muted" />
+      <motion.b key={after} initial={{ scale: 1.15, opacity: 0.5 }} animate={{ scale: 1, opacity: 1 }} className={`tabular-nums ${after < 0 ? "text-coral-dark" : delta > 0 ? "text-leaf-dark" : "text-ink"}`}>
+        {formatMT(after)}
+      </motion.b>
+      {after < 0 && onFlip && (
+        <span className="flex w-full flex-wrap items-center gap-2 text-xs font-semibold text-coral-dark">
+          A carteira fica negativa. Querias pôr dinheiro?
+          <button type="button" onClick={onFlip} className="rounded-full bg-white px-2.5 py-1 text-forest">
+            Sim, é uma entrada
+          </button>
+        </span>
+      )}
+    </p>
+  );
 }
 
 /** Several fields at once: each can be renamed, given a monthly limit, removed, and more can be added. */
