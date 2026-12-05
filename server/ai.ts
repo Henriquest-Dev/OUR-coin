@@ -472,7 +472,7 @@ function cleanText(t: string, voice: boolean): string {
 
 export class AiError extends Error {}
 
-async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: AbortSignal, retried = false): Promise<Response> {
   if (!cfg.apiKey) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
   let res: Response;
   try {
@@ -493,12 +493,31 @@ async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: A
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
     const m = err.error?.message ?? "";
-    if (res.status === 401 || res.status === 402) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
-    if (res.status === 429) throw new AiError("O assistente está muito procurado agora. Tenta daqui a um minuto.");
     console.error("assistant upstream error", res.status, m);
+    if (res.status === 401 || res.status === 402) throw new AiError("O assistente não está disponível de momento. Tenta mais tarde.");
+    if (res.status === 429) {
+      // the free daily allowance is used up: waiting a minute will not help
+      if (/per-day|per day|daily/i.test(m)) throw new AiError("O assistente chegou ao limite de pedidos de hoje. Volta a funcionar mais tarde.");
+      // a short rush: try once more after a moment, without bothering the person
+      if (!retried && !signal?.aborted) {
+        await new Promise((r) => setTimeout(r, 1500));
+        return openrouter(cfg, path, body, signal, true);
+      }
+      throw new AiError("O assistente está muito procurado agora. Tenta daqui a um minuto.");
+    }
     throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
   }
   return res;
+}
+
+/** Owner check: what the provider says about the key (usage, limits). */
+export async function keyInfo(apiKey: string): Promise<unknown> {
+  try {
+    const r = await fetch(`${OPENROUTER}/key`, { headers: { authorization: `Bearer ${apiKey}` } });
+    return { status: r.status, ...((await r.json().catch(() => ({}))) as object) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }
 
 /**

@@ -2,7 +2,7 @@ import { applyMutation } from "./mutations.ts";
 import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, tokenMatchesPassword, verifyPassword, verifyToken } from "./auth.ts";
 import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
 import { addSub, checkSub, removeSub, sendToAccount, vapidKeys } from "./push.ts";
-import { AiError, complete, completeStream, runAiJob, saveReply, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
+import { AiError, complete, completeStream, keyInfo, runAiJob, saveReply, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
 export interface ApiEnv {
   SESSION_SECRET?: string;
@@ -160,7 +160,15 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       }
       const site = await store.getConfig("openrouter_key");
       const k = site ? await decryptSecret(site, secret) : null;
-      return json({ storage: store.kind, openrouter: k ? `…${k.slice(-4)}` : null, env: Boolean(env.OPENROUTER_API_KEY), model: env.AI_MODEL || null, tts: env.TTS_MODEL || null });
+      const used = env.OPENROUTER_API_KEY || k;
+      return json({
+        storage: store.kind,
+        openrouter: k ? `…${k.slice(-4)}` : null,
+        env: Boolean(env.OPENROUTER_API_KEY),
+        model: env.AI_MODEL || null,
+        tts: env.TTS_MODEL || null,
+        key: used ? await keyInfo(used) : null,
+      });
     }
 
     if (path === "/signup" && req.method === "POST") {
