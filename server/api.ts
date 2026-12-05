@@ -2,7 +2,7 @@ import { applyMutation } from "./mutations.ts";
 import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
 import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
 import { addSub, checkSub, removeSub, sendToAccount, vapidKeys } from "./push.ts";
-import { AiError, complete, completeStream, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
+import { AiError, complete, completeStream, runAiJob, saveReply, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
 export interface ApiEnv {
   SESSION_SECRET?: string;
@@ -333,10 +333,12 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       if (!ai.key) throw new HttpError(503, AI_OFF);
       let messages;
       let voice = false;
+      let chatId: string | undefined;
       try {
-        const b = (await req.json().catch(() => ({}))) as { messages?: unknown; voice?: unknown };
+        const b = (await req.json().catch(() => ({}))) as { messages?: unknown; voice?: unknown; chatId?: unknown };
         voice = b.voice === true;
         messages = validateMessages(b.messages);
+        chatId = typeof b.chatId === "string" && /^[\w-]{8,64}$/.test(b.chatId) ? b.chatId : undefined;
       } catch (e) {
         throw new HttpError(400, (e as Error).message);
       }
@@ -348,6 +350,8 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
           const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
           try {
             const reply = await completeStream(cfg, db, messages, (t) => send({ t }), { voice });
+            // also kept in the conversation on the server, like the background replies
+            if (chatId) await saveReply(data, chatId, messages, reply.content).catch(() => {});
             send({ done: reply });
           } catch (e) {
             send({ error: e instanceof AiError ? e.message : "O assistente não conseguiu responder. Tenta outra vez." });

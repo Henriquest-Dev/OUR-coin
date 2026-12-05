@@ -1,6 +1,7 @@
 import type { Db } from "../shared/types.ts";
 import { ICON_KEYS } from "../shared/icons.ts";
 import { PROVIDER_IDS } from "../shared/providers.ts";
+import { needsThinking } from "../shared/speed.ts";
 import { GUARD_REPLY, MAX_WORDS, MAX_CHARS, isOffLimits, lastUserText, wordCount } from "./guard.ts";
 import { EXPENSE_CATEGORIES, FREQUENCIES, PAYMENT_METHODS } from "../shared/types.ts";
 import { buildPortfolio, collectorStats, dueToday, isOpen, kpis, mission, monthReport, upcoming } from "../shared/finance.ts";
@@ -16,12 +17,7 @@ const FAST_MODELS = ["nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-
 /** Analysis, plans and comparisons: a bigger model that thinks a little first. */
 const SMART_MODELS = ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-ultra-550b-a55b:free"];
 
-/** Only questions that need real reasoning go to the slower model; everything else is answered at once. */
-export function needsThinking(text: string): boolean {
-  const t = text.toLowerCase();
-  if (t.length > 280) return true;
-  return /analis|plano|planea|planej|estrat[eé]g|compar|previs|proje[cç]|porqu[eê]|por que|aconselh|conselho|devo |vale a pena|investir|poupar mais|or[cç]amento|simula|explica|como posso|o que achas|relat[oó]rio (do|deste) m[eê]s|resumo (do|deste) m[eê]s|tend[eê]ncia/.test(t);
-}
+export { needsThinking };
 
 function modelChoice(cfg: AiConfig, messages: ChatMessage[], voice?: boolean) {
   const smart = !voice && needsThinking(lastUserText(messages));
@@ -672,6 +668,13 @@ export async function transcribe(cfg: AiConfig, audioBase64: string, format: "wa
 const BRIEFING_PROMPT = "Faz o resumo do dia de hoje para mim.";
 
 /** Runs one AI job end-to-end and stores the result. Never throws (errors are stored on the job). */
+/** Puts the reply at the end of the conversation (creating it if new), keeping the card outcomes. */
+export async function saveReply(store: AccountStore, chatId: string, messages: ChatMessage[], content: Block[]) {
+  const c = await store.getChat(chatId).catch(() => null);
+  const now = new Date().toISOString();
+  await store.putChat({ id: chatId, title: c?.title || chatTitle(messages), tools: c?.tools ?? {}, createdAt: c?.createdAt ?? now, updatedAt: now, messages: [...messages, { role: "assistant", content }] });
+}
+
 function chatTitle(messages: ChatMessage[]): string {
   const t = lastUserText(messages.slice(0, 1)) || lastUserText(messages);
   return t.length > 60 ? `${t.slice(0, 57)}…` : t || "Conversa";
@@ -707,20 +710,7 @@ export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig
     });
     await saving;
     // the reply goes into the conversation on the server, so it is there wherever the person is now
-    if (req.kind === "chat" && req.chatId && !(await opts.cancelled?.())) {
-      const c = await store.getChat(req.chatId).catch(() => null);
-      const now = new Date().toISOString();
-      await store
-        .putChat({
-          id: req.chatId,
-          title: c?.title || chatTitle(req.messages),
-          tools: c?.tools ?? {},
-          createdAt: c?.createdAt ?? now,
-          updatedAt: now,
-          messages: [...req.messages, { role: "assistant", content: reply.content }],
-        })
-        .catch((e) => console.error("could not save the reply into the chat", e));
-    }
+    if (req.kind === "chat" && req.chatId && !(await opts.cancelled?.())) await saveReply(store, req.chatId, req.messages, reply.content).catch((e) => console.error("could not save the reply into the chat", e));
     await finish({ status: "pronto", result: { content: reply.content, stop_reason: reply.stop_reason } });
     return { status: "pronto", chatId, content: reply.content };
   } catch (e) {

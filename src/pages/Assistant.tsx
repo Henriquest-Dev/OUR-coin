@@ -6,6 +6,7 @@ import { AiAvatar, AiFace } from "../components/AiFace.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
+import { needsThinking } from "../../shared/speed.ts";
 import { api, pendingAi, runAi, waitAi, type ChatMeta, type PendingAi } from "../lib/api.ts";
 import { VoiceMode } from "../components/VoiceMode.tsx";
 import { Button, LinkButton, Money, Sheet } from "../components/ui.tsx";
@@ -504,12 +505,26 @@ export function Assistant() {
     try {
       setLive("");
       // the reply is written in the background (no time limit) and shown as it grows
-      const r = await runAi<{ content: Block[] }>(
-        { kind: "chat", messages: next, chatId },
-        (t) => !ctrl.signal.aborted && setLive(t),
-        ctrl.signal,
-        (jobId) => pendingAi.set({ chatId, jobId, messages: next, question: text, started: Date.now() }),
-      );
+      // simple messages: straight connection, the answer starts in about a second;
+      // analysis and plans: background job that keeps going even if the person leaves
+      let streamed = "";
+      const r = !needsThinking(text)
+        ? ((await api.aiStream(
+            next,
+            (t) => {
+              if (ctrl.signal.aborted) return;
+              streamed += t;
+              setLive(streamed);
+            },
+            false,
+            chatId,
+          )) as { content: Block[] })
+        : await runAi<{ content: Block[] }>(
+            { kind: "chat", messages: next, chatId },
+            (t) => !ctrl.signal.aborted && setLive(t),
+            ctrl.signal,
+            (jobId) => pendingAi.set({ chatId, jobId, messages: next, question: text, started: Date.now() }),
+          );
       if (ctrl.signal.aborted) throw new Error("Cancelado");
       pendingAi.set(null);
       setMsgs((m) => [...m, { role: "assistant", content: r.content as Block[] }]);
