@@ -939,7 +939,7 @@ export function Assistant() {
         {error && (
           <div className="flex flex-wrap items-center gap-3 rounded-[20px] bg-coral-soft p-3 text-coral-dark">
             <AlertCircle className="size-5 shrink-0" />
-            <span className="min-w-0 flex-1 font-semibold">{error.text}</span>
+            <span className="min-w-0 flex-1 basis-52 font-semibold">{error.text}</span>
             {error.retry && (
               <Button small tone="white" onClick={() => void ask(error.retry!)}>
                 <RotateCcw className="size-4" /> Tentar outra vez
