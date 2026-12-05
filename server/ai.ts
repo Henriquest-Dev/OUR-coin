@@ -505,12 +505,12 @@ async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: A
  * The reply said it did something but called no action: ask again, this time requiring the action,
  * so the words and what happens in the app always match.
  */
-async function forceAction(cfg: AiConfig, system: string, messages: ChatMessage[]): Promise<Block[]> {
+async function forceAction(cfg: AiConfig, system: string, messages: ChatMessage[], said: string): Promise<Block[]> {
   try {
     const res = await openrouter(cfg, "/chat/completions", {
       models: FAST_MODELS,
       reasoning: { enabled: false },
-      messages: [{ role: "system", content: `${system}\n\nChama AGORA a ferramenta certa para fazer o que a pessoa pediu na última mensagem.` }, ...toOpenAI(messages)],
+      messages: [{ role: "system", content: `${system}\n\nJá respondeste à pessoa: "${said.slice(0, 400)}". Chama AGORA a ferramenta que faz exatamente isso, com a mesma carteira, valor e campo (usa os ids do bloco <dados>).` }, ...toOpenAI(messages)],
       tools: TOOLS.map((t) => ({ type: "function", function: t })),
       tool_choice: "required",
       max_tokens: 600,
@@ -530,7 +530,7 @@ async function settle(cfg: AiConfig, db: Db, system: string, messages: ChatMessa
   let out = fixActions(db, user, content);
   const text = out.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join(" ");
   if (!out.some((b) => b.type === "tool_use") && claimsDone(text)) {
-    const forced: Block[] = fixActions(db, user, await forceAction(cfg, system, messages));
+    const forced: Block[] = fixActions(db, user, await forceAction(cfg, system, messages, text));
     out = forced.length ? [...out, ...forced] : [...out, { type: "text", text: "Afinal ainda não ficou registado. Diz-me outra vez o valor e onde, por favor." }];
   }
   return out;
