@@ -7,7 +7,7 @@ import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
 import { isLendingPath } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
-import { auth } from "../lib/api.ts";
+import { auth, pendingAi, waitAi } from "../lib/api.ts";
 import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
 import { DropPage } from "./DropPage.tsx";
 export { BrandMark };
@@ -181,6 +181,34 @@ function usePushRefresh() {
   }, []);
 }
 
+/** Away from the chat while the assistant answers: keep following it and say when it is ready. */
+function useAiWatcher(onChat: boolean) {
+  const { toast } = useData();
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const f = () => setTick((x) => x + 1);
+    window.addEventListener("ourcoin:ai-pending", f);
+    return () => window.removeEventListener("ourcoin:ai-pending", f);
+  }, []);
+  useEffect(() => {
+    const p = pendingAi.get();
+    if (!p || onChat) return;
+    const ctrl = new AbortController();
+    waitAi(p.jobId, undefined, ctrl.signal, p.started)
+      .then(() => {
+        pendingAi.set(null);
+        toast("O assistente já respondeu. Abre o Assistente para ver.");
+        if (document.visibilityState === "hidden") void notify("Assistente", "Já tenho a resposta.", `ai-${p.jobId}`, `/assistente?chat=${p.chatId}`);
+      })
+      .catch(() => {
+        if (ctrl.signal.aborted) return;
+        pendingAi.set(null);
+        toast("O assistente não conseguiu responder. Tenta outra vez.", "erro");
+      });
+    return () => ctrl.abort();
+  }, [onChat, tick, toast]);
+}
+
 export function Layout() {
   const { db, pf } = useData();
   useReminderAlerts();
@@ -189,6 +217,7 @@ export function Layout() {
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const { panel } = usePanel();
+  useAiWatcher(loc.pathname === "/assistente");
   useEffect(() => {
     setMenu(false);
     window.scrollTo(0, 0);

@@ -32,3 +32,15 @@ describe("ai", () => {
     ]);
   });
 });
+
+describe("speed and style", () => {
+  it("sends only real analysis to the slower model", async () => {
+    const { needsThinking } = await import("./ai.ts");
+    for (const q of ["olá", "gastei 150 de chapa", "adiciona 1000 no M-Pesa", "quanto tenho no banco?"]) expect(needsThinking(q)).toBe(false);
+    for (const q of ["faz um plano para poupar 5000 este mês", "compara os meus gastos com o mês passado", "porque gastei tanto?"]) expect(needsThinking(q)).toBe(true);
+  });
+  it("never shows emojis", async () => {
+    const { noEmoji } = await import("./ai.ts");
+    expect(noEmoji("Olá! 👋 Tudo bem? 💰").trim()).toBe("Olá! Tudo bem?");
+  });
+});

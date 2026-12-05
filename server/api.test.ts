@@ -114,3 +114,38 @@ describe("business flow", () => {
     expect((await call("/db", undefined, t)).data.db.payments).toHaveLength(1);
   });
 });
+
+describe("assistant keeps working after the person leaves", () => {
+  it("saves the reply into the conversation on the server, using the fast model for a greeting", async () => {
+    const { runAccountAiJob } = await import("./api.ts");
+    const realFetch = globalThis.fetch;
+    const bodies: { models?: string[]; reasoning?: unknown }[] = [];
+    globalThis.fetch = vi.fn(async (_u: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      const sse = ['data: {"choices":[{"delta":{"content":"Olá! 👋 Em que posso ajudar?"}}]}', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', "data: [DONE]", ""].join("\n\n");
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    try {
+      const dir = mkdtempSync(join(tmpdir(), "ourcoin-"));
+      const store = await fileStorage(dir);
+      const env = { SESSION_SECRET: "x".repeat(32), OPENROUTER_API_KEY: "sk-or-v1-test" };
+      const call = client(store, env);
+      const s = (await call("/signup", { name: "A", email: "a@ex.co", password: "segredo123" })).data;
+      const chatId = "conversa-0001";
+      const ask = await call("/ai/ask", { kind: "chat", messages: [{ role: "user", content: "olá" }], chatId }, s.token);
+      expect(ask.status).toBe(202);
+      expect((await call(`/ai/job/${ask.data.jobId}/away`, { on: true }, s.token)).status).toBe(200);
+      await runAccountAiJob(env, store, s.user.id, ask.data.jobId);
+
+      expect(bodies[0].models?.[0]).toContain("lightning");
+      expect(bodies[0].reasoning).toEqual({ enabled: false });
+      const chat = await store.forAccount(s.user.id).getChat(chatId);
+      expect(chat?.messages).toHaveLength(2);
+      expect(JSON.stringify(chat?.messages[1])).toContain("Olá! Em que posso ajudar?");
+      expect((await call(`/ai/job/${ask.data.jobId}`, undefined, s.token)).data.status).toBe("pronto");
+      expect(await store.getAccountSecret(s.user.id, `ai_away_${ask.data.jobId}`)).toBeNull();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

@@ -173,7 +173,7 @@ O que fazes:
   • "recebi/ganhei/entrou", e também "adiciona/adicionar/põe/pôr/mete/meter/carreguei/depositei/coloca X na carteira (ou no M-Pesa, no banco…)" → propose_transaction com kind "receita": o dinheiro ENTRA e o saldo sobe. Estas palavras querem dizer aumentar o saldo, nunca tirar.
   • Só é despesa quando a pessoa fala em gastar ou pagar, ou diz mesmo "despesa"/"gasto". Se disser "adicionar uma despesa", é despesa: diz numa frase que esse valor sai da carteira.
   • Se não for claro se entra ou sai, pergunta numa frase curta antes de propor.
-  • "o meu M-Pesa tem X" ou "corrige o saldo" → calcula a diferença para o saldo atual e propõe uma receita (se faltar) ou despesa (se sobrar) com a nota "Acerto de saldo".
+  • Só quando a pessoa diz quanto TEM numa carteira ("o meu M-Pesa tem X", "corrige o saldo") → calcula a diferença para o saldo atual e propõe uma receita (se faltar) ou despesa (se sobrar) com a nota "Acerto de saldo". Nos outros casos a nota é curta e descreve o que a pessoa disse (ex.: "Depósito", "Chapa"), ou fica vazia.
   • "transferi/passei/mandei de uma carteira para outra" → kind "transferencia".
   • Escolhe a carteira e o campo mais prováveis pelos nomes; se a pessoa não disse a carteira, usa a de dinheiro em mão e diz que pode mudar no cartão.
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
@@ -393,7 +393,8 @@ export interface AiConfig {
   siteUrl?: string;
 }
 
-export type AiRequest = { kind: "chat"; messages: ChatMessage[] } | { kind: "briefing" };
+/** chatId: the conversation the reply is saved into, so it is there even if the person left the page. */
+export type AiRequest = { kind: "chat"; messages: ChatMessage[]; chatId?: string } | { kind: "briefing" };
 
 export function validateMessages(raw: unknown): ChatMessage[] {
   const last = lastUserText(Array.isArray(raw) ? (raw as { role: string; content: unknown }[]) : []);
@@ -408,10 +409,11 @@ export function validateMessages(raw: unknown): ChatMessage[] {
 }
 
 export function validateAiRequest(body: unknown): AiRequest {
-  const b = body as { kind?: string; messages?: unknown };
+  const b = body as { kind?: string; messages?: unknown; chatId?: unknown };
   if (b?.kind === "briefing") return { kind: "briefing" };
   if (b?.kind !== "chat") throw new Error("Pedido inválido");
-  return { kind: "chat", messages: validateMessages(b.messages) };
+  const chatId = typeof b.chatId === "string" && /^[\w-]{8,64}$/.test(b.chatId) ? b.chatId : undefined;
+  return { kind: "chat", messages: validateMessages(b.messages), chatId };
 }
 
 /* ───────────── OpenRouter (OpenAI-compatible) ───────────── */
@@ -443,10 +445,16 @@ export function toOpenAI(messages: ChatMessage[]): OAMessage[] {
   return out;
 }
 
+/** The app never shows emojis, whatever the model writes. */
+export function noEmoji(s: string): string {
+  return s.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}]/gu, "").replace(/[ \t]{2,}/g, " ").replace(/ +([.,!?])/g, "$1");
+}
+const scrub = (v: unknown): unknown => (typeof v === "string" ? noEmoji(v) : Array.isArray(v) ? v.map(scrub) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)])) : v);
+
 function parseArgs(raw: string): Record<string, unknown> {
   try {
-    const v = JSON.parse(raw || "{}");
-    return v && typeof v === "object" ? v : {};
+    const v = scrub(JSON.parse(raw || "{}"));
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   } catch {
     return {};
   }
@@ -454,7 +462,7 @@ function parseArgs(raw: string): Record<string, unknown> {
 
 /** Strips leftovers some models leave in visible text (thinking tags, markdown emphasis in voice). */
 function cleanText(t: string, voice: boolean): string {
-  let s = t.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  let s = noEmoji(t.replace(/<think>[\s\S]*?<\/think>/g, "")).trim();
   if (voice) s = s.replace(/[*_#`•]/g, "").replace(/\n+/g, " ").trim();
   return s;
 }
@@ -607,6 +615,7 @@ export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessag
         }
         if (out) {
           if (!text) out = out.replace(/^\s+/, "");
+          out = noEmoji(out);
           if (out) {
             text += out;
             onText(out);
@@ -663,9 +672,21 @@ export async function transcribe(cfg: AiConfig, audioBase64: string, format: "wa
 const BRIEFING_PROMPT = "Faz o resumo do dia de hoje para mim.";
 
 /** Runs one AI job end-to-end and stores the result. Never throws (errors are stored on the job). */
-export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig): Promise<void> {
+function chatTitle(messages: ChatMessage[]): string {
+  const t = lastUserText(messages.slice(0, 1)) || lastUserText(messages);
+  return t.length > 60 ? `${t.slice(0, 57)}…` : t || "Conversa";
+}
+
+export interface JobOutcome {
+  status: "pronto" | "erro";
+  chatId?: string;
+  content?: Block[];
+}
+
+export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig, opts: { cancelled?: () => Promise<boolean> } = {}): Promise<JobOutcome | null> {
   const job = await store.getJob(jobId);
-  if (!job || job.status !== "pendente") return;
+  if (!job || job.status !== "pendente") return null;
+  const chatId = (job.request as { chatId?: string } | undefined)?.chatId;
   const finish = (patch: Partial<AiJob>) => store.setJob({ ...job, request: undefined, ...patch });
   try {
     const req = job.request as AiRequest;
@@ -685,10 +706,27 @@ export async function runAiJob(store: AccountStore, jobId: string, cfg: AiConfig
       }
     });
     await saving;
+    // the reply goes into the conversation on the server, so it is there wherever the person is now
+    if (req.kind === "chat" && req.chatId && !(await opts.cancelled?.())) {
+      const c = await store.getChat(req.chatId).catch(() => null);
+      const now = new Date().toISOString();
+      await store
+        .putChat({
+          id: req.chatId,
+          title: c?.title || chatTitle(req.messages),
+          tools: c?.tools ?? {},
+          createdAt: c?.createdAt ?? now,
+          updatedAt: now,
+          messages: [...req.messages, { role: "assistant", content: reply.content }],
+        })
+        .catch((e) => console.error("could not save the reply into the chat", e));
+    }
     await finish({ status: "pronto", result: { content: reply.content, stop_reason: reply.stop_reason } });
+    return { status: "pronto", chatId, content: reply.content };
   } catch (e) {
     console.error("AI job failed", jobId, e);
     await finish({ status: "erro", error: e instanceof AiError ? e.message : "O assistente não conseguiu responder. Tenta outra vez." });
+    return { status: "erro", chatId };
   }
 }
 

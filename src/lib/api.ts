@@ -134,18 +134,25 @@ export const api = {
   chat: (id: string) => request<{ chat: SavedChat }>(`/chats/${id}`),
   saveChat: (id: string, c: { title: string; messages: unknown[]; tools: Record<string, string> }) => request<{ ok: true }>(`/chats/${id}`, c, "PUT"),
   deleteChat: (id: string) => request<{ ok: true }>(`/chats/${id}`, undefined, "DELETE"),
+  aiFlag: (id: string, flag: "away" | "cancel", on = true) => request<{ ok: true }>(`/ai/job/${id}/${flag}`, { on }),
   aiJob: (id: string) => request<{ status: "pendente" | "pronto" | "erro"; result?: unknown; partial?: string; error?: string }>(`/ai/job/${id}`),
 };
 
 /** Starts an AI job and polls until it finishes (the work runs in a background function). */
-export async function runAi<T>(body: unknown, onPartial?: (text: string) => void, signal?: AbortSignal): Promise<T> {
+export async function runAi<T>(body: unknown, onPartial?: (text: string) => void, signal?: AbortSignal, onJob?: (jobId: string) => void): Promise<T> {
   const { jobId } = await api.aiAsk(body);
-  const started = Date.now();
+  onJob?.(jobId);
+  return waitAi<T>(jobId, onPartial, signal);
+}
+
+/** Follows a job already running (also after leaving and coming back to the chat). */
+export async function waitAi<T>(jobId: string, onPartial?: (text: string) => void, signal?: AbortSignal, started = Date.now()): Promise<T> {
   let shown = "";
   while (Date.now() - started < 5 * 60_000) {
     if (signal?.aborted) throw new ApiError(0, "Cancelado");
     // poll often while text is arriving, so the reply grows on screen
     await new Promise((r) => setTimeout(r, shown ? 400 : Date.now() - started < 4000 ? 350 : 700));
+    if (signal?.aborted) throw new ApiError(0, "Cancelado");
     const job = await api.aiJob(jobId).catch((e) => {
       if (e instanceof ApiError && e.status === 404) return { status: "pendente" as const, partial: "" };
       throw e;
@@ -159,3 +166,34 @@ export async function runAi<T>(body: unknown, onPartial?: (text: string) => void
   }
   throw new ApiError(504, "O assistente demorou demasiado. Tenta outra vez.");
 }
+
+/* ── a reply still being written, kept across pages and reloads ── */
+
+export interface PendingAi {
+  chatId: string;
+  jobId: string;
+  /** the conversation as it was sent */
+  messages: unknown[];
+  question: string;
+  started: number;
+}
+const PENDING_KEY = "ourcoin.ai.pending";
+export const pendingAi = {
+  get(): PendingAi | null {
+    try {
+      const p = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as PendingAi | null;
+      return p && Date.now() - p.started < 5 * 60_000 ? p : null;
+    } catch {
+      return null;
+    }
+  },
+  set(p: PendingAi | null) {
+    try {
+      if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+      else localStorage.removeItem(PENDING_KEY);
+    } catch {
+      /* private mode */
+    }
+    window.dispatchEvent(new Event("ourcoin:ai-pending"));
+  },
+};

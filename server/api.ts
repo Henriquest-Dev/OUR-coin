@@ -355,6 +355,16 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       return new Response(body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
     }
 
+    // the person left (or came back to) the chat while a reply is being written; "cancel" = the stop button
+    const flagMatch = path.match(/^\/ai\/job\/([\w-]{8,64})\/(away|cancel)$/);
+    if (flagMatch && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { on?: boolean };
+      const job = await data.getJob(flagMatch[1]);
+      if (!job) throw new HttpError(404, "Pedido não encontrado");
+      if (job.status === "pendente") await store.setAccountSecret(accountId, `ai_${flagMatch[2]}_${flagMatch[1]}`, b.on === false ? null : "1");
+      return json({ ok: true });
+    }
+
     const jobMatch = path.match(/^\/ai\/job\/([\w-]{8,64})$/);
     if (jobMatch && req.method === "GET") {
       const job = await data.getJob(jobMatch[1]);
@@ -416,5 +426,28 @@ export async function handleAiWorker(req: Request, store: Storage, env: ApiEnv):
 export async function runAccountAiJob(env: ApiEnv, store: Storage, accountId: string, jobId: string): Promise<void> {
   const secret = await resolveSecret(env, store);
   const ai = await accountAiKey(env, store, accountId, secret);
-  await runAiJob(store.forAccount(accountId), jobId, { ...aiConfig(env), apiKey: ai.key });
+  const flag = (name: string) => store.getAccountSecret(accountId, `ai_${name}_${jobId}`).then((v) => v === "1").catch(() => false);
+  const data = store.forAccount(accountId);
+  const out = await runAiJob(data, jobId, { ...aiConfig(env), apiKey: ai.key }, { cancelled: () => flag("cancel") });
+  // the person left the app while the assistant was answering: tell their phone
+  const [away, cancelled] = await Promise.all([flag("away"), flag("cancel")]);
+  if (out && away && !cancelled) {
+    const content = out.content ?? [];
+    const text = content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as { text: string }).text)
+      .join(" ")
+      .replace(/[#*_`•]/g, "")
+      .trim();
+    const body =
+      out.status === "erro"
+        ? "Não consegui responder. Toca para tentar outra vez."
+        : text
+          ? text.length > 140
+            ? `${text.slice(0, 137)}…`
+            : text
+          : "Deixei uma proposta para confirmares.";
+    await sendToAccount(store, accountId, { title: "Assistente", body, tag: `ai-${jobId}`, url: `/assistente${out.chatId ? `?chat=${out.chatId}` : ""}` }, secret, pushSubject(env)).catch(() => 0);
+  }
+  for (const n of ["away", "cancel"]) await store.setAccountSecret(accountId, `ai_${n}_${jobId}`, null).catch(() => {});
 }

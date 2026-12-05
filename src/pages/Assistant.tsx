@@ -6,7 +6,7 @@ import { AiAvatar, AiFace } from "../components/AiFace.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
-import { api, runAi, type ChatMeta } from "../lib/api.ts";
+import { api, pendingAi, runAi, waitAi, type ChatMeta, type PendingAi } from "../lib/api.ts";
 import { VoiceMode } from "../components/VoiceMode.tsx";
 import { Button, LinkButton, Money, Sheet } from "../components/ui.tsx";
 import { MAX_WORDS, wordCount } from "../../server/guard.ts";
@@ -391,13 +391,23 @@ export function Assistant() {
         setMsgs(legacy.msgs);
         setTools(legacy.tools ?? {});
       } else {
-        const id = ls.get(CURRENT_KEY);
+        // opened from a phone alert: that conversation
+        const fromAlert = params.get("chat");
+        if (fromAlert) setParams({}, { replace: true });
+        const id = fromAlert ?? ls.get(CURRENT_KEY);
         if (id) {
           const r = await api.chat(id).catch(() => null);
           if (!alive) return;
+          if (fromAlert) setChatId(id);
           if (r) {
             setMsgs(r.chat.messages as Msg[]);
             setTools(r.chat.tools ?? {});
+          }
+          // a reply was still being written when the person left: show it growing again
+          const p = pendingAi.get();
+          if (p && p.chatId === id) {
+            if (r && r.chat.messages.length > p.messages.length) pendingAi.set(null);
+            else resume(p);
           }
         }
       }
@@ -408,8 +418,22 @@ export function Assistant() {
     })();
     return () => {
       alive = false;
-      abort.current?.abort();
+      // leaving the page does not stop the assistant: the reply is saved in the chat and the phone is told
+      const p = pendingAi.get();
+      if (p) void api.aiFlag(p.jobId, "away").catch(() => {});
+      abort.current?.abort("leave");
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // app in the background while a reply is coming → alert the phone when it is ready
+  useEffect(() => {
+    const onVis = () => {
+      const p = pendingAi.get();
+      if (p) void api.aiFlag(p.jobId, "away", document.visibilityState === "hidden").catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
   useEffect(() => ls.set(CURRENT_KEY, chatId), [chatId]);
@@ -474,11 +498,21 @@ export function Assistant() {
     try {
       setLive("");
       // the reply is written in the background (no time limit) and shown as it grows
-      const r = await runAi<{ content: Block[] }>({ kind: "chat", messages: next }, (t) => !ctrl.signal.aborted && setLive(t), ctrl.signal);
+      const r = await runAi<{ content: Block[] }>(
+        { kind: "chat", messages: next, chatId },
+        (t) => !ctrl.signal.aborted && setLive(t),
+        ctrl.signal,
+        (jobId) => pendingAi.set({ chatId, jobId, messages: next, question: text, started: Date.now() }),
+      );
       if (ctrl.signal.aborted) throw new Error("Cancelado");
+      pendingAi.set(null);
       setMsgs((m) => [...m, { role: "assistant", content: r.content as Block[] }]);
     } catch (e) {
+      if (ctrl.signal.reason === "leave") return; // still running on the server
       const stopped = ctrl.signal.aborted;
+      const p = pendingAi.get();
+      if (p && stopped) void api.aiFlag(p.jobId, "cancel").catch(() => {});
+      pendingAi.set(null);
       setMsgs(base); // roll back so the user can retry the same question
       if (stopped) {
         setInput(text);
@@ -492,7 +526,36 @@ export function Assistant() {
     }
   };
 
-  const stop = () => abort.current?.abort();
+  const stop = () => abort.current?.abort("stop");
+
+  /** Picks up a reply that was still being written (after leaving the chat or reloading). */
+  function resume(p: PendingAi) {
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setMsgs(p.messages as Msg[]);
+    setBusy(true);
+    setStarted(p.started);
+    setLive("");
+    void api.aiFlag(p.jobId, "away", false).catch(() => {});
+    waitAi<{ content: Block[] }>(p.jobId, (t) => !ctrl.signal.aborted && setLive(t), ctrl.signal, p.started)
+      .then((r) => {
+        pendingAi.set(null);
+        setMsgs([...(p.messages as Msg[]), { role: "assistant", content: r.content }]);
+      })
+      .catch((e) => {
+        if (ctrl.signal.reason === "leave") return;
+        if (ctrl.signal.aborted) void api.aiFlag(p.jobId, "cancel").catch(() => {});
+        pendingAi.set(null);
+        setMsgs((p.messages as Msg[]).slice(0, -1));
+        if (!ctrl.signal.aborted) setError({ text: (e as Error).message, retry: p.question });
+        else setInput(p.question);
+      })
+      .finally(() => {
+        if (abort.current === ctrl) abort.current = null;
+        setLive(null);
+        setBusy(false);
+      });
+  }
 
   /** Asks the last question again (drops the last answer). */
   const retryLast = () => {
