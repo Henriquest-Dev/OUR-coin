@@ -8,7 +8,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash
 import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
 import { INCOME_KINDS, WALLET_KINDS } from "../../shared/types.ts";
 import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
-import { walletViews } from "../../shared/money.ts";
+import { balanceOf, compensatingAdjust, txnDelta, walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, Segmented, Sheet } from "./ui.tsx";
 import { Picker } from "./Picker.tsx";
@@ -208,9 +208,17 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
       onClose();
     });
   };
+  const pair = txn ? compensatingAdjust(db, txn) : undefined;
   const remove = () =>
     txn &&
-    void ask({ title: "Apagar este movimento?", text: "O saldo da carteira volta ao que era antes.", danger: true, ok: "Apagar" }).then((ok) => void (ok &&
+    void ask({
+      title: "Apagar este movimento?",
+      text: pair
+        ? `Também apago o acerto de saldo de ${formatMT(pair.amount)} que o compensava, para o dinheiro não voltar duas vezes. A carteira fica com ${formatMT(balanceOf(db, txn.walletId) - txnDelta(txn, txn.walletId) - txnDelta(pair, txn.walletId))}.`
+        : `A carteira ${db.wallets.find((w) => w.id === txn.walletId)?.name ?? ""} fica com ${formatMT(balanceOf(db, txn.walletId) - txnDelta(txn, txn.walletId))}.`,
+      danger: true,
+      ok: "Apagar",
+    }).then((ok) => void (ok &&
     run(async () => {
       await mutate("txn.delete", { id: txn.id }, "Movimento apagado");
       onClose();
@@ -334,13 +342,15 @@ export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose:
     e.preventDefault();
     if (desired === null || !prov) return;
     void run(async () => {
-      // the balance typed is today's; the stored opening balance absorbs the difference
-      const initialBalance = wallet ? wallet.initialBalance + (desired - current) : desired;
+      // a new wallet starts with what it has; on an existing one a different balance becomes a
+      // visible "Acerto de saldo" in the history (never hidden in the opening balance)
+      const fix = wallet && desired !== current;
       await mutate(
         "wallet.upsert",
-        { id: wallet?.id, name: name.trim() || prov.name || WALLET_KINDS[prov.kind], kind: prov.kind, provider: prov.id, initialBalance, color: branded ? prov.color : color, archived: wallet?.archived },
-        wallet ? "Carteira atualizada ✓" : "Carteira criada ✓",
+        { id: wallet?.id, name: name.trim() || prov.name || WALLET_KINDS[prov.kind], kind: prov.kind, provider: prov.id, initialBalance: wallet ? wallet.initialBalance : desired, color: branded ? prov.color : color, archived: wallet?.archived },
+        wallet ? (fix ? undefined : "Carteira atualizada ✓") : "Carteira criada ✓",
       );
+      if (fix) await mutate("wallet.setBalance", { id: wallet.id, balance: desired }, "Saldo acertado ✓");
       onClose();
     });
   };
@@ -375,7 +385,15 @@ export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose:
             </Button>
           </div>
           <Field label="Nome">{(id) => <input id={id} className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: BCI salário, Loja, Mealheiro" required />}</Field>
-          <Field label="Quanto tem nesta carteira hoje" hint="Pode ser negativo (ex.: conta a descoberto)" error={desired === null ? "Valor inválido" : undefined}>
+          <Field
+            label="Quanto tem nesta carteira hoje"
+            hint={
+              wallet && desired !== null && desired !== current
+                ? `Fica no histórico como acerto de ${desired > current ? "+" : "−"}${formatMT(Math.abs(desired - current))}. Se o saldo está errado por causa de um registo, corrige ou apaga esse registo.`
+                : "Pode ser negativo (ex.: conta a descoberto)"
+            }
+            error={desired === null ? "Valor inválido" : undefined}
+          >
             {(id) => <MoneyInput id={id} value={balance} onChange={setBalance} allowNegative autoFocus={!wallet} />}
           </Field>
           {!branded && (
@@ -698,7 +716,7 @@ export function TxnRow({ t, onClick, showDate = true }: { t: Txn; onClick?: () =
   const wallet = db.wallets.find((w) => w.id === t.walletId);
   const to = db.wallets.find((w) => w.id === t.toWalletId);
   const person = db.people.find((p) => p.id === t.personId);
-  const title = t.kind === "transferencia" ? `${wallet?.name ?? "?"} → ${to?.name ?? "?"}` : t.note || cat?.name || (t.kind === "despesa" ? "Despesa" : "Receita");
+  const title = t.kind === "transferencia" ? `${wallet?.name ?? "?"} → ${to?.name ?? "?"}` : t.adjust ? "Acerto de saldo" : t.note || cat?.name || (t.kind === "despesa" ? "Despesa" : "Receita");
   const sub = [t.kind !== "transferencia" ? wallet?.name : t.note, person?.name, t.kind !== "transferencia" && t.note && cat ? cat.name : undefined, showDate ? formatDate(t.date) : undefined].filter(Boolean).join(" · ");
   const icon: ReactNode = cat ? (
     <CatIcon category={cat} className={`size-5 ${t.kind === "receita" ? "text-leaf-dark" : "text-coral-dark"}`} />

@@ -49,7 +49,7 @@ export function buildSnapshot(db: Db): string {
   const personal = {
     total_em_todas_as_carteiras: mt(totalBalance(wv)),
     carteiras: wv.filter((v) => !v.wallet.archived).map((v) => ({ id: v.wallet.id, nome: v.wallet.name, tipo: WALLET_KINDS[v.wallet.kind], saldo: mt(v.balance), entrou_mes: mt(v.inMonth), saiu_mes: mt(v.outMonth) })),
-    mes_atual: { receitas: mt(mm.income), despesas: mt(mm.expense), saldo: mt(mm.net), despesas_fixas_pagas: mt(mm.billsPaid), despesas_fixas_por_pagar: mt(mm.billsLeft) },
+    mes_atual: { receitas: mt(mm.income), despesas: mt(mm.expense), saldo: mt(mm.net), acertos_de_saldo: mt(mm.adjust), despesas_fixas_pagas: mt(mm.billsPaid), despesas_fixas_por_pagar: mt(mm.billsLeft) },
     mes_anterior: { receitas: mt(mmPrev.income), despesas: mt(mmPrev.expense), saldo: mt(mmPrev.net) },
     campos_de_despesa: db.categories
       .filter((c) => c.kind === "despesa")

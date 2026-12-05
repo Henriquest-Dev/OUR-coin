@@ -5,6 +5,7 @@ import { buildPortfolio, evaluateLoan } from "../shared/finance.ts";
 import { addDays, addMonths, normalizePhone, today } from "../shared/format.ts";
 import { HttpError } from "./storage.ts";
 import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from "../shared/types.ts";
+import { balanceOf, compensatingAdjust } from "../shared/money.ts";
 
 function checkRefs(db: Db, v: { categoryId?: string; walletId?: string; personId?: string }) {
   if (v.categoryId && !db.categories.some((c) => c.id === v.categoryId)) throw new HttpError(404, "Campo de despesa não encontrado");
@@ -126,6 +127,8 @@ const schemas = {
     archived: z.boolean().optional(),
   }),
   "wallet.delete": z.object({ id }),
+  /** "this wallet has X today": recorded as a visible correction, never hidden in the opening balance */
+  "wallet.setBalance": z.object({ id, balance: z.number().int().min(-1e13).max(1e13), date: date.optional() }),
   "category.upsert": z.object({
     id: id.optional(),
     name: text(40).min(1, "nome obrigatório"),
@@ -389,6 +392,15 @@ export function applyMutation(db: Db, op: string, raw: unknown): string | undefi
       db.wallets.push(w);
       return w.id;
     }
+    case "wallet.setBalance": {
+      const v = d as { id: string; balance: number; date?: string };
+      const w = find(db.wallets, v.id, "Carteira");
+      const diff = v.balance - balanceOf(db, w.id);
+      if (!diff) return w.id;
+      const t = { id: newId(), kind: diff > 0 ? ("receita" as const) : ("despesa" as const), date: v.date ?? today(), amount: Math.abs(diff), walletId: w.id, note: "Acerto de saldo", adjust: true, createdAt: now() };
+      db.txns.push(t);
+      return t.id;
+    }
     case "wallet.delete": {
       const { id } = d as { id: string };
       const w = find(db.wallets, id, "Carteira");
@@ -525,8 +537,10 @@ export function applyMutation(db: Db, op: string, raw: unknown): string | undefi
     }
     case "txn.delete": {
       const { id } = d as { id: string };
-      find(db.txns, id, "Movimento");
-      db.txns = db.txns.filter((t) => t.id !== id);
+      const t = find(db.txns, id, "Movimento");
+      // a correction typed only to cancel this record goes with it, or the money would come back twice
+      const pair = compensatingAdjust(db, t);
+      db.txns = db.txns.filter((x) => x.id !== id && x.id !== pair?.id);
       return id;
     }
     case "db.import": {

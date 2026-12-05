@@ -288,6 +288,7 @@ export function PersonalHome() {
                 <p className={`font-bold tabular-nums ${mm.net < 0 ? "text-coral-dark" : ""}`}>{formatMT(mm.net, { compact: true })}</p>
               </div>
             </div>
+            {mm.adjust !== 0 && <p className="mt-2 text-center text-xs text-muted">A sobra inclui acertos de saldo de {mm.adjust > 0 ? "+" : "−"}{formatMT(Math.abs(mm.adjust))}.</p>}
             <div className="mt-4">
               <div className="mb-2 flex items-baseline justify-between text-sm">
                 <span className="font-semibold text-muted">Gastos dos últimos 14 dias</span>

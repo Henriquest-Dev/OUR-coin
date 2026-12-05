@@ -187,6 +187,8 @@ export interface Txn {
   billId?: string;
   incomeId?: string;
   note?: string;
+  /** a balance correction the owner typed on the wallet ("Acerto de saldo"); not income or spending */
+  adjust?: boolean;
   createdAt: string;
 }
 

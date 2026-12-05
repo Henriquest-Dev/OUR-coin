@@ -68,6 +68,8 @@ export interface MonthMoney {
   month: string;
   /** money in: income of the month + starting balances of wallets opened this month */
   income: Cents;
+  /** balance corrections typed on wallets this month (+ added, − removed); inside `net` only */
+  adjust: Cents;
   /** starting balances of wallets opened this month (already inside `income`) */
   opening: Cents;
   expense: Cents;
@@ -80,7 +82,10 @@ export interface MonthMoney {
 }
 
 export function monthMoney(db: Db, month: string, today?: ISODate): MonthMoney {
-  const txs = db.txns.filter((t) => monthOf(t.date) === month);
+  const all = db.txns.filter((t) => monthOf(t.date) === month);
+  const txs = all.filter((t) => !t.adjust);
+  // balance corrections are neither income nor spending, but they still move what is left
+  const adjust = all.filter((t) => t.adjust).reduce((s, t) => s + txnDelta(t, t.walletId), 0);
   const sum = (kind: "despesa" | "receita") => {
     const by = new Map<string, Cents>();
     for (const t of txs) if (t.kind === kind) by.set(t.categoryId ?? "", (by.get(t.categoryId ?? "") ?? 0) + t.amount);
@@ -105,8 +110,9 @@ export function monthMoney(db: Db, month: string, today?: ISODate): MonthMoney {
     month,
     income,
     opening,
+    adjust,
     expense,
-    net: income - expense,
+    net: income - expense + adjust,
     expenses,
     incomes,
     billsPaid: bills.filter((b) => b.paid).reduce((s, b) => s + (b.paid?.amount ?? 0), 0),
@@ -187,4 +193,17 @@ export function dailySpend(db: Db, end: ISODate, days = 30): { date: ISODate; in
     out.push({ date, in: txs.filter((t) => t.kind === "receita").reduce((s, t) => s + t.amount, 0), out: txs.filter((t) => t.kind === "despesa").reduce((s, t) => s + t.amount, 0) });
   }
   return out;
+}
+
+/**
+ * Balance corrections that only existed to cancel `t` out: same wallet, same amount, opposite
+ * direction, typed after `t` was recorded. Deleting `t` deletes them too, so the money does not
+ * come back twice.
+ */
+export function compensatingAdjust(db: Db, t: Txn): Txn | undefined {
+  if (t.adjust || t.kind === "transferencia") return undefined;
+  const want = t.kind === "despesa" ? "receita" : "despesa";
+  return db.txns
+    .filter((a) => a.adjust && a.walletId === t.walletId && a.kind === want && a.amount === t.amount && a.createdAt >= t.createdAt)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
 }
