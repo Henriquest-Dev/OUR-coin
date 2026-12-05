@@ -10,6 +10,7 @@ import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
 import { walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, Segmented, Sheet } from "./ui.tsx";
+import { Picker } from "./Picker.tsx";
 import { CatIcon, ICONS, ICON_KEYS, ProviderMark, WalletMark } from "./icons.tsx";
 import { iconKey, type IconKey } from "../../shared/icons.ts";
 import { PROVIDERS, provider as providerById, searchProviders, walletProvider, type Provider } from "../../shared/providers.ts";
@@ -71,30 +72,33 @@ function WalletSelect({ id, value, onChange, exclude, label = "Escolher…" }: {
   const { db, pf } = useData();
   const views = walletViews(db, pf.today.slice(0, 7));
   return (
-    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)} required>
-      <option value="">{label}</option>
-      {views
-        .filter((v) => (!v.wallet.archived || v.wallet.id === value) && v.wallet.id !== exclude)
-        .map((v) => (
-          <option key={v.wallet.id} value={v.wallet.id}>
-            {v.wallet.name} — {formatMT(v.balance)}
-          </option>
-        ))}
-    </select>
+    <Picker
+      id={id}
+      title="Carteira"
+      value={value}
+      onChange={onChange}
+      placeholder={label}
+      options={[
+        ...(label !== "Escolher…" ? [{ value: "", label }] : []),
+        ...views
+          .filter((v) => (!v.wallet.archived || v.wallet.id === value) && v.wallet.id !== exclude)
+          .map((v) => ({ value: v.wallet.id, label: v.wallet.name, hint: formatMT(v.balance), icon: <WalletMark wallet={v.wallet} size={36} /> })),
+      ]}
+    />
   );
 }
 
 function PersonSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
   const { db } = useData();
   return (
-    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Ninguém</option>
-      {[...db.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}
-        </option>
-      ))}
-    </select>
+    <Picker
+      id={id}
+      title="Pessoa"
+      value={value}
+      onChange={onChange}
+      placeholder="Ninguém"
+      options={[{ value: "", label: "Ninguém" }, ...[...db.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, hint: p.relation }))]}
+    />
   );
 }
 

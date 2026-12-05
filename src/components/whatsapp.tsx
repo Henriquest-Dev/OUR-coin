@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Picker } from "./Picker.tsx";
 import { Bell, Check, FileDown, MessageCircle, Pencil, Repeat, Send, Trash2, Undo2 } from "./fa.tsx";
 import type { Reminder, ReminderRepeat } from "../../shared/types.ts";
 import { REPEATS } from "../../shared/types.ts";
@@ -86,23 +87,17 @@ export function WhatsAppSheet({ open, onClose, phone: presetPhone = "", text: pr
         {db.clients.length > 0 && (
           <Field label="Cliente">
             {(id) => (
-              <select
+              <Picker
                 id={id}
-                className="field"
+                title="Cliente"
                 value={clientId}
-                onChange={(e) => {
-                  setClientId(e.target.value);
-                  const c = db.clients.find((x) => x.id === e.target.value);
+                onChange={(v) => {
+                  setClientId(v);
+                  const c = db.clients.find((x) => x.id === v);
                   if (c) setPhone(c.phone);
                 }}
-              >
-                <option value="">Outro número…</option>
-                {[...db.clients].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                options={[{ value: "", label: "Outro número…" }, ...[...db.clients].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))]}
+              />
             )}
           </Field>
         )}
@@ -216,26 +211,26 @@ export function ReminderSheet({ open, onClose, reminder, preset = {} }: { open: 
           <>
             <Field label="Cliente">
               {(id) => (
-                <select id={id} className="field" value={f.clientId} onChange={(e) => setF((x) => ({ ...x, clientId: e.target.value, loanId: "", kind: undefined }))} required>
-                  <option value="">Escolher…</option>
-                  {[...db.clients].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <Picker
+                  id={id}
+                  title="Cliente"
+                  value={f.clientId}
+                  placeholder="Escolher…"
+                  onChange={(v) => setF((x) => ({ ...x, clientId: v, loanId: "", kind: undefined }))}
+                  options={[...db.clients].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))}
+                />
               )}
             </Field>
             <Field label="Empréstimo" hint={loans.length ? undefined : "Sem empréstimos em aberto"}>
               {(id) => (
-                <select id={id} className="field" value={f.loanId} disabled={!loans.length} onChange={(e) => setF((x) => ({ ...x, loanId: e.target.value, kind: e.target.value ? "cobranca" : undefined }))}>
-                  <option value="">Nenhum</option>
-                  {loans.map((l) => (
-                    <option key={l.loan.id} value={l.loan.id}>
-                      Desde {formatDate(l.loan.startDate)} — falta {(l.balance / 100).toLocaleString("pt-PT")} MT
-                    </option>
-                  ))}
-                </select>
+                <Picker
+                  id={id}
+                  title="Empréstimo"
+                  value={f.loanId}
+                  disabled={!loans.length}
+                  onChange={(v) => setF((x) => ({ ...x, loanId: v, kind: v ? "cobranca" : undefined }))}
+                  options={[{ value: "", label: "Nenhum" }, ...loans.map((l) => ({ value: l.loan.id, label: `Desde ${formatDate(l.loan.startDate)}`, hint: `Falta ${(l.balance / 100).toLocaleString("pt-PT")} MT` }))]}
+                />
               )}
             </Field>
           </>

@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Picker } from "./Picker.tsx";
 import { MessageCircle, Check } from "./fa.tsx";
 import type { Category, CategoryKind, Client, Collector, Expense, ExpenseCategory, FixedBill, Income, IncomeKind, PaymentMethod, Person, Txn, Wallet } from "../../shared/types.ts";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "../../shared/types.ts";
@@ -112,17 +113,19 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
         {!fixedLoan && (
           <Field label="Empréstimo">
             {(id) => (
-              <select id={id} className="field" value={loanId} onChange={(e) => { setLoanId(e.target.value); setAmount(null); }} required>
-                <option value="">Escolher cliente…</option>
-                {openLoans
+              <Picker
+                id={id}
+                title="Empréstimo"
+                value={loanId}
+                placeholder="Escolher cliente…"
+                onChange={(v) => {
+                  setLoanId(v);
+                  setAmount(null);
+                }}
+                options={openLoans
                   .sort((a, b) => b.daysLate - a.daysLate)
-                  .map((l) => (
-                    <option key={l.loan.id} value={l.loan.id}>
-                      {pf.clientById.get(l.loan.clientId)?.client.name} — falta {formatMT(l.balance)}
-                      {l.daysLate ? ` (${l.daysLate}d atraso)` : ""}
-                    </option>
-                  ))}
-              </select>
+                  .map((l) => ({ value: l.loan.id, label: pf.clientById.get(l.loan.clientId)?.client.name ?? "Cliente", hint: `Falta ${formatMT(l.balance)}${l.daysLate ? ` · ${l.daysLate}d atraso` : ""}` }))}
+              />
             )}
           </Field>
         )}
@@ -185,16 +188,13 @@ export function ClientSheet({ open, onClose, client, onSaved }: { open: boolean;
         <Field label="Fiador — telefone">{(id) => <input id={id} className="field" value={f.guarantorPhone} onChange={set("guarantorPhone")} inputMode="tel" placeholder="Opcional" />}</Field>
         <Field label="Cobrador responsável">
           {(id) => (
-            <select id={id} className="field" value={f.collectorId} onChange={set("collectorId")}>
-              <option value="">Eu mesmo</option>
-              {db.collectors
-                .filter((c) => c.active || c.id === f.collectorId)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
+            <Picker
+              id={id}
+              title="Cobrador responsável"
+              value={f.collectorId}
+              onChange={(v) => setF((x) => ({ ...x, collectorId: v }))}
+              options={[{ value: "", label: "Eu mesmo" }, ...db.collectors.filter((c) => c.active || c.id === f.collectorId).map((c) => ({ value: c.id, label: c.name }))]}
+            />
           )}
         </Field>
         <Field label="Notas">{(id) => <input id={id} className="field" value={f.notes} onChange={set("notes")} placeholder="Opcional" />}</Field>

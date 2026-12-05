@@ -11,7 +11,8 @@ import { formatDate, formatMT, formatPhone, normalizePhone, parseMT, today } fro
 import { walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { Button } from "./ui.tsx";
-import { CatIcon, ProviderMark } from "./icons.tsx";
+import { CatIcon, ProviderMark, WalletMark } from "./icons.tsx";
+import { Picker } from "./Picker.tsx";
 import { iconKey } from "../../shared/icons.ts";
 import { PROVIDERS, provider as providerById } from "../../shared/providers.ts";
 
@@ -35,7 +36,6 @@ const NEW = "__novo";
 /* ── small editable pieces ── */
 
 const box = "w-full min-w-0 rounded-xl border border-black/10 bg-white px-3 py-2 text-[0.95rem] outline-none focus-visible:ring-2 focus-visible:ring-forest disabled:opacity-60";
-const pill = "rounded-full border border-black/10 bg-white px-2.5 py-1 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-forest";
 
 function F({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
@@ -194,33 +194,37 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   const walletName = (id: string) => db.wallets.find((w) => w.id === id)?.name ?? "—";
   const shell = { state, onDiscard: discard, editing, setEditing };
 
-  const walletSelect = (k: "walletId" | "toWalletId", opts: { none?: string; exclude?: string } = {}) => (
-    <select className={box} value={f[k]} onChange={(e) => set(k, e.target.value)}>
-      {opts.none !== undefined && <option value="">{opts.none}</option>}
-      {wallets
-        .filter((w) => w.wallet.id !== opts.exclude)
-        .map((w) => (
-          <option key={w.wallet.id} value={w.wallet.id}>
-            {w.wallet.name} ({formatMT(w.balance, { compact: true })})
-          </option>
-        ))}
-    </select>
+  const walletOptions = (exclude?: string) =>
+    wallets
+      .filter((w) => w.wallet.id !== exclude)
+      .map((w) => ({ value: w.wallet.id, label: w.wallet.name, hint: formatMT(w.balance), icon: <WalletMark wallet={w.wallet} size={36} /> }));
+  const walletSelect = (k: "walletId" | "toWalletId", opts: { none?: string; exclude?: string; variant?: "box" | "pill" } = {}) => (
+    <Picker
+      variant={opts.variant ?? "box"}
+      title={k === "toWalletId" ? "Para que carteira" : "Que carteira"}
+      value={f[k]}
+      onChange={(v) => set(k, v)}
+      disabled={!!state}
+      options={[...(opts.none !== undefined ? [{ value: "", label: opts.none }] : []), ...walletOptions(opts.exclude)]}
+    />
   );
   /** field picker that also lets the person write a new one */
-  const categorySelect = (kind: "despesa" | "receita", cls = box) => (
+  const categorySelect = (kind: "despesa" | "receita", variant: "box" | "pill" = "box") => (
     <>
-      <select className={cls} value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)} aria-label="Campo">
-        <option value="">Sem campo</option>
-        {db.categories
-          .filter((c) => c.kind === kind)
-          .map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        <option value={NEW}>+ Novo campo…</option>
-      </select>
-      {f.categoryId === NEW && <input className={box} {...txt("newCategory")} placeholder="Nome do novo campo" autoFocus maxLength={40} />}
+      <Picker
+        variant={variant}
+        title={kind === "receita" ? "Campo de receita" : "Campo de despesa"}
+        value={f.categoryId === NEW ? "" : f.categoryId}
+        placeholder={f.categoryId === NEW ? f.newCategory || "Novo campo" : "Sem campo"}
+        onChange={(v) => set("categoryId", v)}
+        disabled={!!state}
+        options={[
+          { value: "", label: "Sem campo" },
+          ...db.categories.filter((c) => c.kind === kind).map((c) => ({ value: c.id, label: c.name, icon: <CatIcon category={c} />, hint: c.budget ? `Limite ${formatMT(c.budget, { compact: true })} por mês` : undefined })),
+        ]}
+        create={{ label: "Novo campo", onPick: () => (set("categoryId", NEW), setEditing(true)) }}
+      />
+      {f.categoryId === NEW && editing && <input className={box} {...txt("newCategory")} placeholder="Nome do novo campo" autoFocus maxLength={40} />}
     </>
   );
   /** creates the field the person wrote, if any, and returns its id */
@@ -268,14 +272,13 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
               <input className={box} {...txt("note")} placeholder="Opcional" maxLength={200} />
             </F>
             <F label="Pessoa" wide>
-              <select className={box} value={f.personId} onChange={(e) => set("personId", e.target.value)}>
-                <option value="">Ninguém</option>
-                {db.people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              <Picker
+                variant="box"
+                title="Pessoa"
+                value={f.personId}
+                onChange={(v) => set("personId", v)}
+                options={[{ value: "", label: "Ninguém" }, ...db.people.map((p) => ({ value: p.id, label: p.name, hint: p.relation }))]}
+              />
             </F>
           </div>
         }
@@ -311,30 +314,16 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         ) : (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
             <span className="text-muted">{kind === "receita" ? "Entra em" : "Sai de"}</span>
-            <select className={pill} value={f.walletId} onChange={(e) => set("walletId", e.target.value)} aria-label="Carteira" disabled={!!state}>
-              {wallets.map((w) => (
-                <option key={w.wallet.id} value={w.wallet.id}>
-                  {w.wallet.name} ({formatMT(w.balance, { compact: true })})
-                </option>
-              ))}
-            </select>
+            {walletSelect("walletId", { variant: "pill" })}
             {kind === "transferencia" ? (
               <>
                 <span className="text-muted">para</span>
-                <select className={pill} value={f.toWalletId} onChange={(e) => set("toWalletId", e.target.value)} aria-label="Carteira de destino" disabled={!!state}>
-                  {wallets
-                    .filter((w) => w.wallet.id !== f.walletId)
-                    .map((w) => (
-                      <option key={w.wallet.id} value={w.wallet.id}>
-                        {w.wallet.name}
-                      </option>
-                    ))}
-                </select>
+                {walletSelect("toWalletId", { variant: "pill", exclude: f.walletId })}
               </>
             ) : f.categoryId === NEW ? (
               <span className="rounded-full bg-white px-2.5 py-1 font-semibold">{catLabel() || "Novo campo"}</span>
             ) : (
-              categorySelect(catKind, pill)
+              categorySelect(catKind, "pill")
             )}
           </div>
         )}
@@ -443,13 +432,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
         edit={
           <div className="grid grid-cols-2 gap-2">
             <F label="Tipo">
-              <select className={box} value={k} onChange={(e) => set("incomeKind", e.target.value as IncomeKind)}>
-                {Object.entries(INCOME_KINDS).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+              <Picker variant="box" title="Tipo de rendimento" value={k} onChange={(v) => set("incomeKind", v as IncomeKind)} options={Object.entries(INCOME_KINDS).map(([v, l]) => ({ value: v, label: l }))} />
             </F>
             <F label="Nome">
               <input className={box} {...txt("name")} placeholder={INCOME_KINDS[k]} maxLength={60} />
@@ -544,13 +527,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
               <input className={box} type="time" {...txt("time")} />
             </F>
             <F label="Repetir">
-              <select className={box} value={f.repeat} onChange={(e) => set("repeat", e.target.value as ReminderRepeat)}>
-                {Object.entries(REPEATS).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+              <Picker variant="box" title="Repetir" value={f.repeat} onChange={(v) => set("repeat", v as ReminderRepeat)} options={Object.entries(REPEATS).map(([v, l]) => ({ value: v, label: l }))} />
             </F>
             <F label="WhatsApp de quem recebe">
               <input className={box} {...txt("phone")} inputMode="tel" placeholder="O meu" />
