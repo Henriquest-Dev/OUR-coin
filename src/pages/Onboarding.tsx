@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AnimatePresence, animate, motion, useReducedMotion, type PanInfo } from "motion/react";
 import { ArrowRight, Bell, Check, Coins, MessageCircle, Mic, Pencil, Sparkles } from "../components/fa.tsx";
 import { AiFace } from "../components/AiFace.tsx";
 import { BrandMark, Wordmark } from "../components/brand.tsx";
@@ -32,43 +32,275 @@ interface Slide {
   art: ReactNode;
 }
 
-/* ── floating pieces ── */
+/* ── stage and floating pieces ── */
 
-function Float({ children, className = "", delay = 0, amp = 8, dur = 4, rotate = 0 }: { children: ReactNode; className?: string; delay?: number; amp?: number; dur?: number; rotate?: number }) {
+/** Every scene is drawn on a 340×340 stage, then scaled to the free space: same layout on every phone, nothing overlaps. */
+const STAGE = 340;
+function Stage({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(1);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      // layout size (not the on-screen box, which grows while the slide swings in)
+      setK(Math.max(0.42, Math.min(el.clientWidth, el.clientHeight, 420) / STAGE));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="absolute inset-0">
+      <div className="absolute top-1/2 left-1/2" style={{ width: STAGE, height: STAGE, transform: `translate(-50%, -50%) scale(${k})` }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Float({ children, style, delay = 0, amp = 7, dur = 4, rotate = 0, from = 24 }: { children: ReactNode; style: CSSProperties; delay?: number; amp?: number; dur?: number; rotate?: number; from?: number }) {
   const reduce = useReducedMotion();
   return (
-    <motion.div
-      className={`absolute ${className}`}
-      initial={{ opacity: 0, scale: 0.6, y: 30 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ delay: 0.12 + delay, type: "spring", stiffness: 260, damping: 20 }}
-    >
-      <motion.div animate={reduce ? undefined : { y: [0, -amp, 0], rotate: [rotate, rotate + 3, rotate] }} transition={{ duration: dur, repeat: Infinity, ease: "easeInOut", delay }}>
+    <motion.div className="absolute" style={style} initial={{ opacity: 0, scale: 0.7, y: from }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ delay: 0.1 + delay, type: "spring", stiffness: 260, damping: 20 }}>
+      <motion.div animate={reduce ? undefined : { y: [0, -amp, 0], rotate: [rotate, rotate + 2, rotate] }} transition={{ duration: dur, repeat: Infinity, ease: "easeInOut", delay: delay + 0.5 }}>
         {children}
       </motion.div>
     </motion.div>
   );
 }
 
-const Blob = ({ className, color }: { className: string; color: string }) => (
+const Blob = ({ color }: { color: string }) => (
   <motion.div
-    className={`absolute rounded-full ${className}`}
+    className="absolute top-[50px] left-[50px] size-[240px]"
     style={{ background: color }}
-    initial={{ scale: 0 }}
+    initial={{ scale: 0, borderRadius: "50%" }}
     animate={{ scale: 1, borderRadius: ["50% 50% 50% 50%", "58% 42% 55% 45%", "45% 55% 42% 58%", "50% 50% 50% 50%"] }}
     transition={{ scale: { type: "spring", stiffness: 140, damping: 16 }, borderRadius: { duration: 7, repeat: Infinity, ease: "easeInOut" } }}
   />
 );
 
-function WalletChip({ logo, name, amount, className }: { logo: string; name: string; amount: string; className?: string }) {
+/** after `ms`, true (for little "it happened" moments) */
+function useAfter(ms: number) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setOn(true), ms);
+    return () => window.clearTimeout(t);
+  }, [ms]);
+  return on;
+}
+
+const mt = (n: number) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} MT`;
+
+/** a number that counts up to `to` */
+function Count({ to, delay = 0, dur = 1 }: { to: number; delay?: number; dur?: number }) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    const c = animate(0, to, { duration: dur, delay, ease: [0.2, 0.8, 0.2, 1], onUpdate: (x) => setV(Math.round(x)) });
+    return () => c.stop();
+  }, [to, delay, dur]);
+  return <span className="tabular-nums">{mt(v)}</span>;
+}
+
+/** text that types itself */
+function Typed({ text, delay = 0, speed = 45 }: { text: string; delay?: number; speed?: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let i = 0;
+    let t = window.setTimeout(function tick() {
+      setN(++i);
+      if (i < text.length) t = window.setTimeout(tick, speed + Math.random() * speed * 0.8);
+    }, delay * 1000);
+    return () => window.clearTimeout(t);
+  }, [text, delay, speed]);
   return (
-    <div className={`flex w-52 items-center gap-3 rounded-[22px] bg-white p-3 shadow-[0_18px_40px_-18px_rgb(15_26_21/0.35)] ${className ?? ""}`}>
+    <span className="inline-grid">
+      <span className="invisible [grid-area:1/1]">{text}</span>
+      <span className="[grid-area:1/1]">
+        {text.slice(0, n)}
+        {n < text.length && <span className="ml-px inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-current" />}
+      </span>
+    </span>
+  );
+}
+
+const shadow = "shadow-[0_18px_40px_-18px_rgb(15_26_21/0.4)]";
+
+function WalletChip({ logo, name, amount, delay }: { logo: string; name: string; amount: number; delay: number }) {
+  return (
+    <div className={`flex w-[200px] items-center gap-3 rounded-[22px] bg-white p-3 ${shadow}`}>
       <img src={logo} alt="" className="size-10 rounded-xl ring-1 ring-black/5" />
       <div className="min-w-0">
         <p className="text-xs font-semibold text-muted">{name}</p>
-        <p className="text-lg font-bold tabular-nums">{amount}</p>
+        <p className="text-lg font-bold">
+          <Count to={amount} delay={delay} />
+        </p>
       </div>
     </div>
+  );
+}
+
+/* ── the four scenes ── */
+
+function SceneWallets() {
+  return (
+    <>
+      <Blob color="#d4ee9f" />
+      <Float style={{ top: 4, left: 20 }} amp={4} dur={5}>
+        <div className={`w-[300px] rounded-[24px] bg-forest px-5 py-4 text-white ${shadow}`}>
+          <p className="text-xs font-semibold text-lime">Saldo total</p>
+          <p className="text-[28px] leading-tight font-bold">
+            <Count to={24450} delay={0.9} dur={1.4} />
+          </p>
+          <p className="mt-1 text-xs text-white/60">3 carteiras · atualizado agora</p>
+        </div>
+      </Float>
+      <Float style={{ top: 118, left: 8 }} delay={0.2} rotate={-3}>
+        <WalletChip logo="/brands/mpesa.png" name="M-Pesa" amount={4250} delay={0.4} />
+      </Float>
+      <Float style={{ top: 186, right: 6 }} delay={0.35} amp={9} dur={4.6} rotate={3}>
+        <WalletChip logo="/brands/emola.png" name="e-Mola" amount={1300} delay={0.55} />
+      </Float>
+      <Float style={{ top: 256, left: 22 }} delay={0.5} amp={6} dur={5} rotate={-2}>
+        <WalletChip logo="/brands/bci.png" name="BCI" amount={18900} delay={0.7} />
+      </Float>
+      <Float style={{ top: 268, right: 26 }} delay={0.65} amp={10} dur={3.4}>
+        <span className="grid size-14 place-items-center rounded-full bg-lime text-forest shadow-lg">
+          <Coins className="size-7" />
+        </span>
+      </Float>
+    </>
+  );
+}
+
+function SceneRecord() {
+  const heard = useAfter(1500);
+  const saved = useAfter(3000);
+  const reduce = useReducedMotion();
+  return (
+    <>
+      <Blob color="#ffd2a8" />
+      <Float style={{ top: 6, left: 14 }} amp={4}>
+        <span className={`flex items-center gap-2 rounded-full rounded-bl-md bg-white py-2.5 pr-4 pl-2.5 font-semibold ${shadow}`}>
+          <motion.span className="grid size-8 place-items-center rounded-full bg-coral text-white" animate={reduce || heard ? { scale: 1 } : { scale: [1, 1.15, 1] }} transition={{ duration: 0.8, repeat: heard ? 0 : Infinity }}>
+            <Mic className="size-4" />
+          </motion.span>
+          <Typed text="Gastei 150 de chapa" delay={0.4} />
+        </span>
+      </Float>
+      <Float style={{ top: 14, right: 14 }} delay={0.3} amp={9} dur={3.6}>
+        <span className="grid size-12 place-items-center rounded-full bg-forest text-lime shadow-lg">
+          <Pencil className="size-5" />
+        </span>
+      </Float>
+      <Float style={{ top: 70, left: 38 }} delay={0.15} amp={5} dur={5}>
+        <div className={`w-[264px] rounded-[26px] bg-white p-4 ${shadow}`}>
+          <p className="text-xs font-bold tracking-wide text-muted uppercase">Nova despesa</p>
+          <p className="mt-1 text-3xl font-bold">{heard ? <Count to={150} dur={0.5} /> : <span className="text-ink/25">0 MT</span>}</p>
+          <div className="mt-3 flex h-[28px] gap-1.5">
+            {heard &&
+              ["Transporte", "M-Pesa", "Hoje"].map((t, i) => (
+                <motion.span key={t} className="rounded-full bg-[#f0eee8] px-2.5 py-1 text-[13px] font-semibold whitespace-nowrap" initial={{ opacity: 0, y: 8, scale: 0.8 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 0.3 + i * 0.15, type: "spring", stiffness: 400, damping: 20 }}>
+                  {t}
+                </motion.span>
+              ))}
+          </div>
+          <motion.div className="mt-3 flex items-center justify-center gap-2 rounded-full py-2.5 text-sm font-bold" initial={false} animate={{ backgroundColor: saved ? "#1a8050" : "#12382b", scale: saved ? [1, 0.94, 1] : 1 }} transition={{ duration: 0.35 }}>
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span key={saved ? "y" : "n"} className="flex items-center gap-2 text-white" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+                <Check className="size-4 text-lime" /> {saved ? "Guardado" : "Guardar"}
+              </motion.span>
+            </AnimatePresence>
+          </motion.div>
+        </div>
+      </Float>
+      {saved && (
+        <Float style={{ top: 280, left: 62 }} amp={4} from={14}>
+          <span className={`flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold ${shadow}`}>
+            <img src="/brands/mpesa.png" alt="" className="size-5 rounded-md" /> M-Pesa agora: <b>{mt(4100)}</b>
+          </span>
+        </Float>
+      )}
+    </>
+  );
+}
+
+function SceneAssistant() {
+  const talking = useAfter(1400);
+  const done = useAfter(3600);
+  return (
+    <>
+      <Blob color="#d3c9f4" />
+      <Float style={{ top: 8, left: 14 }} amp={5} rotate={-2}>
+        <span className={`block rounded-[20px] rounded-bl-md bg-white px-4 py-2.5 text-sm font-semibold ${shadow}`}>Quanto gastei esta semana?</span>
+      </Float>
+      <Float style={{ top: 70, left: 106 }} delay={0.2} amp={9} dur={3.8}>
+        <AiFace mood={done ? "happy" : talking ? "talking" : "thinking"} className="size-32 drop-shadow-[0_24px_30px_rgb(18_56_43/0.25)]" />
+      </Float>
+      <Float style={{ top: 196, left: 28 }} delay={0.5} amp={11} dur={3.2}>
+        <span className="grid size-11 place-items-center rounded-full bg-lime text-forest shadow-lg">
+          <Sparkles className="size-5" />
+        </span>
+      </Float>
+      {talking && (
+        <Float style={{ top: 226, right: 12 }} amp={6} dur={4} from={16}>
+          <div className={`w-[236px] rounded-[20px] rounded-br-md bg-forest px-4 py-3 text-sm font-semibold text-white ${shadow}`}>
+            <Typed text="2 350 MT. A maior parte foi em transporte." speed={32} />
+            {done && (
+              <motion.div className="mt-2 flex h-7 items-end gap-1" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                {[40, 70, 30, 100, 55, 35, 60].map((h, i) => (
+                  <motion.span key={i} className={`flex-1 rounded-t-[3px] ${i === 3 ? "bg-lime" : "bg-white/25"}`} initial={{ height: 0 }} animate={{ height: `${h}%` }} transition={{ delay: i * 0.05, type: "spring", stiffness: 260, damping: 18 }} />
+                ))}
+              </motion.div>
+            )}
+          </div>
+        </Float>
+      )}
+    </>
+  );
+}
+
+function SceneReminders() {
+  const sent = useAfter(2300);
+  const reduce = useReducedMotion();
+  return (
+    <>
+      <Blob color="#f7c6d4" />
+      <Float style={{ top: 6, left: 22 }} amp={4} dur={4.8} from={-40}>
+        <div className={`flex w-[296px] items-start gap-3 rounded-[24px] bg-white/95 p-3.5 backdrop-blur ${shadow}`}>
+          <BrandMark size={38} />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">Cobrar Ana · 08:00</p>
+            <p className="text-sm text-muted">Prestação de 2 500 MT vence hoje</p>
+            <motion.p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#25d366] px-3 py-1.5 text-xs font-bold text-white" animate={reduce ? undefined : { scale: [1, 1, 0.9, 1] }} transition={{ duration: 0.5, delay: 1.7, times: [0, 0.4, 0.7, 1] }}>
+              {sent ? <Check className="size-3.5" /> : <MessageCircle className="size-3.5" />} {sent ? "Enviado" : "Enviar no WhatsApp"}
+            </motion.p>
+          </div>
+        </div>
+      </Float>
+      {sent && (
+        <Float style={{ top: 152, right: 16 }} amp={5} dur={4.4} from={16}>
+          <div className={`w-[228px] rounded-[18px] rounded-tr-md bg-[#dcf8c6] px-3.5 py-2.5 text-sm leading-snug ${shadow}`}>
+            Olá Ana, lembrete da prestação de 2&nbsp;500&nbsp;MT de hoje. Obrigado!
+            <span className="mt-0.5 flex justify-end text-[11px] text-ink/50">
+              08:00 <Check className="ml-1 size-3 text-[#34b7f1]" />
+              <Check className="-ml-1.5 size-3 text-[#34b7f1]" />
+            </span>
+          </div>
+        </Float>
+      )}
+      <Float style={{ top: 238, left: 34 }} delay={0.3} amp={12} dur={3.2} rotate={8}>
+        <motion.span className="grid size-20 place-items-center rounded-full bg-forest text-lime shadow-xl" animate={reduce ? undefined : { rotate: [0, -14, 12, -8, 5, 0] }} transition={{ duration: 0.9, delay: 0.6, repeat: Infinity, repeatDelay: 2.2 }}>
+          <Bell className="size-9" />
+        </motion.span>
+      </Float>
+      <Float style={{ top: 262, right: 54 }} delay={0.45} amp={8} dur={4}>
+        <span className="grid size-14 place-items-center rounded-full bg-[#25d366] text-white shadow-lg">
+          <MessageCircle className="size-7" />
+        </span>
+      </Float>
+    </>
   );
 }
 
@@ -77,125 +309,25 @@ const SLIDES: Slide[] = [
     bg: "#e5f4c9",
     title: "O teu dinheiro, todo num só lugar",
     text: "M-Pesa, e-Mola, banco e dinheiro em mão. Vê quanto tens em cada carteira, num só ecrã.",
-    art: (
-      <>
-        <Blob className="top-[12%] left-[14%] size-56" color="#d4ee9f" />
-        <Float className="top-[16%] left-[8%]" delay={0.05} rotate={-4}>
-          <WalletChip logo="/brands/mpesa.png" name="M-Pesa" amount="4 250 MT" />
-        </Float>
-        <Float className="top-[40%] right-[6%]" delay={0.18} amp={10} dur={4.6} rotate={3}>
-          <WalletChip logo="/brands/emola.png" name="e-Mola" amount="1 300 MT" />
-        </Float>
-        <Float className="top-[64%] left-[14%]" delay={0.3} amp={6} dur={5} rotate={-2}>
-          <WalletChip logo="/brands/bci.png" name="BCI" amount="18 900 MT" />
-        </Float>
-        <Float className="top-[8%] right-[12%]" delay={0.4} amp={12} dur={3.4}>
-          <span className="grid size-14 place-items-center rounded-full bg-forest text-lime shadow-lg">
-            <Coins className="size-7" />
-          </span>
-        </Float>
-      </>
-    ),
+    art: <SceneWallets />,
   },
   {
     bg: "#ffe2c7",
     title: "Regista em segundos, à tua maneira",
     text: "Escreve, fala ou preenche à mão. Tu decides cada campo e podes corrigir tudo quando quiseres.",
-    art: (
-      <>
-        <Blob className="top-[18%] left-[20%] size-60" color="#ffd2a8" />
-        <Float className="top-[18%] left-[10%] right-[10%]" delay={0.05} amp={6} dur={5}>
-          <div className="mx-auto w-64 rounded-[26px] bg-white p-4 shadow-[0_22px_50px_-20px_rgb(15_26_21/0.4)]">
-            <p className="text-xs font-bold tracking-wide text-muted uppercase">Nova despesa</p>
-            <p className="mt-1 text-3xl font-bold tabular-nums">150 MT</p>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {["Transporte", "M-Pesa", "Hoje"].map((t, i) => (
-                <motion.span
-                  key={t}
-                  className="rounded-full bg-[#f0eee8] px-3 py-1 text-sm font-semibold"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.5 + i * 0.12 }}
-                >
-                  {t}
-                </motion.span>
-              ))}
-            </div>
-            <div className="mt-3 flex items-center gap-2 rounded-full bg-forest px-3 py-2 text-sm font-semibold text-white">
-              <Check className="size-4 text-lime" /> Guardar
-            </div>
-          </div>
-        </Float>
-        <Float className="top-[76%] left-[4%]" delay={0.3} amp={8} dur={3.6}>
-          <span className="flex items-center gap-2 rounded-full bg-white px-4 py-3 font-semibold shadow-lg">
-            <Mic className="size-5 text-coral" /> "Gastei 150 de chapa"
-          </span>
-        </Float>
-        <Float className="top-[60%] right-[4%]" delay={0.42} amp={8} dur={4.2}>
-          <span className="grid size-14 place-items-center rounded-full bg-forest text-lime shadow-lg">
-            <Pencil className="size-6" />
-          </span>
-        </Float>
-      </>
-    ),
+    art: <SceneRecord />,
   },
   {
     bg: "#e4def8",
     title: "Um assistente que faz as contas contigo",
     text: "Pergunta quanto gastaste ou pede para registar. Se mudares de ideias, um toque desfaz.",
-    art: (
-      <>
-        <Blob className="top-[16%] left-[18%] size-64" color="#d3c9f4" />
-        <Float className="top-[22%] left-1/2 -translate-x-1/2" delay={0.05} amp={10} dur={3.8}>
-          <AiFace mood="happy" className="size-40 drop-shadow-[0_24px_30px_rgb(18_56_43/0.25)]" />
-        </Float>
-        <Float className="top-[12%] left-[8%]" delay={0.3} amp={7} dur={4.4} rotate={-3}>
-          <span className="block rounded-[20px] rounded-bl-md bg-white px-4 py-2.5 text-sm font-semibold shadow-lg">Quanto gastei esta semana?</span>
-        </Float>
-        <Float className="top-[72%] right-[4%]" delay={0.45} amp={7} dur={4} rotate={2}>
-          <span className="block max-w-56 rounded-[20px] rounded-br-md bg-forest px-4 py-2.5 text-sm font-semibold text-white shadow-lg">
-            2 350 MT. A maior parte foi em <span className="text-lime">transporte</span>.
-          </span>
-        </Float>
-        <Float className="top-[58%] left-[8%]" delay={0.55} amp={12} dur={3.2}>
-          <span className="grid size-12 place-items-center rounded-full bg-lime text-forest shadow-lg">
-            <Sparkles className="size-5" />
-          </span>
-        </Float>
-      </>
-    ),
+    art: <SceneAssistant />,
   },
   {
     bg: "#fbdbe4",
     title: "Lembretes que chegam ao WhatsApp",
     text: "Recebes o aviso na hora certa e envias com um toque: cobranças, contas e o resumo do dia.",
-    art: (
-      <>
-        <Blob className="top-[14%] left-[16%] size-64" color="#f7c6d4" />
-        <Float className="top-[16%] left-[10%] right-[10%]" delay={0.05} amp={6} dur={4.8}>
-          <div className="mx-auto flex w-72 items-start gap-3 rounded-[24px] bg-white/95 p-3.5 shadow-[0_22px_50px_-20px_rgb(15_26_21/0.4)] backdrop-blur">
-            <BrandMark size={38} />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold">Cobrar Ana · 08:00</p>
-              <p className="text-sm text-muted">Prestação de 2 500 MT vence hoje</p>
-              <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#25d366] px-3 py-1.5 text-xs font-bold text-white">
-                <MessageCircle className="size-3.5" /> Enviar no WhatsApp
-              </p>
-            </div>
-          </div>
-        </Float>
-        <Float className="top-[56%] right-[14%]" delay={0.3} amp={12} dur={3.2} rotate={8}>
-          <span className="grid size-20 place-items-center rounded-full bg-forest text-lime shadow-xl">
-            <Bell className="size-9" />
-          </span>
-        </Float>
-        <Float className="top-[66%] left-[14%]" delay={0.45} amp={8} dur={4}>
-          <span className="grid size-14 place-items-center rounded-full bg-[#25d366] text-white shadow-lg">
-            <MessageCircle className="size-7" />
-          </span>
-        </Float>
-      </>
-    ),
+    art: <SceneReminders />,
   },
 ];
 
@@ -297,17 +429,19 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             exit="out"
             transition={{ type: "spring", stiffness: 260, damping: 30 }}
           >
-            <div className="pointer-events-none relative min-h-0 flex-1 select-none">{s.art}</div>
+            <div className="pointer-events-none relative min-h-0 flex-1 select-none">
+              <Stage>{s.art}</Stage>
+            </div>
             <div className="pt-2">
               <motion.h1
-                className="text-[2.1rem] leading-[1.08] font-bold tracking-tight text-ink"
+                className="text-[2.1rem] leading-[1.08] font-bold tracking-tight text-ink [@media(max-height:720px)]:text-[1.6rem]"
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.12, type: "spring", stiffness: 220, damping: 24 }}
               >
                 {s.title}
               </motion.h1>
-              <motion.p className="mt-3 text-[1.02rem] leading-relaxed text-ink/65" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }}>
+              <motion.p className="mt-3 text-[1.02rem] leading-relaxed text-ink/65 [@media(max-height:720px)]:mt-1.5 [@media(max-height:720px)]:text-[0.9rem] [@media(max-height:720px)]:leading-snug" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }}>
                 {s.text}
               </motion.p>
             </div>
