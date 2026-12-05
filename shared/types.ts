@@ -1,0 +1,353 @@
+/**
+ * Domain model shared by the web app and the server.
+ * Money is always stored as integer centavos (1 MT = 100) to avoid float drift.
+ * Dates are ISO calendar dates ("2026-12-02") in the business's local day.
+ */
+
+export type ISODate = string;
+export type Cents = number;
+
+export type PaymentMethod = "dinheiro" | "mpesa" | "emola" | "mkesh" | "banco" | "outro";
+export type Frequency = "diaria" | "semanal" | "quinzenal" | "mensal";
+/** "periodo": rate % charged per period × number of installments (simple interest). "total": one rate % on the whole loan. */
+export type InterestMode = "periodo" | "total";
+
+export interface Collector {
+  id: string;
+  name: string;
+  phone: string;
+  /** commission on what they collect, in percent */
+  commissionPercent: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  phone: string;
+  nickname?: string;
+  idDocument?: string; // BI / passaporte
+  address?: string;
+  workplace?: string;
+  guarantorName?: string;
+  guarantorPhone?: string;
+  collectorId?: string;
+  notes?: string;
+  tags?: string[];
+  createdAt: string;
+}
+
+export interface LoanCharge {
+  id: string;
+  date: ISODate;
+  amount: Cents;
+  note: string;
+}
+
+export interface Loan {
+  id: string;
+  clientId: string;
+  principal: Cents;
+  interestMode: InterestMode;
+  /** percent, e.g. 20 = 20 % */
+  rate: number;
+  frequency: Frequency;
+  installments: number;
+  startDate: ISODate;
+  firstDueDate: ISODate;
+  collateral?: string;
+  notes?: string;
+  /** extra charges added by the lender (late fees, renegotiation) — always explicit, never automatic */
+  charges: LoanCharge[];
+  /** manual end states; everything else is derived from payments */
+  closedAs?: "perdido" | "cancelado";
+  closedAt?: ISODate;
+  createdAt: string;
+}
+
+export interface Payment {
+  id: string;
+  loanId: string;
+  date: ISODate;
+  amount: Cents;
+  method: PaymentMethod;
+  collectorId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export type ExpenseCategory = "transporte" | "comunicacao" | "salarios" | "comissoes" | "escritorio" | "impostos" | "outros";
+
+export interface Expense {
+  id: string;
+  date: ISODate;
+  amount: Cents;
+  category: ExpenseCategory;
+  description: string;
+  createdAt: string;
+}
+
+/** Money put into or taken out of the business cash (not loans, not expenses). */
+export interface CashEntry {
+  id: string;
+  date: ISODate;
+  type: "aporte" | "retirada";
+  amount: Cents;
+  note?: string;
+  createdAt: string;
+}
+
+/* ───────── personal finance ───────── */
+
+export type WalletKind = "dinheiro" | "mpesa" | "emola" | "mkesh" | "banco" | "empresa" | "poupanca" | "outro";
+
+/** Where money is kept: cash in hand, M-Pesa, bank, business… The total is spread across wallets. */
+export interface Wallet {
+  id: string;
+  name: string;
+  kind: WalletKind;
+  /** balance when the wallet was added; movements are added on top */
+  initialBalance: Cents;
+  color?: string;
+  /** provider id from shared/providers.ts (M-Pesa, BCI…), shows its logo */
+  provider?: string;
+  archived?: boolean;
+  createdAt: string;
+}
+
+export type CategoryKind = "despesa" | "receita";
+
+/** Expense (or income) field written by the user, optionally with a monthly limit. */
+export interface Category {
+  id: string;
+  name: string;
+  kind: CategoryKind;
+  /** monthly limit for expense categories */
+  budget?: Cents;
+  icon?: string;
+  createdAt: string;
+}
+
+/** Someone the user receives money from or gives money to. */
+export interface Person {
+  id: string;
+  name: string;
+  phone?: string;
+  /** e.g. "Família", "Patrão", "Fornecedor" */
+  relation?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+/** A fixed monthly expense (rent, electricity, school fees…). */
+export interface FixedBill {
+  id: string;
+  name: string;
+  amount: Cents;
+  /** day of the month it is due (1–31; short months use their last day) */
+  day: number;
+  categoryId?: string;
+  walletId?: string;
+  personId?: string;
+  active: boolean;
+  notes?: string;
+  createdAt: string;
+}
+
+export type IncomeKind = "salario" | "comissao" | "renda" | "negocio" | "outro";
+
+/** Money that comes in regularly: salary, commissions, rent received… */
+export interface Income {
+  id: string;
+  name: string;
+  kind: IncomeKind;
+  /** expected amount (commissions vary: the real amount is typed when it arrives) */
+  amount: Cents;
+  day?: number;
+  walletId?: string;
+  personId?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export type TxnKind = "despesa" | "receita" | "transferencia";
+
+/** One movement in the personal wallets. */
+export interface Txn {
+  id: string;
+  date: ISODate;
+  kind: TxnKind;
+  amount: Cents;
+  walletId: string;
+  /** transfers only */
+  toWalletId?: string;
+  categoryId?: string;
+  personId?: string;
+  billId?: string;
+  incomeId?: string;
+  note?: string;
+  /** a balance correction the owner typed on the wallet ("Acerto de saldo"); not income or spending */
+  adjust?: boolean;
+  createdAt: string;
+}
+
+export const WALLET_KINDS: Record<WalletKind, string> = {
+  dinheiro: "Dinheiro em mão",
+  mpesa: "M-Pesa",
+  emola: "e-Mola",
+  mkesh: "mKesh",
+  banco: "Banco",
+  empresa: "Empresa",
+  poupanca: "Poupança",
+  outro: "Outra",
+};
+
+export const INCOME_KINDS: Record<IncomeKind, string> = {
+  salario: "Salário",
+  comissao: "Comissões",
+  renda: "Renda recebida",
+  negocio: "Negócio",
+  outro: "Outro",
+};
+
+export const DEFAULT_WALLETS: { name: string; kind: WalletKind; color: string; provider: string }[] = [
+  { name: "Dinheiro em mão", kind: "dinheiro", color: "#1a8050", provider: "dinheiro" },
+  { name: "M-Pesa", kind: "mpesa", color: "#e60000", provider: "mpesa" },
+  { name: "Banco", kind: "banco", color: "#12382b", provider: "banco" },
+];
+
+export const DEFAULT_CATEGORIES: { name: string; kind: CategoryKind; icon: string }[] = [
+  { name: "Alimentação", kind: "despesa", icon: "cart" },
+  { name: "Casa e renda", kind: "despesa", icon: "home" },
+  { name: "Energia e água", kind: "despesa", icon: "bolt" },
+  { name: "Transporte", kind: "despesa", icon: "bus" },
+  { name: "Crédito e internet", kind: "despesa", icon: "phone" },
+  { name: "Saúde", kind: "despesa", icon: "health" },
+  { name: "Educação", kind: "despesa", icon: "school" },
+  { name: "Família", kind: "despesa", icon: "family" },
+  { name: "Lazer", kind: "despesa", icon: "party" },
+  { name: "Outras despesas", kind: "despesa", icon: "box" },
+  { name: "Salário", kind: "receita", icon: "briefcase" },
+  { name: "Comissões", kind: "receita", icon: "handshake" },
+  { name: "Negócio", kind: "receita", icon: "store" },
+  { name: "Outras receitas", kind: "receita", icon: "coins" },
+];
+
+export type ReminderRepeat = "nunca" | "diario" | "semanal" | "mensal";
+
+/** Something to send on WhatsApp (or just to remember) on a given day. */
+export interface Reminder {
+  id: string;
+  title: string;
+  /** text sent on WhatsApp; empty for a reminder that is only for the owner */
+  message: string;
+  /** who receives it (digits with country code); falls back to the client's phone, then the owner's */
+  phone?: string;
+  clientId?: string;
+  loanId?: string;
+  date: ISODate;
+  /** "HH:MM", local time */
+  time?: string;
+  repeat: ReminderRepeat;
+  /** "cobranca": the collection message is written at send time from the loan; "resumo": the owner's daily report */
+  kind?: "cobranca" | "resumo";
+  lastSentAt?: string;
+  doneAt?: string;
+  createdAt: string;
+}
+
+export const REPEATS: Record<ReminderRepeat, string> = { nunca: "Uma vez", diario: "Todos os dias", semanal: "Todas as semanas", mensal: "Todos os meses" };
+
+export interface Settings {
+  businessName: string;
+  ownerName: string;
+  /** owner's WhatsApp, digits only with country code, e.g. 258841234567 */
+  ownerPhone: string;
+  defaultRate: number;
+  defaultInterestMode: InterestMode;
+  defaultFrequency: Frequency;
+  defaultInstallments: number;
+  /** suggested late fee (percent of the overdue installment) shown on late loans; never applied automatically */
+  suggestedLateFeePercent: number;
+  /** annual rate above which the app shows a legal caution */
+  rateWarningAnnualPercent: number;
+}
+
+export interface Db {
+  version: 1;
+  settings: Settings;
+  clients: Client[];
+  loans: Loan[];
+  payments: Payment[];
+  expenses: Expense[];
+  cash: CashEntry[];
+  collectors: Collector[];
+  reminders: Reminder[];
+  wallets: Wallet[];
+  categories: Category[];
+  people: Person[];
+  bills: FixedBill[];
+  incomes: Income[];
+  txns: Txn[];
+  updatedAt: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  businessName: "OurCoin",
+  ownerName: "",
+  ownerPhone: "",
+  defaultRate: 20,
+  defaultInterestMode: "total",
+  defaultFrequency: "mensal",
+  defaultInstallments: 1,
+  suggestedLateFeePercent: 5,
+  rateWarningAnnualPercent: 60,
+};
+
+export function emptyDb(): Db {
+  return {
+    version: 1,
+    settings: { ...DEFAULT_SETTINGS },
+    clients: [],
+    loans: [],
+    payments: [],
+    expenses: [],
+    cash: [],
+    collectors: [],
+    reminders: [],
+    wallets: [],
+    categories: [],
+    people: [],
+    bills: [],
+    incomes: [],
+    txns: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export const PAYMENT_METHODS: Record<PaymentMethod, string> = {
+  dinheiro: "Dinheiro",
+  mpesa: "M-Pesa",
+  emola: "e-Mola",
+  mkesh: "mKesh",
+  banco: "Banco",
+  outro: "Outro",
+};
+
+export const FREQUENCIES: Record<Frequency, { label: string; perYear: number }> = {
+  diaria: { label: "Diária", perYear: 365 },
+  semanal: { label: "Semanal", perYear: 52 },
+  quinzenal: { label: "Quinzenal", perYear: 26 },
+  mensal: { label: "Mensal", perYear: 12 },
+};
+
+export const EXPENSE_CATEGORIES: Record<ExpenseCategory, string> = {
+  transporte: "Transporte",
+  comunicacao: "Crédito e internet",
+  salarios: "Salários",
+  comissoes: "Comissões",
+  escritorio: "Escritório",
+  impostos: "Impostos e taxas",
+  outros: "Outros",
+};

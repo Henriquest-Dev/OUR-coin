@@ -1,0 +1,562 @@
+import { z } from "zod";
+import { iconKey } from "../shared/icons.ts";
+import type { Db } from "../shared/types.ts";
+import { buildPortfolio, evaluateLoan } from "../shared/finance.ts";
+import { addDays, addMonths, normalizePhone, today } from "../shared/format.ts";
+import { HttpError } from "./storage.ts";
+import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from "../shared/types.ts";
+import { balanceOf, compensatingAdjust } from "../shared/money.ts";
+
+function checkRefs(db: Db, v: { categoryId?: string; walletId?: string; personId?: string }) {
+  if (v.categoryId && !db.categories.some((c) => c.id === v.categoryId)) throw new HttpError(404, "Campo de despesa não encontrado");
+  if (v.walletId && !db.wallets.some((w) => w.id === v.walletId)) throw new HttpError(404, "Carteira não encontrada");
+  if (v.personId && !db.people.some((p) => p.id === v.personId)) throw new HttpError(404, "Pessoa não encontrada");
+}
+
+const id = z.string().min(1).max(64);
+const date = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida")
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "data inválida");
+const cents = z.number().int().positive().max(1e13);
+const text = (max = 500) => z.string().trim().max(max);
+const opt = (max = 500) => text(max).optional().transform((v) => (v ? v : undefined));
+const phone = z
+  .string()
+  .transform(normalizePhone)
+  .refine((v) => v.length >= 9 && v.length <= 15, "telefone inválido");
+
+const optId = id.optional().or(z.literal("").transform(() => undefined));
+const method = z.enum(["dinheiro", "mpesa", "emola", "mkesh", "banco", "outro"]);
+const frequency = z.enum(["diaria", "semanal", "quinzenal", "mensal"]);
+const interestMode = z.enum(["periodo", "total"]);
+const category = z.enum(["transporte", "comunicacao", "salarios", "comissoes", "escritorio", "impostos", "outros"]);
+
+const schemas = {
+  "settings.update": z.object({
+    businessName: text(80).min(1).optional(),
+    ownerName: text(80).optional(),
+    ownerPhone: z.union([z.literal(""), phone]).optional(),
+    defaultRate: z.number().min(0).max(1000).optional(),
+    defaultInterestMode: interestMode.optional(),
+    defaultFrequency: frequency.optional(),
+    defaultInstallments: z.number().int().min(1).max(365).optional(),
+    suggestedLateFeePercent: z.number().min(0).max(100).optional(),
+    rateWarningAnnualPercent: z.number().min(0).max(100000).optional(),
+  }),
+  "collector.upsert": z.object({
+    id: id.optional(),
+    name: text(80).min(1),
+    phone,
+    commissionPercent: z.number().min(0).max(100),
+    active: z.boolean(),
+  }),
+  "collector.delete": z.object({ id }),
+  "client.upsert": z.object({
+    id: id.optional(),
+    name: text(100).min(1, "nome obrigatório"),
+    phone,
+    nickname: opt(60),
+    idDocument: opt(40),
+    address: opt(200),
+    workplace: opt(120),
+    guarantorName: opt(100),
+    guarantorPhone: z.union([z.literal(""), phone]).optional().transform((v) => v || undefined),
+    collectorId: id.optional().or(z.literal("").transform(() => undefined)),
+    notes: opt(2000),
+    tags: z.array(text(30)).max(10).optional(),
+  }),
+  "client.delete": z.object({ id }),
+  "loan.create": z
+    .object({
+      clientId: id,
+      principal: cents,
+      interestMode,
+      rate: z.number().min(0).max(1000),
+      frequency,
+      installments: z.number().int().min(1).max(365),
+      startDate: date,
+      firstDueDate: date,
+      collateral: opt(300),
+      notes: opt(2000),
+    })
+    .refine((l) => l.firstDueDate >= l.startDate, { message: "a primeira prestação não pode ser antes do empréstimo" }),
+  "loan.update": z.object({ id, collateral: opt(300), notes: opt(2000) }),
+  "loan.charge": z.object({ loanId: id, date, amount: cents, note: text(200).min(1) }),
+  "loan.removeCharge": z.object({ loanId: id, chargeId: id }),
+  "loan.close": z.object({ id, as: z.enum(["perdido", "cancelado"]).nullable(), date: date.optional() }),
+  "loan.delete": z.object({ id }),
+  "payment.create": z.object({
+    loanId: id,
+    date,
+    amount: cents,
+    method,
+    collectorId: id.optional(),
+    note: opt(300),
+  }),
+  "payment.delete": z.object({ id }),
+  "expense.upsert": z.object({ id: id.optional(), date, amount: cents, category, description: text(200).min(1) }),
+  "expense.delete": z.object({ id }),
+  "cash.create": z.object({ date, type: z.enum(["aporte", "retirada"]), amount: cents, note: opt(200) }),
+  "cash.delete": z.object({ id }),
+  "reminder.upsert": z.object({
+    id: id.optional(),
+    title: text(120).min(1, "título obrigatório"),
+    message: text(2000).default(""),
+    phone: z.union([z.literal(""), phone]).optional().transform((v) => v || undefined),
+    clientId: id.optional().or(z.literal("").transform(() => undefined)),
+    loanId: id.optional().or(z.literal("").transform(() => undefined)),
+    date,
+    time: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("").transform(() => undefined)),
+    repeat: z.enum(["nunca", "diario", "semanal", "mensal"]).default("nunca"),
+    kind: z.enum(["cobranca", "resumo"]).optional().or(z.literal("").transform(() => undefined)),
+  }),
+  /** marks it sent/done: one-off reminders are closed, repeating ones move to the next date */
+  "reminder.done": z.object({ id, sent: z.boolean().default(true) }),
+  "reminder.reopen": z.object({ id }),
+  "reminder.delete": z.object({ id }),
+  /* personal finance */
+  "setup.personal": z.object({}).default({}),
+  "wallet.upsert": z.object({
+    id: id.optional(),
+    name: text(40).min(1, "nome obrigatório"),
+    kind: z.enum(["dinheiro", "mpesa", "emola", "mkesh", "banco", "empresa", "poupanca", "outro"]),
+    initialBalance: z.number().int().min(-1e13).max(1e13).default(0),
+    color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+    provider: z.string().max(24).optional(),
+    archived: z.boolean().optional(),
+  }),
+  "wallet.delete": z.object({ id }),
+  /** "this wallet has X today": recorded as a visible correction, never hidden in the opening balance */
+  "wallet.setBalance": z.object({ id, balance: z.number().int().min(-1e13).max(1e13), date: date.optional() }),
+  "category.upsert": z.object({
+    id: id.optional(),
+    name: text(40).min(1, "nome obrigatório"),
+    kind: z.enum(["despesa", "receita"]).default("despesa"),
+    budget: z.number().int().min(0).max(1e13).optional().transform((v) => v || undefined),
+    icon: z.string().max(24).optional(),
+  }),
+  "category.delete": z.object({ id }),
+  "person.upsert": z.object({
+    id: id.optional(),
+    name: text(80).min(1, "nome obrigatório"),
+    phone: z.union([z.literal(""), phone]).optional().transform((v) => v || undefined),
+    relation: opt(40),
+    notes: opt(500),
+  }),
+  "person.delete": z.object({ id }),
+  "bill.upsert": z.object({
+    id: id.optional(),
+    name: text(60).min(1, "nome obrigatório"),
+    amount: cents,
+    day: z.number().int().min(1).max(31),
+    categoryId: optId,
+    walletId: optId,
+    personId: optId,
+    active: z.boolean().default(true),
+    notes: opt(300),
+  }),
+  "bill.delete": z.object({ id }),
+  "bill.pay": z.object({ id, date: date.optional(), amount: cents.optional(), walletId: id.optional() }),
+  "income.upsert": z.object({
+    id: id.optional(),
+    name: text(60).min(1, "nome obrigatório"),
+    kind: z.enum(["salario", "comissao", "renda", "negocio", "outro"]),
+    amount: z.number().int().min(0).max(1e13),
+    day: z.number().int().min(1).max(31).optional(),
+    walletId: optId,
+    personId: optId,
+    active: z.boolean().default(true),
+  }),
+  "income.delete": z.object({ id }),
+  "income.receive": z.object({ id, date: date.optional(), amount: cents.optional(), walletId: id.optional() }),
+  "txn.upsert": z
+    .object({
+      id: id.optional(),
+      kind: z.enum(["despesa", "receita", "transferencia"]),
+      date,
+      amount: cents,
+      walletId: id,
+      toWalletId: optId,
+      categoryId: optId,
+      personId: optId,
+      note: opt(300),
+    })
+    .refine((t) => t.kind !== "transferencia" || (t.toWalletId && t.toWalletId !== t.walletId), { message: "escolha a carteira de destino" }),
+  "txn.delete": z.object({ id }),
+  "db.import": z.object({ db: z.record(z.string(), z.unknown()) }),
+} as const;
+
+export type MutationOp = keyof typeof schemas;
+export type MutationInput<O extends MutationOp> = z.input<(typeof schemas)[O]>;
+export const MUTATION_OPS = Object.keys(schemas) as MutationOp[];
+
+const now = () => new Date().toISOString();
+const newId = () => crypto.randomUUID();
+
+function find<T extends { id: string }>(list: T[], id: string, what: string): T {
+  const x = list.find((i) => i.id === id);
+  if (!x) throw new HttpError(404, `${what} não encontrado`);
+  return x;
+}
+
+/** Validates and applies one mutation to the db in place. Returns the id it created/touched. */
+export function applyMutation(db: Db, op: string, raw: unknown): string | undefined {
+  if (!(op in schemas)) throw new HttpError(400, `Operação desconhecida: ${op}`);
+  const parsed = schemas[op as MutationOp].safeParse(raw);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0];
+    throw new HttpError(400, `${i.path.join(".") || "dados"}: ${i.message}`);
+  }
+  const d = parsed.data as unknown;
+
+  switch (op as MutationOp) {
+    case "settings.update": {
+      db.settings = { ...db.settings, ...(d as Partial<Db["settings"]>) };
+      return;
+    }
+    case "collector.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["collector.upsert"]>;
+      if (v.id) Object.assign(find(db.collectors, v.id, "Cobrador"), v);
+      else db.collectors.push({ ...v, id: newId(), createdAt: now() });
+      return v.id ?? db.collectors.at(-1)!.id;
+    }
+    case "collector.delete": {
+      const { id } = d as { id: string };
+      find(db.collectors, id, "Cobrador");
+      db.collectors = db.collectors.filter((c) => c.id !== id);
+      for (const c of db.clients) if (c.collectorId === id) c.collectorId = undefined;
+      return id;
+    }
+    case "client.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["client.upsert"]>;
+      if (v.collectorId) find(db.collectors, v.collectorId, "Cobrador");
+      if (v.id) {
+        const c = find(db.clients, v.id, "Cliente");
+        Object.assign(c, { ...v, id: c.id, createdAt: c.createdAt });
+        return c.id;
+      }
+      const c = { ...v, id: newId(), createdAt: now() };
+      db.clients.push(c);
+      return c.id;
+    }
+    case "client.delete": {
+      const { id } = d as { id: string };
+      find(db.clients, id, "Cliente");
+      if (db.loans.some((l) => l.clientId === id)) throw new HttpError(400, "Este cliente tem empréstimos registados. Apague ou feche os empréstimos primeiro.");
+      db.clients = db.clients.filter((c) => c.id !== id);
+      db.reminders = db.reminders.filter((r) => r.clientId !== id);
+      return id;
+    }
+    case "loan.create": {
+      const v = d as unknown as z.output<(typeof schemas)["loan.create"]>;
+      find(db.clients, v.clientId, "Cliente");
+      const loan = { ...v, id: newId(), charges: [], createdAt: now() };
+      db.loans.push(loan);
+      return loan.id;
+    }
+    case "loan.update": {
+      const v = d as unknown as { id: string; collateral?: string; notes?: string };
+      const l = find(db.loans, v.id, "Empréstimo");
+      l.collateral = v.collateral;
+      l.notes = v.notes;
+      return l.id;
+    }
+    case "loan.charge": {
+      const v = d as unknown as { loanId: string; date: string; amount: number; note: string };
+      const l = find(db.loans, v.loanId, "Empréstimo");
+      if (l.closedAs) throw new HttpError(400, "Este empréstimo está fechado.");
+      l.charges.push({ id: newId(), date: v.date, amount: v.amount, note: v.note });
+      return l.id;
+    }
+    case "loan.removeCharge": {
+      const v = d as unknown as { loanId: string; chargeId: string };
+      const l = find(db.loans, v.loanId, "Empréstimo");
+      l.charges = l.charges.filter((c) => c.id !== v.chargeId);
+      return l.id;
+    }
+    case "loan.close": {
+      const v = d as unknown as { id: string; as: "perdido" | "cancelado" | null; date?: string };
+      const l = find(db.loans, v.id, "Empréstimo");
+      if (v.as === "cancelado" && db.payments.some((p) => p.loanId === l.id)) throw new HttpError(400, "Só pode cancelar um empréstimo sem pagamentos. Use “dar como perdido”.");
+      l.closedAs = v.as ?? undefined;
+      l.closedAt = v.as ? (v.date ?? today()) : undefined;
+      return l.id;
+    }
+    case "loan.delete": {
+      const { id } = d as { id: string };
+      find(db.loans, id, "Empréstimo");
+      if (db.payments.some((p) => p.loanId === id)) throw new HttpError(400, "Este empréstimo já tem pagamentos. Apague os pagamentos primeiro, ou dê-o como perdido.");
+      db.loans = db.loans.filter((l) => l.id !== id);
+      db.reminders = db.reminders.filter((r) => r.loanId !== id);
+      return id;
+    }
+    case "payment.create": {
+      const v = d as unknown as z.output<(typeof schemas)["payment.create"]>;
+      const l = find(db.loans, v.loanId, "Empréstimo");
+      if (l.closedAs) throw new HttpError(400, "Este empréstimo está fechado.");
+      const view = evaluateLoan(l, db.payments);
+      if (v.amount > view.balance) throw new HttpError(400, `O valor é maior do que o saldo em aberto (${(view.balance / 100).toFixed(2)} MT).`);
+      if (v.collectorId) find(db.collectors, v.collectorId, "Cobrador");
+      const client = db.clients.find((c) => c.id === l.clientId);
+      const p = { ...v, collectorId: v.collectorId ?? client?.collectorId, id: newId(), createdAt: now() };
+      db.payments.push(p);
+      return p.id;
+    }
+    case "payment.delete": {
+      const { id } = d as { id: string };
+      find(db.payments, id, "Pagamento");
+      db.payments = db.payments.filter((p) => p.id !== id);
+      return id;
+    }
+    case "expense.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["expense.upsert"]>;
+      if (v.id) {
+        Object.assign(find(db.expenses, v.id, "Despesa"), v);
+        return v.id;
+      }
+      const e = { ...v, id: newId(), createdAt: now() };
+      db.expenses.push(e);
+      return e.id;
+    }
+    case "expense.delete": {
+      const { id } = d as { id: string };
+      find(db.expenses, id, "Despesa");
+      db.expenses = db.expenses.filter((e) => e.id !== id);
+      return id;
+    }
+    case "cash.create": {
+      const v = d as unknown as z.output<(typeof schemas)["cash.create"]>;
+      const e = { ...v, id: newId(), createdAt: now() };
+      db.cash.push(e);
+      return e.id;
+    }
+    case "cash.delete": {
+      const { id } = d as { id: string };
+      find(db.cash, id, "Movimento");
+      db.cash = db.cash.filter((c) => c.id !== id);
+      return id;
+    }
+    case "reminder.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["reminder.upsert"]>;
+      if (v.clientId) find(db.clients, v.clientId, "Cliente");
+      if (v.loanId) find(db.loans, v.loanId, "Empréstimo");
+      if (v.id) {
+        const r = find(db.reminders, v.id, "Lembrete");
+        Object.assign(r, { phone: undefined, clientId: undefined, loanId: undefined, time: undefined, kind: undefined }, v, { id: r.id, createdAt: r.createdAt, doneAt: undefined });
+        return r.id;
+      }
+      const r = { ...v, id: newId(), createdAt: now() };
+      db.reminders.push(r);
+      return r.id;
+    }
+    case "reminder.done": {
+      const { id, sent } = d as { id: string; sent: boolean };
+      const r = find(db.reminders, id, "Lembrete");
+      if (sent) r.lastSentAt = now();
+      if (r.repeat === "nunca") r.doneAt = now();
+      else {
+        // next date after today, so a late reminder doesn't fire again immediately
+        const step = (x: string) => (r.repeat === "diario" ? addDays(x, 1) : r.repeat === "semanal" ? addDays(x, 7) : addMonths(x, 1));
+        let next = step(r.date);
+        while (next <= today()) next = step(next);
+        r.date = next;
+      }
+      return id;
+    }
+    case "reminder.reopen": {
+      const { id } = d as { id: string };
+      find(db.reminders, id, "Lembrete").doneAt = undefined;
+      return id;
+    }
+    case "reminder.delete": {
+      const { id } = d as { id: string };
+      find(db.reminders, id, "Lembrete");
+      db.reminders = db.reminders.filter((r) => r.id !== id);
+      return id;
+    }
+    case "setup.personal": {
+      if (!db.wallets.length) for (const w of DEFAULT_WALLETS) db.wallets.push({ ...w, id: newId(), initialBalance: 0, createdAt: now() });
+      if (!db.categories.length) for (const c of DEFAULT_CATEGORIES) db.categories.push({ ...c, id: newId(), createdAt: now() });
+      for (const c of db.categories) c.icon = iconKey(c.icon, c.name, c.kind);
+      return;
+    }
+    case "wallet.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["wallet.upsert"]>;
+      if (v.id) {
+        const w = find(db.wallets, v.id, "Carteira");
+        Object.assign(w, v, { id: w.id, createdAt: w.createdAt });
+        return w.id;
+      }
+      const w = { ...v, id: newId(), createdAt: now() };
+      db.wallets.push(w);
+      return w.id;
+    }
+    case "wallet.setBalance": {
+      const v = d as { id: string; balance: number; date?: string };
+      const w = find(db.wallets, v.id, "Carteira");
+      const diff = v.balance - balanceOf(db, w.id);
+      if (!diff) return w.id;
+      const t = { id: newId(), kind: diff > 0 ? ("receita" as const) : ("despesa" as const), date: v.date ?? today(), amount: Math.abs(diff), walletId: w.id, note: "Acerto de saldo", adjust: true, createdAt: now() };
+      db.txns.push(t);
+      return t.id;
+    }
+    case "wallet.delete": {
+      const { id } = d as { id: string };
+      const w = find(db.wallets, id, "Carteira");
+      if (db.txns.some((t) => t.walletId === id || t.toWalletId === id)) {
+        w.archived = true; // keep the history; hide the wallet
+        return id;
+      }
+      db.wallets = db.wallets.filter((x) => x.id !== id);
+      for (const b of db.bills) if (b.walletId === id) b.walletId = undefined;
+      for (const i of db.incomes) if (i.walletId === id) i.walletId = undefined;
+      return id;
+    }
+    case "category.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["category.upsert"]>;
+      v.icon = iconKey(v.icon, v.name, v.kind);
+      const same = db.categories.find((c) => c.id !== v.id && c.kind === v.kind && c.name.toLowerCase() === v.name.toLowerCase());
+      if (same) {
+        if (v.id) throw new HttpError(400, `Já existe o campo “${v.name}”.`);
+        if (v.budget !== undefined) same.budget = v.budget;
+        return same.id;
+      }
+      if (v.id) {
+        const c = find(db.categories, v.id, "Campo");
+        Object.assign(c, { budget: undefined }, v, { id: c.id, createdAt: c.createdAt });
+        return c.id;
+      }
+      const c = { ...v, id: newId(), createdAt: now() };
+      db.categories.push(c);
+      return c.id;
+    }
+    case "category.delete": {
+      const { id } = d as { id: string };
+      find(db.categories, id, "Campo");
+      db.categories = db.categories.filter((c) => c.id !== id);
+      for (const t of db.txns) if (t.categoryId === id) t.categoryId = undefined;
+      for (const b of db.bills) if (b.categoryId === id) b.categoryId = undefined;
+      return id;
+    }
+    case "person.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["person.upsert"]>;
+      if (v.id) {
+        const p = find(db.people, v.id, "Pessoa");
+        Object.assign(p, { phone: undefined, relation: undefined, notes: undefined }, v, { id: p.id, createdAt: p.createdAt });
+        return p.id;
+      }
+      const p = { ...v, id: newId(), createdAt: now() };
+      db.people.push(p);
+      return p.id;
+    }
+    case "person.delete": {
+      const { id } = d as { id: string };
+      find(db.people, id, "Pessoa");
+      db.people = db.people.filter((p) => p.id !== id);
+      for (const t of db.txns) if (t.personId === id) t.personId = undefined;
+      for (const b of db.bills) if (b.personId === id) b.personId = undefined;
+      for (const i of db.incomes) if (i.personId === id) i.personId = undefined;
+      return id;
+    }
+    case "bill.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["bill.upsert"]>;
+      checkRefs(db, v);
+      if (v.id) {
+        const b = find(db.bills, v.id, "Despesa fixa");
+        Object.assign(b, { categoryId: undefined, walletId: undefined, personId: undefined, notes: undefined }, v, { id: b.id, createdAt: b.createdAt });
+        return b.id;
+      }
+      const b = { ...v, id: newId(), createdAt: now() };
+      db.bills.push(b);
+      return b.id;
+    }
+    case "bill.delete": {
+      const { id } = d as { id: string };
+      find(db.bills, id, "Despesa fixa");
+      db.bills = db.bills.filter((b) => b.id !== id);
+      for (const t of db.txns) if (t.billId === id) t.billId = undefined;
+      return id;
+    }
+    case "bill.pay": {
+      const v = d as { id: string; date?: string; amount?: number; walletId?: string };
+      const b = find(db.bills, v.id, "Despesa fixa");
+      const walletId = v.walletId ?? b.walletId ?? db.wallets.find((w) => !w.archived)?.id;
+      if (!walletId) throw new HttpError(400, "Crie primeiro uma carteira.");
+      find(db.wallets, walletId, "Carteira");
+      const t = { id: newId(), kind: "despesa" as const, date: v.date ?? today(), amount: v.amount ?? b.amount, walletId, categoryId: b.categoryId, personId: b.personId, billId: b.id, note: b.name, createdAt: now() };
+      db.txns.push(t);
+      return t.id;
+    }
+    case "income.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["income.upsert"]>;
+      checkRefs(db, v);
+      if (v.id) {
+        const i = find(db.incomes, v.id, "Rendimento");
+        Object.assign(i, { day: undefined, walletId: undefined, personId: undefined }, v, { id: i.id, createdAt: i.createdAt });
+        return i.id;
+      }
+      const i = { ...v, id: newId(), createdAt: now() };
+      db.incomes.push(i);
+      return i.id;
+    }
+    case "income.delete": {
+      const { id } = d as { id: string };
+      find(db.incomes, id, "Rendimento");
+      db.incomes = db.incomes.filter((i) => i.id !== id);
+      for (const t of db.txns) if (t.incomeId === id) t.incomeId = undefined;
+      return id;
+    }
+    case "income.receive": {
+      const v = d as { id: string; date?: string; amount?: number; walletId?: string };
+      const i = find(db.incomes, v.id, "Rendimento");
+      const amount = v.amount ?? i.amount;
+      if (!amount) throw new HttpError(400, "Indique o valor recebido.");
+      const walletId = v.walletId ?? i.walletId ?? db.wallets.find((w) => !w.archived)?.id;
+      if (!walletId) throw new HttpError(400, "Crie primeiro uma carteira.");
+      find(db.wallets, walletId, "Carteira");
+      const cat = db.categories.find((c) => c.kind === "receita" && c.name === (i.kind === "salario" ? "Salário" : i.kind === "comissao" ? "Comissões" : i.kind === "negocio" ? "Negócio" : ""));
+      const t = { id: newId(), kind: "receita" as const, date: v.date ?? today(), amount, walletId, categoryId: cat?.id, personId: i.personId, incomeId: i.id, note: i.name, createdAt: now() };
+      db.txns.push(t);
+      return t.id;
+    }
+    case "txn.upsert": {
+      const v = d as unknown as z.output<(typeof schemas)["txn.upsert"]>;
+      find(db.wallets, v.walletId, "Carteira");
+      if (v.kind === "transferencia") find(db.wallets, v.toWalletId!, "Carteira");
+      checkRefs(db, v);
+      const clean = { ...v, toWalletId: v.kind === "transferencia" ? v.toWalletId : undefined, categoryId: v.kind === "transferencia" ? undefined : v.categoryId };
+      if (v.id) {
+        const t = find(db.txns, v.id, "Movimento");
+        Object.assign(t, { categoryId: undefined, personId: undefined, note: undefined, toWalletId: undefined }, clean, { id: t.id, createdAt: t.createdAt, billId: t.billId, incomeId: t.incomeId });
+        return t.id;
+      }
+      const t = { ...clean, id: newId(), createdAt: now() };
+      db.txns.push(t);
+      return t.id;
+    }
+    case "txn.delete": {
+      const { id } = d as { id: string };
+      const t = find(db.txns, id, "Movimento");
+      // a correction typed only to cancel this record goes with it, or the money would come back twice
+      const pair = compensatingAdjust(db, t);
+      db.txns = db.txns.filter((x) => x.id !== id && x.id !== pair?.id);
+      return id;
+    }
+    case "db.import": {
+      const incoming = (d as unknown as { db: Partial<Db> }).db;
+      const lists = ["clients", "loans", "payments", "expenses", "cash", "collectors"] as const;
+      for (const k of lists) if (!Array.isArray(incoming[k])) throw new HttpError(400, `Cópia de segurança inválida: falta “${k}”.`);
+      const extra = ["reminders", "wallets", "categories", "people", "bills", "incomes", "txns"] as const;
+      // only the known parts of a backup are taken (nothing else, e.g. "__proto__", gets into the data)
+      const src = incoming as Record<string, unknown>;
+      const into = db as unknown as Record<string, unknown>;
+      for (const k of [...lists, ...extra]) if (Object.hasOwn(src, k)) into[k] = src[k];
+      if (typeof src.settings === "object" && src.settings !== null && !Array.isArray(src.settings)) into.settings = src.settings;
+      db.version = 1;
+      for (const k of extra) if (!Array.isArray(incoming[k])) (db as unknown as Record<string, unknown[]>)[k] = [];
+      buildPortfolio(db); // throws on malformed records
+      return;
+    }
+  }
+}
