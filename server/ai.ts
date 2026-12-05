@@ -528,6 +528,19 @@ async function forceAction(cfg: AiConfig, system: string, messages: ChatMessage[
 async function settle(cfg: AiConfig, db: Db, system: string, messages: ChatMessage[], content: Block[]): Promise<Block[]> {
   const user = lastUserText(messages);
   let out = fixActions(db, user, content);
+  // the action was corrected (other wallet / created instead): say what really happens
+  const changed = out.some((x, k) => x.type === "tool_use" && content[k]?.type === "tool_use" && (content[k] as { name: string }).name !== x.name);
+  if (changed) {
+    const fmt = (n: unknown) => `${Math.round(Number(n) || 0).toLocaleString("pt-PT").replace(/\u202f|\s/g, " ")} MT`;
+    const lines = out.flatMap((x) => {
+      if (x.type !== "tool_use") return [];
+      const i = x.input;
+      if (x.name === "propose_wallet") return [`Feito: criei a carteira ${String(i.name)} com ${fmt(i.balance_mt)}.`];
+      if (x.name === "propose_transaction") return [`Feito: pus ${fmt(i.amount_mt)} na carteira ${db.wallets.find((w) => w.id === i.wallet_id)?.name ?? ""}.`];
+      return [];
+    });
+    out = [{ type: "text", text: lines.join(" ") }, ...out.filter((x) => x.type !== "text")];
+  }
   const text = out.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join(" ");
   if (!out.some((b) => b.type === "tool_use") && claimsDone(text)) {
     const forced: Block[] = fixActions(db, user, await forceAction(cfg, system, messages, text));
