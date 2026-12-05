@@ -182,3 +182,17 @@
 @media (prefers-reduced-motion: reduce) {
   .shimmer { animation: none; color: var(--color-muted); background: none; }
 }
+
+/* light sweeping across a button */
+.shimmer-sweep {
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.55) 50%, transparent 65%);
+  background-size: 250% 100%;
+  animation: sweep 2.8s ease-in-out infinite;
+}
+@keyframes sweep {
+  0% { background-position: 130% 0; }
+  60%, 100% { background-position: -30% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-sweep { animation: none; background: none; }
+}

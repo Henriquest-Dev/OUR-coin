@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound } from "../components/fa.tsx";
+import { motion } from "motion/react";
+import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound, Zap } from "../components/fa.tsx";
 import { normalizePhone } from "../../shared/format.ts";
 import { dailyReportMessage } from "../../shared/messages.ts";
 import { dueReminders } from "../../shared/reminders.ts";
@@ -17,7 +18,8 @@ import { useData } from "../lib/store.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
-import { NAV_GROUPS, PanelSwitch, SETTINGS, logout, usePanel } from "../components/Layout.tsx";
+import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, usePanel } from "../components/Layout.tsx";
+import { ask } from "../components/Confirm.tsx";
 
 /* ───────── Equipa ───────── */
 
@@ -41,7 +43,7 @@ export function Team() {
     ].join("\n");
   };
   const remove = async (id: string) => {
-    if (!window.confirm("Remover este cobrador? Os clientes dele passam a ser teus.")) return;
+    if (!(await ask({ title: "Remover este cobrador?", text: "Os clientes dele passam a ser teus.", danger: true, ok: "Remover" }))) return;
     await mutate("collector.delete", { id }, "Cobrador removido");
   };
 
@@ -328,15 +330,32 @@ function ProfileCard() {
   );
 }
 
+function PlanBanner() {
+  return (
+    <Link to="/assinatura" className="relative flex items-center gap-4 overflow-hidden rounded-[26px] bg-lime p-4 text-forest transition active:scale-[0.98]">
+      <motion.span aria-hidden className="absolute -right-6 -bottom-10 size-32 rounded-full bg-white/40" animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }} />
+      <span className="relative grid size-12 shrink-0 place-items-center rounded-full bg-forest text-lime">
+        <Zap className="size-6" />
+      </span>
+      <span className="relative min-w-0 flex-1">
+        <span className="block font-bold">OurCoin Completo</span>
+        <span className="block text-sm font-semibold text-forest/70">Todas as funções por 250 MT/mês</span>
+      </span>
+      <ChevronRight className="relative size-5" />
+    </Link>
+  );
+}
+
 export function More() {
   const { panel } = usePanel();
   return (
     <div className="space-y-4">
       <h1 className="text-3xl font-bold">Mais</h1>
       <ProfileCard />
+      <PlanBanner />
       <InstallCard compact />
       <PanelSwitch />
-      {[...[...NAV_GROUPS].sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)), { title: "Conta", items: [SETTINGS] }].map((g) => (
+      {[...[...NAV_GROUPS].sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)), { title: "Conta", items: [BILLING, SETTINGS] }].map((g) => (
         <section key={g.title}>
           <p className="mb-2 px-1 text-xs font-bold tracking-wider text-muted uppercase">{g.title}</p>
           <ul className="card divide-y divide-line overflow-hidden">

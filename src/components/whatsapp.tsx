@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { DateField, TimeField } from "./DateField.tsx";
 import { Picker } from "./Picker.tsx";
 import { Bell, Check, FileDown, MessageCircle, Pencil, Repeat, Send, Trash2, Undo2 } from "./fa.tsx";
 import type { Reminder, ReminderRepeat } from "../../shared/types.ts";
@@ -11,6 +12,7 @@ import { useData } from "../lib/store.tsx";
 import { preloadDocs, type DocFile } from "../lib/docs.ts";
 import { openWhatsApp, shareDoc } from "../lib/share.ts";
 import { Avatar, Button, Field, Segmented, Sheet } from "./ui.tsx";
+import { ask } from "./Confirm.tsx";
 
 /* ───────── PDF → WhatsApp ───────── */
 
@@ -266,8 +268,8 @@ export function ReminderSheet({ open, onClose, reminder, preset = {} }: { open: 
             <Field label="Mensagem para o WhatsApp">{(id) => <textarea id={id} className="field min-h-28" value={f.message} onChange={(e) => set("message", e.target.value)} placeholder="Opcional — sem mensagem, é só um lembrete para si." />}</Field>
           )}
         </div>
-        <Field label="Dia">{(id) => <input id={id} type="date" className="field" value={f.date} onChange={(e) => set("date", e.target.value)} required />}</Field>
-        <Field label="Hora">{(id) => <input id={id} type="time" className="field" value={f.time} onChange={(e) => set("time", e.target.value)} />}</Field>
+        <Field label="Dia">{(id) => <DateField id={id} value={f.date} onChange={(v) => set("date", v)} required />}</Field>
+        <Field label="Hora">{(id) => <TimeField id={id} value={f.time} onChange={(v) => set("time", v)} />}</Field>
         <div className="sm:col-span-2">
           <Field label="Repetir">
             {() => <Segmented label="Repetir" value={f.repeat} onChange={(v) => set("repeat", v)} options={(Object.keys(REPEATS) as ReminderRepeat[]).map((k) => ({ value: k, label: REPEATS[k] }))} />}
@@ -356,7 +358,7 @@ export function ReminderRow({ r, onEdit }: { r: Reminder; onEdit?: () => void })
           <button
             type="button"
             aria-label="Apagar"
-            onClick={() => window.confirm("Apagar este lembrete?") && void mutate("reminder.delete", { id: r.id }, "Apagado").catch(() => {})}
+            onClick={() => void ask({ title: "Apagar este lembrete?", danger: true, ok: "Apagar" }).then((ok) => void (ok && mutate("reminder.delete", { id: r.id }, "Apagado").catch(() => {})))}
             className="grid size-10 place-items-center rounded-full bg-[#f0eee8] text-muted hover:text-coral-dark"
           >
             <Trash2 className="size-4" />

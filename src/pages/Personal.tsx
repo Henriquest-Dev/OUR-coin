@@ -36,6 +36,7 @@ import { AssistantIcon } from "../components/brand.tsx";
 import { Avatar, Button, Empty, ProgressBar, SectionTitle, useCountUp } from "../components/ui.tsx";
 import { Donut } from "../components/charts.tsx";
 import { MonthPicker } from "./Money.tsx";
+import { ask } from "../components/Confirm.tsx";
 
 const HIDE_KEY = "ourcoin.hide";
 
@@ -956,7 +957,7 @@ export function PersonDetail() {
   const txns = db.txns.filter((x) => x.personId === p.id);
   const bills = db.bills.filter((b) => b.personId === p.id);
   const remove = async () => {
-    if (!window.confirm(`Apagar ${p.name}? Os movimentos ficam registados, sem o nome.`)) return;
+    if (!(await ask({ title: `Apagar ${p.name}?`, text: "Os movimentos ficam registados, sem o nome.", danger: true, ok: "Apagar" }))) return;
     await mutate("person.delete", { id: p.id }, "Pessoa apagada").catch(() => {});
     nav("/pessoas");
   };

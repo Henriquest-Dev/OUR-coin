@@ -18,6 +18,8 @@ import { AuthPage } from "./pages/Auth.tsx";
 import { Onboarding, introSeen } from "./pages/Onboarding.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
 import { Reminders } from "./pages/Reminders.tsx";
+import { Billing } from "./pages/Billing.tsx";
+import { ConfirmHost } from "./components/Confirm.tsx";
 import { ExpensesPage, IncomePage, PeoplePage, PersonDetail, PersonalHome, WalletsPage } from "./pages/Personal.tsx";
 
 function Loading({ error, retry }: { error?: string; retry: () => void }) {
@@ -85,6 +87,7 @@ export default function App() {
                   <Route path="definicoes" element={<SettingsPage />} />
                   <Route path="mais" element={<More />} />
                   <Route path="introducao" element={<IntroAgain />} />
+                  <Route path="assinatura" element={<Billing />} />
                   <Route path="*" element={<PersonalHome />} />
                 </Route>
               </Routes>
@@ -92,6 +95,7 @@ export default function App() {
           </BrowserRouter>
         </DataProvider>
       )}
+      <ConfirmHost />
     </MotionConfig>
   );
 }

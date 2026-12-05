@@ -9,6 +9,7 @@ import { debtorsDoc, monthReportDoc } from "../lib/docs.ts";
 import { CashSheet, ExpenseSheet } from "../components/forms.tsx";
 import { Button, Money, SectionTitle, Stat } from "../components/ui.tsx";
 import { CashflowChart, RankedBars } from "../components/charts.tsx";
+import { ask, notice } from "../components/Confirm.tsx";
 
 /* ───────── Caixa ───────── */
 
@@ -39,7 +40,7 @@ export function Cash() {
         sub: c.note ?? "",
         amount: c.type === "aporte" ? c.amount : -c.amount,
         kind: c.type,
-        del: () => window.confirm("Apagar este movimento?") && void mutate("cash.delete", { id: c.id }, "Movimento apagado"),
+        del: () => void ask({ title: "Apagar este movimento?", danger: true, ok: "Apagar" }).then((ok) => void (ok && mutate("cash.delete", { id: c.id }, "Movimento apagado"))),
       })),
       ...db.loans.filter((l) => l.closedAs !== "cancelado").map((l) => ({ id: l.id, date: l.startDate, label: `Empréstimo a ${pf.clientById.get(l.clientId)?.client.name ?? ""}`, sub: "saída", amount: -l.principal, kind: "emprestimo" as const })),
       ...db.payments.map((p) => ({ id: p.id, date: p.date, label: `Pagamento de ${name(p.loanId)}`, sub: PAYMENT_METHODS[p.method], amount: p.amount, kind: "pagamento" as const })),
@@ -51,7 +52,7 @@ export function Cash() {
         amount: -e.amount,
         kind: "despesa" as const,
         edit: () => setEditing(e.id),
-        del: () => window.confirm("Apagar esta despesa?") && void mutate("expense.delete", { id: e.id }, "Despesa apagada"),
+        del: () => void ask({ title: "Apagar esta despesa?", danger: true, ok: "Apagar" }).then((ok) => void (ok && mutate("expense.delete", { id: e.id }, "Despesa apagada"))),
       })),
     ];
     return m.filter((x) => monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date));
@@ -202,10 +203,10 @@ export function Reports() {
   const restore = async (f: File) => {
     try {
       const data = JSON.parse(await f.text());
-      if (!window.confirm(`Substituir TODOS os dados atuais pela cópia "${f.name}"? (${data.clients?.length ?? 0} clientes, ${data.loans?.length ?? 0} empréstimos)`)) return;
+      if (!(await ask({ title: "Substituir todos os dados?", text: `A cópia "${f.name}" tem ${data.clients?.length ?? 0} clientes e ${data.loans?.length ?? 0} empréstimos. Os dados atuais são substituídos.`, danger: true, ok: "Substituir" }))) return;
       await mutate("db.import", { db: data }, "Cópia de segurança restaurada ✓");
     } catch {
-      window.alert("Ficheiro inválido.");
+      void notice("Ficheiro inválido", "Escolhe uma cópia de segurança exportada pela app.");
     }
   };
 

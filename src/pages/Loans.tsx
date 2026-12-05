@@ -10,6 +10,7 @@ import { ChargeSheet, useQuick } from "../components/forms.tsx";
 import { DocButton } from "../components/whatsapp.tsx";
 import { statementDoc } from "../lib/docs.ts";
 import { Avatar, Button, Empty, LinkButton, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
+import { ask } from "../components/Confirm.tsx";
 
 type Filter = "abertos" | "atrasado" | "quitado" | "fechados" | "todos";
 
@@ -154,18 +155,18 @@ export function LoanDetail() {
   const open = isOpen(v);
 
   const close = async (as: "perdido" | "cancelado" | null) => {
-    const msg = as === "perdido" ? "Dar este empréstimo como perdido? O saldo deixa de contar como “a receber” e entra como perda." : as === "cancelado" ? "Cancelar este empréstimo? O valor volta ao caixa." : "Reabrir este empréstimo?";
-    if (!window.confirm(msg)) return;
+    const q = as === "perdido" ? { title: "Dar como perdido?", text: "O saldo deixa de contar como “a receber” e entra como perda.", danger: true, ok: "Dar como perdido" } : as === "cancelado" ? { title: "Cancelar este empréstimo?", text: "O valor volta ao caixa.", danger: true, ok: "Cancelar empréstimo", cancel: "Voltar" } : { title: "Reabrir este empréstimo?", ok: "Reabrir" };
+    if (!(await ask(q))) return;
     setMore(false);
     await mutate("loan.close", { id: l.id, as }, "Empréstimo atualizado");
   };
   const remove = async () => {
-    if (!window.confirm("Apagar este empréstimo? Esta ação não pode ser desfeita.")) return;
+    if (!(await ask({ title: "Apagar este empréstimo?", text: "Esta ação não pode ser desfeita.", danger: true, ok: "Apagar" }))) return;
     await mutate("loan.delete", { id: l.id }, "Empréstimo apagado");
     nav(`/clientes/${c.client.id}`);
   };
   const removePayment = async (pid: string) => {
-    if (!window.confirm("Apagar este pagamento?")) return;
+    if (!(await ask({ title: "Apagar este pagamento?", danger: true, ok: "Apagar" }))) return;
     await mutate("payment.delete", { id: pid }, "Pagamento apagado");
   };
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
@@ -67,7 +67,8 @@ export function PanelSwitch({ className = "" }: { className?: string }) {
 }
 
 const SETTINGS: NavItem = { to: "/definicoes", label: "Definições", icon: Settings };
-const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHARED, SETTINGS];
+const BILLING: NavItem = { to: "/assinatura", label: "Assinatura", icon: Zap };
+const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHARED, BILLING, SETTINGS];
 
 export function logout() {
   auth.set(null);
@@ -236,7 +237,7 @@ export function Layout() {
         </div>
         <PanelSwitch className="mb-4" />
         <nav aria-label="Principal" className="-mx-1 flex flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-          {[{ title: "", items: panel === "emprestimos" ? LENDING : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [SETTINGS] }].map((g, gi) => (
+          {[{ title: "", items: panel === "emprestimos" ? LENDING : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [BILLING, SETTINGS] }].map((g, gi) => (
             <div key={gi} className={g.title === "end" ? "mt-auto" : gi ? "mt-3 border-t border-line pt-3" : ""}>
               {g.items.map((n) => (
                 <NavLink
@@ -337,4 +338,4 @@ function Tab({ to, icon: Icon, label, end, badge = 0 }: { to: string; icon: type
   );
 }
 
-export { NAV, NAV_GROUPS, SETTINGS, LENDING };
+export { NAV, NAV_GROUPS, SETTINGS, BILLING, LENDING };

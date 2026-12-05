@@ -2,6 +2,7 @@
  * Personal finance forms (movement, wallet, expense field, fixed bill, income, person) and
  * small shared pieces (wallet picker, movement row).
  */
+import { DateField } from "./DateField.tsx";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash2 } from "./fa.tsx";
 import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
@@ -14,6 +15,7 @@ import { Picker } from "./Picker.tsx";
 import { CatIcon, ICONS, ICON_KEYS, ProviderMark, WalletMark } from "./icons.tsx";
 import { iconKey, type IconKey } from "../../shared/icons.ts";
 import { PROVIDERS, provider as providerById, searchProviders, walletProvider, type Provider } from "../../shared/providers.ts";
+import { ask } from "./Confirm.tsx";
 
 /* ───────── bits ───────── */
 
@@ -201,11 +203,11 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
   };
   const remove = () =>
     txn &&
-    window.confirm("Apagar este movimento?") &&
-    void run(async () => {
+    void ask({ title: "Apagar este movimento?", text: "O saldo da carteira volta ao que era antes.", danger: true, ok: "Apagar" }).then((ok) => void (ok &&
+    run(async () => {
       await mutate("txn.delete", { id: txn.id }, "Movimento apagado");
       onClose();
-    });
+    })));
   if (!db.wallets.length) {
     return (
       <Sheet open={open} onClose={onClose} title="Primeiro, as carteiras">
@@ -239,7 +241,7 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
         </div>
         {kind !== "transferencia" && <Field label={kind === "despesa" ? "Campo de despesa" : "Tipo de receita"}>{() => <CategoryChips kind={kind} value={categoryId} onChange={setCat} />}</Field>}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />}</Field>
+          <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
           {kind !== "transferencia" ? (
             <Field label={kind === "despesa" ? "Para quem" : "De quem"}>{(id) => <PersonSelect id={id} value={personId} onChange={setPerson} />}</Field>
           ) : (
@@ -332,11 +334,11 @@ export function WalletSheet({ open, onClose, wallet }: { open: boolean; onClose:
   };
   const remove = () =>
     wallet &&
-    window.confirm(`Remover a carteira ${wallet.name}? Se tiver movimentos, fica arquivada com o histórico.`) &&
-    void run(async () => {
+    void ask({ title: `Remover a carteira ${wallet.name}?`, text: "Se tiver movimentos, fica arquivada com o histórico.", danger: true, ok: "Remover" }).then((ok) => void (ok &&
+    run(async () => {
       await mutate("wallet.delete", { id: wallet.id }, "Carteira removida");
       onClose();
-    });
+    })));
   return (
     <Sheet open={open} onClose={onClose} title={picking ? "Onde está o dinheiro?" : wallet ? "Editar carteira" : "Nova carteira"}>
       {picking || !prov ? (
@@ -409,11 +411,11 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
   };
   const remove = () =>
     category &&
-    window.confirm(`Apagar o campo ${category.name}? Os movimentos ficam, mas sem campo.`) &&
-    void run(async () => {
+    void ask({ title: `Apagar o campo ${category.name}?`, text: "Os movimentos ficam, mas sem campo.", danger: true, ok: "Apagar" }).then((ok) => void (ok &&
+    run(async () => {
       await mutate("category.delete", { id: category.id }, "Campo apagado");
       onClose();
-    });
+    })));
   return (
     <Sheet open={open} onClose={onClose} title={category ? "Editar campo" : kind === "despesa" ? "Novo campo de despesa" : "Novo tipo de receita"}>
       <form onSubmit={submit} className="grid gap-4">
@@ -501,11 +503,11 @@ export function BillSheet({ open, onClose, bill }: { open: boolean; onClose: () 
   };
   const remove = () =>
     bill &&
-    window.confirm(`Apagar a despesa fixa ${bill.name}?`) &&
-    void run(async () => {
+    void ask({ title: `Apagar a despesa fixa ${bill.name}?`, danger: true, ok: "Apagar" }).then((ok) => void (ok &&
+    run(async () => {
       await mutate("bill.delete", { id: bill.id }, "Despesa fixa apagada");
       onClose();
-    });
+    })));
   return (
     <Sheet open={open} onClose={onClose} title={bill ? "Editar despesa fixa" : "Nova despesa fixa"}>
       <form onSubmit={submit} className="grid gap-4">
@@ -559,11 +561,11 @@ export function IncomeSheet({ open, onClose, income, kind: initialKind = "salari
   };
   const remove = () =>
     income &&
-    window.confirm(`Apagar ${income.name}?`) &&
-    void run(async () => {
+    void ask({ title: `Apagar ${income.name}?`, danger: true, ok: "Apagar" }).then((ok) => void (ok &&
+    run(async () => {
       await mutate("income.delete", { id: income.id }, "Apagado");
       onClose();
-    });
+    })));
   return (
     <Sheet open={open} onClose={onClose} title={income ? "Editar rendimento" : "Novo rendimento"}>
       <form onSubmit={submit} className="grid gap-4">
@@ -626,7 +628,7 @@ export function SettleSheet({ open, onClose, bill, income }: { open: boolean; on
       <form onSubmit={submit} className="grid gap-4">
         <Field label={bill ? "Valor pago" : "Valor recebido"}>{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} autoFocus={!item.amount} />}</Field>
         <Field label={bill ? "Pago com" : "Entrou em"}>{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} />}</Field>
-        <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />}</Field>
+        <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
         <Button type="submit" block disabled={busy || !cents || !walletId}>
           <Check className="size-5" strokeWidth={3} /> {busy ? "A guardar…" : bill ? "Confirmar pagamento" : "Confirmar"}
         </Button>

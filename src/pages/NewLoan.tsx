@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { DateField } from "../components/DateField.tsx";
 import { useNavigate, useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, ArrowLeft, Check, MessageCircle, Search, UserPlus, X } from "../components/fa.tsx";
@@ -200,8 +201,8 @@ export function NewLoan() {
                 )}
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Data do empréstimo">{(id) => <input id={id} type="date" className="field" value={startDate} onChange={(e) => setStartDate(e.target.value)} />}</Field>
-                <Field label="1ª prestação">{(id) => <input id={id} type="date" className="field" value={due} min={startDate} onChange={(e) => setFirstDue(e.target.value)} />}</Field>
+                <Field label="Data do empréstimo">{(id) => <DateField id={id} value={startDate} onChange={(v) => setStartDate(v)} />}</Field>
+                <Field label="1ª prestação">{(id) => <DateField id={id} value={due} min={startDate} onChange={(v) => setFirstDue(v)} />}</Field>
               </div>
               <Field label="Garantia / penhor">{(id) => <input id={id} className="field" value={collateral} onChange={(e) => setCollateral(e.target.value)} placeholder="Opcional (ex.: telemóvel Samsung A15)" />}</Field>
             </section>

@@ -17,6 +17,8 @@ export function useDictation({ serverStt, onText, onError }: { serverStt: boolea
   const rec = useRef<Recognizer | null>(null);
   const media = useRef<{ stream: MediaStream; recorder: MediaRecorder; ctx: AudioContext; raf: number; cancel: boolean } | null>(null);
   const finalText = useRef("");
+  /** words still being recognised when the person stopped: kept too, so nothing is lost */
+  const liveText = useRef("");
   const keep = useRef(true);
   const cb = useRef({ onText, onError });
   cb.current = { onText, onError };
@@ -52,6 +54,7 @@ export function useDictation({ serverStt, onText, onError }: { serverStt: boolea
     r.interimResults = true;
     r.maxAlternatives = 1;
     finalText.current = "";
+    liveText.current = "";
     keep.current = true;
     r.onresult = (e) => {
       let live = "";
@@ -60,6 +63,7 @@ export function useDictation({ serverStt, onText, onError }: { serverStt: boolea
         if (res.isFinal) finalText.current = `${finalText.current} ${res[0].transcript}`.trim();
         else live += res[0].transcript;
       }
+      liveText.current = live;
       setInterim(`${finalText.current} ${live}`.trim());
     };
     r.onerror = (e) => {
@@ -68,7 +72,8 @@ export function useDictation({ serverStt, onText, onError }: { serverStt: boolea
     };
     r.onend = () => {
       rec.current = null;
-      const text = finalText.current.trim() || "";
+      const text = `${finalText.current} ${liveText.current}`.trim();
+      liveText.current = "";
       setInterim("");
       setState("idle");
       if (keep.current && text) cb.current.onText(text);

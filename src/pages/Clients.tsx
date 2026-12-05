@@ -7,6 +7,7 @@ import { PAYMENT_METHODS } from "../../shared/types.ts";
 import { useData } from "../lib/store.tsx";
 import { ClientSheet, useQuick } from "../components/forms.tsx";
 import { Avatar, Button, Empty, GradeBadge, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
+import { ask } from "../components/Confirm.tsx";
 
 type Filter = "todos" | "atraso" | "ativos" | "sem";
 
@@ -117,7 +118,7 @@ export function ClientDetail() {
   const payments = db.payments.filter((p) => loanIds.has(p.loanId)).sort((a, b) => b.date.localeCompare(a.date));
   const collector = db.collectors.find((x) => x.id === c.client.collectorId);
   const remove = async () => {
-    if (!window.confirm(`Apagar ${c.client.name}? Esta ação não pode ser desfeita.`)) return;
+    if (!(await ask({ title: `Apagar ${c.client.name}?`, text: "Esta ação não pode ser desfeita.", danger: true, ok: "Apagar" }))) return;
     await mutate("client.delete", { id: c.client.id }, "Cliente apagado");
     nav("/clientes");
   };

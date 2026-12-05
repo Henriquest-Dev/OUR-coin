@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { DateField } from "./DateField.tsx";
 import { Picker } from "./Picker.tsx";
 import { MessageCircle, Check } from "./fa.tsx";
 import type { Category, CategoryKind, Client, Collector, Expense, ExpenseCategory, FixedBill, Income, IncomeKind, PaymentMethod, Person, Txn, Wallet } from "../../shared/types.ts";
@@ -136,7 +137,7 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
           {() => <Segmented label="Método" value={method} onChange={setMethod} options={(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((m) => ({ value: m, label: PAYMENT_METHODS[m] }))} />}
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} max={today()} onChange={(e) => setDate(e.target.value)} required />}</Field>
+          <Field label="Data">{(id) => <DateField id={id} value={date} max={today()} onChange={(v) => setDate(v)} required />}</Field>
           <Field label="Nota">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Opcional" />}</Field>
         </div>
         <Button type="submit" block disabled={busy || !lid || !cents || (view ? cents > view.balance : false)}>
@@ -237,7 +238,7 @@ export function ExpenseSheet({ open, onClose, expense }: { open: boolean; onClos
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Descrição">{(id) => <input id={id} className="field" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: chapa para a Matola" />}</Field>
-          <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />}</Field>
+          <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
         </div>
         <Button type="submit" tone="sky" block disabled={busy || !cents}>
           {busy ? "A guardar…" : "Guardar despesa"}
@@ -282,7 +283,7 @@ export function CashSheet({ open, onClose, type: initial = "aporte" }: { open: b
         <Field label="Valor">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} />}</Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Nota">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: capital inicial" />}</Field>
-          <Field label="Data">{(id) => <input id={id} type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />}</Field>
+          <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
         </div>
         <Button type="submit" tone={type === "aporte" ? "leaf" : "sun"} block disabled={busy || !cents}>
           {busy ? "A guardar…" : "Guardar"}

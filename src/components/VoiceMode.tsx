@@ -309,7 +309,7 @@ export function VoiceMode({
     nudge();
     const finished = await player;
     if (!alive.current) return;
-    if (finished && canListen && !r.hasTools) listen(); // hands-free: keep the conversation going
+    if (finished && canListen) listen(); // hands-free: keep the conversation going
     else setP("idle");
   };
 
@@ -552,7 +552,7 @@ export function VoiceMode({
           </AnimatePresence>
           {hasTools && (
             <button type="button" onClick={onShowChat} className="mx-auto rounded-full bg-lime px-4 py-2 text-sm font-bold text-forest">
-              Ver a proposta no chat
+              Ver no chat (podes desfazer)
             </button>
           )}
           {error && <p className="text-sm font-semibold text-[#ffb4ad]">{error}</p>}

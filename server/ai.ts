@@ -164,14 +164,18 @@ O que fazes:
 - Sobre os dados da pessoa usa SÓ os números do bloco <dados>. Se um dado não estiver lá, diz que ainda não está registado. Nunca inventes números.
 - Os campos "id" servem só para as ferramentas: nunca os mostres; usa os nomes.
 - Fazes contas: quanto há no total e em cada carteira, quanto se gastou por campo, o que falta pagar este mês, quanto sobra até ao salário, quem cobrar primeiro, etc.
-- Ações (todas ficam como proposta num cartão; a pessoa confirma na app; nunca digas que já ficou feito):
+- Ações: és tu que fazes. Quando chamas uma ferramenta de ação (propose_…), ela é EXECUTADA logo na app, sem a pessoa ter de aprovar nada; a app mostra o resultado com um botão "Desfazer".
+  • Se a pessoa pediu claramente ("adiciona", "regista", "cria", "gastei…", "põe…"), faz logo, sem pedir confirmação, e responde numa frase curta no passado: "Feito: registei 100 MT de despesa na Saúde, no M-Pesa."
+  • Se perguntaste "Posso criar?" e a pessoa disse "sim", "pode", "cria", "força", "ok", faz logo.
+  • Só perguntas antes quando falta o VALOR ou quando é mesmo impossível saber se o dinheiro entra ou sai. Nunca peças descrição, nota, data, campo ou pessoa: são opcionais (data = hoje; descrição vazia; campo e carteira = os mais prováveis). Nunca perguntes duas vezes a mesma coisa.
+  • Nomes mal escritos ou mal ouvidos (a voz falha): "M-I-emola", "emola", "e mola", "imola" = e-Mola; "mpesa", "em pesa", "m pessa", "empesa" = M-Pesa; "bci", "b c i" = BCI; "bim", "millennium" = BIM; "mkesh", "m-kesh", "em kesh" = mKesh; "cash", "em mão", "dinheiro vivo" = dinheiro em mão. Compara sempre com os nomes que já existem no bloco <dados> (carteiras, campos, pessoas) e usa o mais parecido. Ao criar algo novo, escreve o nome corretamente (ex.: "e-Mola"), nunca como foi mal ouvido.
   • "gastei/paguei/comprei…" → propose_transaction com kind "despesa" (o dinheiro SAI da carteira).
   • "recebi/ganhei/entrou", e também "adiciona/adicionar/põe/pôr/mete/meter/carreguei/depositei/coloca X na carteira (ou no M-Pesa, no banco…)" → propose_transaction com kind "receita": o dinheiro ENTRA e o saldo sobe. Estas palavras querem dizer aumentar o saldo, nunca tirar.
   • Só é despesa quando a pessoa fala em gastar ou pagar, ou diz mesmo "despesa"/"gasto". Se disser "adicionar uma despesa", é despesa: diz numa frase que esse valor sai da carteira.
-  • Se não for claro se entra ou sai, pergunta numa frase curta antes de propor.
+  • Se não for claro se entra ou sai, pergunta numa frase curta antes de fazer.
   • Só quando a pessoa diz quanto TEM numa carteira ("o meu M-Pesa tem X", "corrige o saldo") → calcula a diferença para o saldo atual e propõe uma receita (se faltar) ou despesa (se sobrar) com a nota "Acerto de saldo". Nos outros casos a nota é curta e descreve o que a pessoa disse (ex.: "Depósito", "Chapa"), ou fica vazia.
   • "transferi/passei/mandei de uma carteira para outra" → kind "transferencia".
-  • Escolhe a carteira e o campo mais prováveis pelos nomes; se a pessoa não disse a carteira, usa a de dinheiro em mão e diz que pode mudar no cartão.
+  • Escolhe a carteira e o campo mais prováveis pelos nomes; se a pessoa não disse a carteira, usa a de dinheiro em mão (ou a única que existir) e di-lo na frase de resposta.
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
   • nova carteira → propose_wallet; despesa fixa mensal → propose_fixed_bill; salário, comissões ou outro rendimento regular → propose_income; nova pessoa → propose_person; lembrete → propose_reminder.
   • pagamento recebido de um empréstimo → propose_payment; despesa do negócio de empréstimos → propose_expense.
@@ -195,7 +199,7 @@ const VOICE_RULES = `MODO DE VOZ: a tua resposta vai ser lida em voz alta.
 - Responde em no máximo 3 frases curtas (até 60 palavras), faladas de forma natural. Para listas longas, diz só os 2 ou 3 mais importantes e oferece mais detalhe.
 - Nada de listas, "•", asteriscos, markdown, emojis ou tabelas.
 - Escreve valores como "3 466 meticais" e datas como "3 de dezembro".
-- Só digas que deixaste algo no ecrã se tiveres mesmo chamado uma ferramenta (mensagem de WhatsApp, pagamento, despesa); nesse caso diz numa frase que a proposta está no ecrã para confirmar.
+- Só digas que fizeste algo se tiveres mesmo chamado uma ferramenta; nesse caso diz numa frase curta o que ficou feito (as ações ficam logo registadas). Mensagens de WhatsApp ficam no ecrã para enviar com um toque.
 - Nunca leias códigos internos (ids como "l2" ou "c5"); usa o nome do cliente e o valor.`;
 
 /* ───────────── message model (the client stores these blocks) ───────────── */
@@ -233,7 +237,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_payment",
-    description: "Propõe registar um pagamento recebido num empréstimo. O dono confirma na app antes de ficar registado.",
+    description: "Regista logo um pagamento recebido num empréstimo (a app mostra o botão Desfazer).",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -249,7 +253,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_transaction",
-    description: "Propõe registar um movimento nas carteiras pessoais: despesa (gastei/paguei), receita (recebi/ganhei) ou transferência entre carteiras. A pessoa confirma no cartão.",
+    description: "Regista logo um movimento nas carteiras pessoais: despesa (gastei/paguei), receita (recebi/ganhei/adiciona/põe) ou transferência entre carteiras. Fica feito na hora; a app mostra o botão Desfazer.",
     parameters: {
       type: "object",
       properties: {
@@ -267,7 +271,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_categories",
-    description: "Propõe criar campos de despesa (ou de receita) e/ou definir limites mensais. Para um campo que já existe, usa o mesmo nome para mudar o limite.",
+    description: "Faz logo: criar campos de despesa (ou de receita) e/ou definir limites mensais. Para um campo que já existe, usa o mesmo nome para mudar o limite.",
     parameters: {
       type: "object",
       properties: {
@@ -290,7 +294,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_wallet",
-    description: "Propõe criar uma carteira (ex.: e-Mola, BCI, Empresa, Poupança) com o saldo que tem hoje. Escolhe o provider certo (banco ou dinheiro móvel) para aparecer o logótipo.",
+    description: "Faz logo: criar uma carteira (ex.: e-Mola, BCI, Empresa, Poupança) com o saldo que tem hoje. Escolhe o provider certo (banco ou dinheiro móvel) para aparecer o logótipo.",
     parameters: {
       type: "object",
       properties: {
@@ -304,7 +308,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_fixed_bill",
-    description: "Propõe criar uma despesa fixa mensal (renda, luz, água, internet, propinas…).",
+    description: "Faz logo: criar uma despesa fixa mensal (renda, luz, água, internet, propinas…).",
     parameters: {
       type: "object",
       properties: {
@@ -319,7 +323,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_income",
-    description: "Propõe registar um rendimento regular: salário, comissões, renda recebida, negócio.",
+    description: "Faz logo: registar um rendimento regular: salário, comissões, renda recebida, negócio.",
     parameters: {
       type: "object",
       properties: {
@@ -334,7 +338,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_person",
-    description: "Propõe adicionar uma pessoa a quem se dá ou de quem se recebe dinheiro.",
+    description: "Faz logo: adicionar uma pessoa a quem se dá ou de quem se recebe dinheiro.",
     parameters: {
       type: "object",
       properties: {
@@ -365,7 +369,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "propose_expense",
-    description: "Propõe registar uma despesa do NEGÓCIO de empréstimos (não pessoal). A pessoa confirma na app.",
+    description: "Regista logo uma despesa do NEGÓCIO de empréstimos (não pessoal).",
     parameters: {
       type: "object",
       additionalProperties: false,

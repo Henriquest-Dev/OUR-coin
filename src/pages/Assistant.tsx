@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, ArrowUp, Check, Copy, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Trash2, X } from "../components/fa.tsx";
@@ -13,6 +13,7 @@ import { Button, LinkButton, Money, Sheet } from "../components/ui.tsx";
 import { MAX_WORDS, wordCount } from "../../server/guard.ts";
 import { PERSONAL_TOOLS, PersonalToolCard } from "../components/aiCards.tsx";
 import { useDictation } from "../lib/dictation.ts";
+import { ask } from "../components/Confirm.tsx";
 
 /* Minimal local copies of the Messages API shapes the UI needs. */
 type Block =
@@ -94,7 +95,7 @@ function HistorySheet({ open, onClose, current, onPick, onNew }: { open: boolean
       .catch((e) => setErr((e as Error).message));
   }, [open]);
   const remove = async (id: string) => {
-    if (!window.confirm("Apagar esta conversa?")) return;
+    if (!(await ask({ title: "Apagar esta conversa?", danger: true, ok: "Apagar" }))) return;
     setList((l) => l?.filter((c) => c.id !== id) ?? null);
     await api.deleteChat(id).catch(() => {});
     if (id === current) onNew();
@@ -310,27 +311,42 @@ function Working({ live, started, onStop }: { live: string | null; started: numb
 }
 
 /** Live bars for the dictation strip. */
-function Bars({ level, live }: { level: number; live: boolean }) {
+/** Rolling waveform: the newest sound on the right, older bars sliding left. */
+function Wave({ level, live }: { level: number; live: boolean }) {
+  const N = 36;
+  const [hist, setHist] = useState<number[]>(() => Array(N).fill(0.08));
+  const lv = useRef(level);
+  lv.current = level;
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const v = live ? 0.15 + Math.random() * 0.75 : Math.min(1, 0.08 + lv.current * 1.6);
+      setHist((h) => [...h.slice(1), v]);
+    }, 90);
+    return () => window.clearInterval(id);
+  }, [live]);
   return (
-    <span className="flex h-6 items-center gap-[3px]" aria-hidden>
-      {Array.from({ length: 18 }, (_, i) => {
-        const wave = live ? 0.35 + 0.65 * Math.abs(Math.sin(i * 1.3)) : 0.25 + level * (0.4 + 0.6 * Math.abs(Math.sin(i * 1.7)));
-        return (
-          <motion.span
-            key={i}
-            className="w-[3px] rounded-full bg-coral"
-            animate={live ? { scaleY: [0.3, wave, 0.3] } : { scaleY: Math.max(0.15, Math.min(1, wave)) }}
-            transition={live ? { repeat: Infinity, duration: 0.9 + (i % 4) * 0.15, delay: i * 0.04 } : { duration: 0.08 }}
-            style={{ height: 24, originY: 0.5 }}
-          />
-        );
-      })}
+    <span className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[3px] overflow-hidden" aria-hidden>
+      {hist.map((v, i) => (
+        <span key={i} className="w-[3px] shrink-0 rounded-full bg-ink/70 transition-[height] duration-100" style={{ height: `${Math.max(3, v * 28)}px`, opacity: 0.35 + (i / N) * 0.65 }} />
+      ))}
     </span>
   );
 }
 
 const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+/** Carries out an action from a fresh reply once (the person asked for it in the chat). */
+const AUTO_RAN = new Set<string>();
+function AutoRun({ id, run }: { id: string; run: () => Promise<unknown> }) {
+  useEffect(() => {
+    if (AUTO_RAN.has(id)) return;
+    AUTO_RAN.add(id);
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  return <p className="col-span-2 text-sm font-semibold text-muted">A registar…</p>;
+}
 
 export function Assistant() {
   const { db, pf, aiEnabled, voice, mutate } = useData();
@@ -339,6 +355,10 @@ export function Assistant() {
   const [chatId, setChatId] = useState(() => ls.get(CURRENT_KEY) ?? newId());
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [tools, setTools] = useState<ToolState>({});
+  const seen = useRef(new Set<string>());
+  const remember = (list: Msg[]) => {
+    for (const m of list) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use") seen.current.add(String((b as { id?: unknown }).id));
+  };
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState(false);
   const [input, setInput] = useState("");
@@ -355,9 +375,20 @@ export function Assistant() {
   /** follow the conversation down unless the user scrolled up to read */
   const stick = useRef(true);
 
+  const sendAfter = useRef(false);
+  const inputRef = useRef("");
+  inputRef.current = input;
+  const askRef = useRef<(t: string) => Promise<void>>(async () => {});
   const dict = useDictation({
     serverStt: voice.stt,
     onText: (t) => {
+      // "Enviar já": the words go straight to the assistant; "Parar": they land in the box to edit
+      if (sendAfter.current) {
+        sendAfter.current = false;
+        const full = inputRef.current.trim() ? `${inputRef.current.trim()} ${t}` : t;
+        void askRef.current(full);
+        return;
+      }
       setInput((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t));
       window.setTimeout(() => box.current?.focus(), 30);
     },
@@ -395,6 +426,7 @@ export function Assistant() {
         ls.set(STORE_KEY, null);
         if (!alive) return;
         setChatId(id);
+        remember(legacy.msgs);
         setMsgs(legacy.msgs);
         setTools(legacy.tools ?? {});
       } else {
@@ -407,6 +439,7 @@ export function Assistant() {
           if (!alive) return;
           if (fromAlert) setChatId(id);
           if (r) {
+            remember(r.chat.messages as Msg[]);
             setMsgs(r.chat.messages as Msg[]);
             setTools(r.chat.tools ?? {});
           }
@@ -463,6 +496,7 @@ export function Assistant() {
     try {
       const r = await api.chat(id);
       setChatId(id);
+      remember(r.chat.messages as Msg[]);
       setMsgs(r.chat.messages as Msg[]);
       setTools(r.chat.tools ?? {});
       window.setTimeout(() => toBottom(false), 50);
@@ -553,6 +587,7 @@ export function Assistant() {
   function resume(p: PendingAi) {
     const ctrl = new AbortController();
     abort.current = ctrl;
+    remember(p.messages as Msg[]);
     setMsgs(p.messages as Msg[]);
     setBusy(true);
     setStarted(p.started);
@@ -586,6 +621,8 @@ export function Assistant() {
   };
 
   /** Voice turn: fast synchronous reply (no background job), shared with the chat history. */
+  askRef.current = (t) => ask(t);
+
   const askVoice = async (text: string, onText?: (t: string) => void): Promise<{ text: string; hasTools: boolean } | null> => {
     const next = nextTurn(msgs, text);
     setMsgs(next);
@@ -598,7 +635,7 @@ export function Assistant() {
         .filter((b) => b.type === "text")
         .map((b) => (b as { text: string }).text)
         .join(" ");
-      return { text: spoken || "Deixei uma proposta no ecrã.", hasTools: content.some((b) => b.type === "tool_use") };
+      return { text: spoken || "Feito.", hasTools: content.some((b) => b.type === "tool_use") };
     } catch (e) {
       setMsgs(next.slice(0, -1));
       setError({ text: (e as Error).message });
@@ -638,11 +675,14 @@ export function Assistant() {
     setInput("");
   };
   const mark = (id: string, outcome: string) => setTools((t) => ({ ...t, [id]: outcome }));
+  /** actions that come in a new reply are carried out at once; ones loaded from history are not */
+  const isFresh = (id: string) => !seen.current.has(id);
 
-  function ToolCard({ block }: { block: Extract<Block, { type: "tool_use" }> }) {
+  // a plain render function (not a component), so cards keep their state between renders
+  function toolCard(block: Extract<Block, { type: "tool_use" }>) {
     const state = tools[block.id];
     const i = block.input;
-    if (PERSONAL_TOOLS.includes(block.name)) return <PersonalToolCard name={block.name} input={i} state={state} mark={(o) => mark(block.id, o)} />;
+    if (PERSONAL_TOOLS.includes(block.name)) return <PersonalToolCard name={block.name} input={i} state={state} mark={(o) => mark(block.id, o)} auto={isFresh(block.id)} runKey={block.id} />;
     if (block.name === "draft_whatsapp") {
       return (
         <div className="mt-3 rounded-[20px] bg-leaf-soft p-3">
@@ -676,10 +716,20 @@ export function Assistant() {
             <p className="mt-1 font-bold text-coral-dark">Não encontrei este empréstimo.</p>
           )}
           {state ? (
-            <p className="mt-2 text-sm font-semibold text-muted">{state.startsWith("Confirmado") ? "✓ Registado" : state.startsWith("Descartado") ? "Descartado" : state}</p>
+            <p className="mt-2 text-sm font-semibold text-muted">{state.startsWith("Confirmado") ? "✓ Feito: registado" : state.startsWith("Descartado") ? "Descartado" : state}</p>
           ) : (
             loan && (
               <div className="mt-2 grid grid-cols-2 gap-2">
+                {isFresh(block.id) && (
+                  <AutoRun
+                    id={block.id}
+                    run={() =>
+                      mutate("payment.create", { loanId: loan.loan.id, amount: cents, method, date, note: String(i.note ?? "") }, "Pagamento registado ✓")
+                        .then(() => mark(block.id, `Confirmado: pagamento de ${formatMT(cents)} registado.`))
+                        .catch((e) => mark(block.id, `Erro ao registar: ${(e as Error).message}`))
+                    }
+                  />
+                )}
                 <Button
                   small
                   onClick={() =>
@@ -713,6 +763,16 @@ export function Assistant() {
             <p className="mt-2 text-sm font-semibold text-muted">{state.startsWith("Confirmado") ? "✓ Registada" : "Descartada"}</p>
           ) : (
             <div className="mt-2 grid grid-cols-2 gap-2">
+              {isFresh(block.id) && (
+                <AutoRun
+                  id={block.id}
+                  run={() =>
+                    mutate("expense.upsert", { amount: cents, category: cat, description: String(i.description) || EXPENSE_CATEGORIES[cat], date }, "Despesa registada ✓")
+                      .then(() => mark(block.id, "Confirmado: despesa registada."))
+                      .catch((e) => mark(block.id, `Erro ao registar: ${(e as Error).message}`))
+                  }
+                />
+              )}
               <Button
                 small
                 tone="coral"
@@ -844,7 +904,7 @@ export function Assistant() {
                   <Rich key={j} text={t.text} />
                 ))}
                 {uses.map((u) => (
-                  <ToolCard key={u.id} block={u} />
+                  <Fragment key={u.id}>{toolCard(u)}</Fragment>
                 ))}
               </AiRow>
             </motion.div>
@@ -871,34 +931,57 @@ export function Assistant() {
 
       <form onSubmit={submit} className="sticky bottom-28 z-10 rounded-[30px] bg-white p-1.5 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.3)] ring-1 ring-black/5 transition-shadow focus-within:shadow-[0_14px_40px_-12px_rgb(26_128_80/0.45)] focus-within:ring-leaf/30 lg:bottom-4">
         {dictating ? (
-          <div className="flex items-center gap-2" aria-live="polite">
-            <button type="button" onClick={dict.cancel} aria-label="Cancelar ditado" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-muted">
-              <X className="size-5" />
-            </button>
-            <div className="min-w-0 flex-1 px-1">
-              <div className="flex items-center gap-2">
-                <span className="relative flex size-2.5">
-                  <span className="absolute inset-0 animate-ping rounded-full bg-coral/60" />
-                  <span className="relative size-2.5 rounded-full bg-coral" />
-                </span>
-                <span className="text-sm font-semibold">
-                  {dict.state === "transcribing" ? "A transcrever…" : dict.state === "starting" ? "A ligar o microfone…" : `A ouvir · ${fmtSecs(dict.seconds)}`}
-                </span>
-                {dict.state === "listening" && <Bars level={dict.level} live={dict.live} />}
+          <div aria-live="polite">
+            <AnimatePresence initial={false}>
+              {dict.interim && (
+                <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="line-clamp-3 px-3.5 pt-2 pb-1 text-[0.95rem] text-ink/80">
+                  {dict.interim}
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <div className="flex items-center gap-1.5">
+              <motion.button whileTap={{ scale: 0.88 }} type="button" onClick={dict.cancel} aria-label="Cancelar" title="Cancelar" className="grid size-11 shrink-0 place-items-center rounded-full text-muted transition hover:bg-[#f0eee8]">
+                <X className="size-5" />
+              </motion.button>
+              <div className="flex h-11 min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-full bg-[#f4f3ef] px-4">
+                {dict.state === "listening" ? (
+                  <>
+                    <Wave level={dict.level} live={dict.live} />
+                    <span className="shrink-0 text-sm font-semibold text-muted tabular-nums">{fmtSecs(dict.seconds)}</span>
+                  </>
+                ) : (
+                  <span className="shimmer text-sm font-semibold">{dict.state === "transcribing" ? "A transcrever…" : "A ligar o microfone…"}</span>
+                )}
               </div>
-              <p className={`mt-0.5 line-clamp-3 text-[0.95rem] ${dict.interim ? "text-ink" : "text-muted"}`}>
-                {dict.interim || (dict.live ? "Fale à vontade, as palavras aparecem aqui." : dict.state === "transcribing" ? "Só um momento…" : "Fale e toque ✓ quando terminar.")}
-              </p>
+              <motion.button
+                whileTap={{ scale: 0.88 }}
+                type="button"
+                onClick={() => {
+                  sendAfter.current = false;
+                  dict.stop();
+                }}
+                disabled={dict.state !== "listening"}
+                aria-label="Parar e editar"
+                title="Parar e editar o texto"
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-ink disabled:opacity-40"
+              >
+                <Check className="size-5" strokeWidth={3} />
+              </motion.button>
+              <motion.button
+                whileTap={{ scale: 0.88 }}
+                type="button"
+                onClick={() => {
+                  sendAfter.current = true;
+                  dict.stop();
+                }}
+                disabled={dict.state !== "listening"}
+                aria-label="Enviar já"
+                title="Enviar já"
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-forest text-lime disabled:opacity-40"
+              >
+                <ArrowUp className="size-5" strokeWidth={2.6} />
+              </motion.button>
             </div>
-            <button
-              type="button"
-              onClick={dict.stop}
-              disabled={dict.state !== "listening"}
-              aria-label="Terminar ditado"
-              className="grid size-11 shrink-0 place-items-center rounded-full bg-forest text-lime disabled:opacity-50"
-            >
-              <Check className="size-5" strokeWidth={3} />
-            </button>
           </div>
         ) : (
           <>

@@ -1,11 +1,13 @@
 /*
- * Cards for what the assistant proposes in the personal-finance area. Nothing is saved until the
- * person taps Confirmar, and every field can be changed right in the card (pencil) before that:
- * the assistant suggests, the person decides.
+ * Cards for what the assistant does in the personal-finance area. A fresh action is carried out at
+ * once (the person already asked for it in the chat) and the card shows what was done, with
+ * "Desfazer" to take it back. Older or incomplete ones keep the Confirmar / Descartar buttons and
+ * every field can be changed in the card (pencil).
  */
-import { useState, type ReactNode } from "react";
+import { DateField, TimeField } from "./DateField.tsx";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Plus, Tags, Trash2, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Plus, Tags, Trash2, Undo2, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
 import { INCOME_KINDS, REPEATS, WALLET_KINDS, type IncomeKind, type ReminderRepeat, type TxnKind, type WalletKind } from "../../shared/types.ts";
 import { formatDate, formatMT, formatPhone, normalizePhone, parseMT, today } from "../../shared/format.ts";
 import { walletViews } from "../../shared/money.ts";
@@ -32,6 +34,8 @@ const dayOf = (v: unknown) => {
 /** cents → "1250,5" for an input box */
 const mtText = (c: number) => (c ? String(c / 100).replace(".", ",") : "");
 const NEW = "__novo";
+/** actions already carried out in this tab (guards against running one twice) */
+const RAN = new Set<string>();
 
 /* ── small editable pieces ── */
 
@@ -44,6 +48,24 @@ function F({ label, children, wide }: { label: string; children: ReactNode; wide
       {children}
     </label>
   );
+}
+
+/** "Registar despesa?" → "Despesa registada" */
+function doneTitle(t: string) {
+  const map: [RegExp, string][] = [
+    [/^Registar despesa\?$/, "Despesa registada"],
+    [/^Registar receita\?$/, "Receita registada"],
+    [/^Transferir entre carteiras\?$/, "Transferência feita"],
+    [/^Criar carteira\?$/, "Carteira criada"],
+    [/^Criar despesa fixa\?$/, "Despesa fixa criada"],
+    [/^Adicionar pessoa\?$/, "Pessoa adicionada"],
+    [/^Criar lembrete\?$/, "Lembrete criado"],
+    [/^Criar campo\?$/, "Campo criado"],
+    [/^Criar (\d+) campos\?$/, "$1 campos criados"],
+    [/^Registar (.+)\?$/, "Registado: $1"],
+  ];
+  for (const [re, out] of map) if (re.test(t)) return t.replace(re, out);
+  return t.replace(/\?$/, "");
 }
 
 function Shell({
@@ -59,6 +81,9 @@ function Shell({
   setEditing,
   confirmLabel = "Confirmar",
   disabled,
+  auto,
+  onUndo,
+  runKey,
 }: {
   tone: "lime" | "coral" | "leaf" | "sky";
   icon: ReactNode;
@@ -73,17 +98,33 @@ function Shell({
   setEditing: (v: boolean) => void;
   confirmLabel?: string;
   disabled?: boolean;
+  /** carry it out right away (a fresh request from the chat) */
+  auto?: boolean;
+  /** takes back what was done; absent when there is nothing to undo */
+  onUndo?: () => Promise<void>;
+  runKey?: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!auto || state || disabled || started.current || (runKey && RAN.has(runKey))) return;
+    started.current = true;
+    if (runKey) RAN.add(runKey);
+    setBusy(true);
+    void onConfirm().finally(() => setBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto]);
   const bg = { lime: "bg-lime-soft", coral: "bg-coral-soft", leaf: "bg-leaf-soft", sky: "bg-[#e8eefb]" }[tone];
   const done = state?.startsWith("Confirmado");
+  const undone = state?.startsWith("Desfeito");
+  const working = busy && !state;
   return (
     <motion.div layout initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 320, damping: 28 }} className={`mt-3 overflow-hidden rounded-[20px] p-3 ${bg}`}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-forest uppercase [&>svg]:size-4">
-          {icon} {title}
+          {icon} {done ? doneTitle(title) : undone ? "Desfeito" : working ? "A fazer…" : title}
         </p>
-        {!state && edit && (
+        {!state && !working && edit && (
           <button
             type="button"
             onClick={() => setEditing(!editing)}
@@ -99,11 +140,41 @@ function Shell({
           {editing && !state ? edit : children}
         </motion.div>
       </AnimatePresence>
-      {state ? (
-        <p className={`mt-2 flex items-center gap-1.5 text-sm font-semibold ${done ? "text-leaf-dark" : state.startsWith("Erro") ? "text-coral-dark" : "text-muted"}`}>
-          {done ? <Check className="size-4" strokeWidth={3} /> : null}
-          {done ? "Feito" : state.startsWith("Descartado") ? "Descartado" : state}
+      {working ? (
+        <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-muted">
+          <motion.span className="size-3.5 rounded-full border-2 border-forest border-t-transparent" animate={{ rotate: 360 }} transition={{ duration: 0.8, repeat: Infinity, ease: "linear" }} /> A guardar…
         </p>
+      ) : state ? (
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className={`flex items-center gap-1.5 text-sm font-semibold ${done ? "text-leaf-dark" : state.startsWith("Erro") ? "text-coral-dark" : "text-muted"}`}>
+            {done ? (
+              <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 600, damping: 16 }} className="grid size-5 place-items-center rounded-full bg-leaf text-white">
+                <Check className="size-3" strokeWidth={3} />
+              </motion.span>
+            ) : null}
+            {done ? "Feito" : undone ? "Desfeito" : state.startsWith("Descartado") ? "Descartado" : state}
+          </p>
+          {done && onUndo && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              whileTap={{ scale: 0.94 }}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onUndo();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="flex h-8 items-center gap-1.5 rounded-full bg-white/90 px-3 text-xs font-bold text-forest"
+            >
+              <Undo2 className="size-3.5" /> {busy ? "A desfazer…" : "Desfazer"}
+            </motion.button>
+          )}
+        </div>
       ) : (
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           <Button
@@ -129,8 +200,20 @@ function Shell({
   );
 }
 
-export function PersonalToolCard({ name, input: i, state, mark }: { name: string; input: Input; state?: string; mark: (outcome: string) => void }) {
-  const { db, pf, mutate } = useData();
+export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: { name: string; input: Input; state?: string; mark: (outcome: string) => void; auto?: boolean; runKey?: string }) {
+  const { db, pf, mutate: rawMutate } = useData();
+  // what this card created, so "Desfazer" can remove it again
+  const created = useRef<{ op: string; id: string }[]>([]);
+  const mutate: typeof rawMutate = async (op, data, ok) => {
+    const id = await rawMutate(op, data, ok);
+    if (op.endsWith(".upsert") && !(data as { id?: string }).id && id) created.current.push({ op: op.replace(".upsert", ".delete"), id });
+    return id;
+  };
+  const undo = async () => {
+    for (const c of [...created.current].reverse()) await rawMutate(c.op as "txn.delete", { id: c.id }).catch(() => {});
+    created.current = [];
+    mark("Desfeito pelo dono: o que tinhas feito foi apagado. Não voltes a fazer sem a pessoa pedir.");
+  };
   const [editing, setEditing] = useState(false);
   const [changed, setChanged] = useState(false);
   const wallets = walletViews(db, pf.today.slice(0, 7)).filter((v) => !v.wallet.archived);
@@ -192,7 +275,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   };
   const discard = () => mark("Descartado pelo dono.");
   const walletName = (id: string) => db.wallets.find((w) => w.id === id)?.name ?? "—";
-  const shell = { state, onDiscard: discard, editing, setEditing };
+  const shell = { state, onDiscard: discard, editing, setEditing, auto, runKey, onUndo: created.current.length ? undo : undefined };
 
   const walletOptions = (exclude?: string) =>
     wallets
@@ -264,7 +347,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
               <input className={box} {...txt("amount")} inputMode="decimal" />
             </F>
             <F label="Data">
-              <input className={box} type="date" max={today()} {...txt("date")} />
+              <DateField variant="box" max={today()} value={f.date} onChange={(v) => set("date", v)} />
             </F>
             <F label={kind === "receita" ? "Entra em" : "Sai de"}>{walletSelect("walletId")}</F>
             {kind === "transferencia" ? <F label="Para">{walletSelect("toWalletId", { exclude: f.walletId })}</F> : <F label="Campo">{categorySelect(catKind)}</F>}
@@ -332,7 +415,7 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   }
 
   if (name === "propose_categories") {
-    return <CategoriesCard input={i} state={state} mark={mark} />;
+    return <CategoriesCard input={i} state={state} mark={mark} auto={auto} runKey={runKey} />;
   }
 
   if (name === "propose_wallet") {
@@ -521,10 +604,10 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
               <input className={box} {...txt("title")} maxLength={120} />
             </F>
             <F label="Data">
-              <input className={box} type="date" min={today()} {...txt("date")} />
+              <DateField variant="box" min={today()} value={f.date} onChange={(v) => set("date", v)} />
             </F>
             <F label="Hora">
-              <input className={box} type="time" {...txt("time")} />
+              <TimeField variant="box" value={f.time} onChange={(v) => set("time", v)} />
             </F>
             <F label="Repetir">
               <Picker variant="box" title="Repetir" value={f.repeat} onChange={(v) => set("repeat", v as ReminderRepeat)} options={Object.entries(REPEATS).map(([v, l]) => ({ value: v, label: l }))} />
@@ -608,8 +691,9 @@ function BalanceShift({ wallets, id, delta, onFlip }: { wallets: ReturnType<type
 }
 
 /** Several fields at once: each can be renamed, given a monthly limit, removed, and more can be added. */
-function CategoriesCard({ input: i, state, mark }: { input: Input; state?: string; mark: (outcome: string) => void }) {
+function CategoriesCard({ input: i, state, mark, auto, runKey }: { input: Input; state?: string; mark: (outcome: string) => void; auto?: boolean; runKey?: string }) {
   const { db, mutate } = useData();
+  const created = useRef<string[]>([]);
   const [editing, setEditing] = useState(false);
   const [changed, setChanged] = useState(false);
   const [items, setItems] = useState(() =>
@@ -642,6 +726,17 @@ function CategoriesCard({ input: i, state, mark }: { input: Input; state?: strin
       disabled={!valid.length}
       onDiscard={() => mark("Descartado pelo dono.")}
       confirmLabel={valid.length > 1 ? "Criar todos" : "Criar"}
+      auto={auto}
+      runKey={runKey}
+      onUndo={
+        created.current.length
+          ? async () => {
+              for (const id of created.current) await mutate("category.delete", { id }).catch(() => {});
+              created.current = [];
+              mark("Desfeito pelo dono: os campos criados foram apagados.");
+            }
+          : undefined
+      }
       edit={
         <div className="grid gap-2">
           <AnimatePresence initial={false}>
@@ -682,7 +777,8 @@ function CategoriesCard({ input: i, state, mark }: { input: Input; state?: strin
         try {
           for (const c of valid.map(withIcon)) {
             const existing = db.categories.find((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.trim().toLowerCase());
-            await mutate("category.upsert", { id: existing?.id, name: c.name.trim(), kind: c.kind, budget: parseMT(c.budget) || existing?.budget, icon: c.icon });
+            const id = await mutate("category.upsert", { id: existing?.id, name: c.name.trim(), kind: c.kind, budget: parseMT(c.budget) || existing?.budget, icon: c.icon });
+            if (!existing && id) created.current.push(id);
           }
           const ok = `${valid.length} campo(s) criados/atualizados: ${valid.map((c) => c.name.trim()).join(", ")}.`;
           mark(`Confirmado: ${ok}${changed ? " (ajustado pelo dono)" : ""}`);
