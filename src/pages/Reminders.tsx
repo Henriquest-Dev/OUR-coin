@@ -1,20 +1,29 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Bell, BellRing, CalendarClock, ChevronDown, MessageCircle, Plus, Send, SkipForward, Sparkles } from "../components/fa.tsx";
 import type { Reminder } from "../../shared/types.ts";
 import { isOpen } from "../../shared/finance.ts";
 import { addDays, normalizePhone, today } from "../../shared/format.ts";
 import { dueReminders, reminderPhone, reminderRecipient, reminderState, reminderText } from "../../shared/reminders.ts";
 import { useData } from "../lib/store.tsx";
-import { notifyPermission, requestNotify } from "../lib/pwa.ts";
+import { disablePush, enablePush, pushActive, pushSupport } from "../lib/pwa.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { ReminderRow, ReminderSheet, type ReminderPreset } from "../components/whatsapp.tsx";
 import { Button, Empty, SectionTitle, Sheet } from "../components/ui.tsx";
 
 export function Reminders() {
   const { db, pf, mutate, toast } = useData();
   const [edit, setEdit] = useState<{ r?: Reminder; preset?: ReminderPreset; n: number } | null>(null);
-  const [queue, setQueue] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // a tap on a phone alert lands here with ?enviar=<id>: open that reminder ready to send
+  const [queue, setQueue] = useState<false | { start?: string }>(() => (params.get("enviar") ? { start: params.get("enviar")! } : false));
+  useEffect(() => {
+    const id = params.get("enviar");
+    if (!id) return;
+    setQueue({ start: id });
+    setParams({}, { replace: true });
+  }, [params, setParams]);
   const [showDone, setShowDone] = useState(false);
-  const [perm, setPerm] = useState(notifyPermission());
   const [busy, setBusy] = useState(false);
 
   const t = pf.today;
@@ -97,26 +106,13 @@ export function Reminders() {
               <p className="text-sm text-white/70">Envie um a um sem sair desta página.</p>
             </div>
           </div>
-          <Button tone="sky" onClick={() => setQueue(true)}>
+          <Button tone="sky" onClick={() => setQueue({})}>
             <Send className="size-5" /> Enviar agora
           </Button>
         </section>
       )}
 
-      {perm === "default" && (
-        <section className="card flex flex-wrap items-center gap-4 p-4">
-          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
-            <Bell className="size-5" />
-          </span>
-          <p className="min-w-0 flex-1 text-sm">
-            <span className="block font-semibold">Avisar-me no telemóvel</span>
-            <span className="text-muted">Recebe um aviso quando chega a hora de um lembrete.</span>
-          </p>
-          <Button tone="white" small onClick={async () => setPerm(await requestNotify())}>
-            Ativar avisos
-          </Button>
-        </section>
-      )}
+      <PushCard />
 
       {(suggest.length > 0 || !hasDaily) && (
         <section className="grid gap-3 sm:grid-cols-2">
@@ -193,15 +189,19 @@ export function Reminders() {
       </p>
 
       {edit && <ReminderSheet key={edit.n} open onClose={() => setEdit(null)} reminder={edit.r} preset={edit.preset} />}
-      {queue && <SendQueue onClose={() => setQueue(false)} />}
+      {queue && <SendQueue start={queue.start} onClose={() => setQueue(false)} />}
     </div>
   );
 }
 
 /** Goes through the reminders due now, one tap per message. */
-function SendQueue({ onClose }: { onClose: () => void }) {
+function SendQueue({ onClose, start }: { onClose: () => void; start?: string }) {
   const { db, pf, k, m, mutate } = useData();
-  const [items] = useState(() => dueReminders(db, today()));
+  const [items] = useState(() => {
+    const due = dueReminders(db, today());
+    const first = start ? db.reminders.find((r) => r.id === start && !r.doneAt) : undefined;
+    return first ? [first, ...due.filter((r) => r.id !== first.id)] : due;
+  });
   const [i, setI] = useState(0);
   const r = items[i];
   const next = () => (i + 1 < items.length ? setI(i + 1) : onClose());
@@ -246,5 +246,94 @@ function SendQueue({ onClose }: { onClose: () => void }) {
         </Button>
       </div>
     </Sheet>
+  );
+}
+
+/** Turns on alerts that reach this phone even with the app closed. */
+function PushCard() {
+  const { toast } = useData();
+  const support = pushSupport();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void pushActive().then(setOn);
+  }, []);
+  if (on === null || support === "nao") return null;
+
+  const turnOn = async () => {
+    setBusy(true);
+    try {
+      const r = await enablePush();
+      if (r === "ok") {
+        setOn(true);
+        await api.pushTest().catch(() => {});
+        toast("Avisos ligados. Enviámos um aviso de teste.");
+      } else if (r === "negado") toast("O telemóvel bloqueou os avisos. Permita as notificações do OurCoin nas definições do navegador.", "erro");
+      else toast("Este navegador não recebe avisos.", "erro");
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Não foi possível ligar os avisos. Tente outra vez.", "erro");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const test = async () => {
+    setBusy(true);
+    try {
+      await api.pushTest();
+      toast("Aviso de teste enviado.");
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Não foi possível enviar o teste.", "erro");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const turnOff = async () => {
+    setBusy(true);
+    await disablePush();
+    setOn(false);
+    setBusy(false);
+    toast("Avisos desligados neste telemóvel.");
+  };
+
+  if (on)
+    return (
+      <section className="card flex flex-wrap items-center gap-3 p-4">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-lime-soft text-forest">
+          <BellRing className="size-5" />
+        </span>
+        <p className="min-w-0 flex-1 text-sm">
+          <span className="block font-semibold">Avisos ligados neste telemóvel</span>
+          <span className="text-muted">Na hora de cada lembrete recebe um aviso, mesmo com a app fechada. Um toque abre o WhatsApp com a mensagem pronta.</span>
+        </p>
+        <div className="flex gap-2">
+          <Button tone="white" small disabled={busy} onClick={test}>
+            Testar
+          </Button>
+          <Button tone="white" small disabled={busy} onClick={turnOff}>
+            Desligar
+          </Button>
+        </div>
+      </section>
+    );
+
+  return (
+    <section className="card flex flex-wrap items-center gap-4 p-4">
+      <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
+        <Bell className="size-5" />
+      </span>
+      <p className="min-w-0 flex-1 text-sm">
+        <span className="block font-semibold">Avisar-me no telemóvel</span>
+        <span className="text-muted">
+          {support === "instalar"
+            ? "No iPhone, adicione primeiro o OurCoin ao ecrã principal (Partilhar → Adicionar ao ecrã principal) e abra-o a partir daí."
+            : "Na hora de cada lembrete recebe um aviso, mesmo com a app fechada, com um botão para enviar no WhatsApp."}
+        </span>
+      </p>
+      {support === "sim" && (
+        <Button small disabled={busy} onClick={turnOn}>
+          Ligar avisos
+        </Button>
+      )}
+    </section>
   );
 }

@@ -1,6 +1,7 @@
 import { applyMutation } from "./mutations.ts";
 import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
 import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
+import { addSub, checkSub, removeSub, sendToAccount, vapidKeys } from "./push.ts";
 import { AiError, complete, completeStream, runAiJob, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
 
 export interface ApiEnv {
@@ -18,6 +19,9 @@ export interface ApiEnv {
 export function aiConfig(env: ApiEnv): AiConfig {
   return { apiKey: env.OPENROUTER_API_KEY, model: env.AI_MODEL, ttsModel: env.TTS_MODEL, sttModel: env.OPENROUTER_STT_MODEL, siteUrl: env.URL };
 }
+
+/** Contact the push services see on every alert (required by the standard). */
+export const pushSubject = (env: ApiEnv) => (env.URL && /^https:\/\//.test(env.URL) ? env.URL : "https://ourcoin.space");
 
 const AI_OFF = "O assistente não está disponível de momento. Tenta mais tarde.";
 
@@ -228,6 +232,33 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       if (check === "erro") throw new HttpError(502, "Não consegui confirmar a chave com o OpenRouter agora. Tenta daqui a pouco.");
       await store.setAccountSecret(accountId, "openrouter", await encryptSecret(key, secret));
       return json({ ok: true, source: "conta", hint: `…${key.slice(-4)}` });
+    }
+
+    /* ── phone alerts (Web Push) ── */
+    if (path === "/push/key" && req.method === "GET") return json({ key: (await vapidKeys(store, secret)).publicKey });
+
+    if (path === "/push/subscribe" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { subscription?: unknown };
+      await addSub(store, accountId, checkSub(b.subscription), secret);
+      return json({ ok: true });
+    }
+
+    if (path === "/push/unsubscribe" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { endpoint?: unknown };
+      if (typeof b.endpoint === "string") await removeSub(store, accountId, b.endpoint, secret);
+      return json({ ok: true });
+    }
+
+    if (path === "/push/test" && req.method === "POST") {
+      const n = await sendToAccount(
+        store,
+        accountId,
+        { title: "OurCoin", body: "Os avisos estão a funcionar. Vais receber aqui os teus lembretes.", tag: "teste", url: "/lembretes" },
+        secret,
+        pushSubject(env),
+      );
+      if (!n) throw new HttpError(400, "Não encontrei este telemóvel. Liga os avisos outra vez.");
+      return json({ ok: true, devices: n });
     }
 
     if (path === "/db" && req.method === "GET") {

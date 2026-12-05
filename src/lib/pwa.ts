@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "./api.ts";
 
 /* Install, offline shell and reminder alerts. */
 
@@ -77,4 +78,55 @@ export function setBadge(n: number) {
   } catch {
     /* unsupported */
   }
+}
+
+/* ── Alerts with the app closed (Web Push) ── */
+
+/** "sim": works here; "instalar": iPhone needs the app on the home screen first; "nao": this browser can't. */
+export function pushSupport(): "sim" | "instalar" | "nao" {
+  const ok = "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined";
+  if (ok) return "sim";
+  return isIos() && !isStandalone() ? "instalar" : "nao";
+}
+
+async function swReg() {
+  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register("/sw.js"));
+  return navigator.serviceWorker.ready.then(() => reg);
+}
+
+/** Whether this device is already receiving alerts. */
+export async function pushActive(): Promise<boolean> {
+  if (pushSupport() !== "sim" || Notification.permission !== "granted") return false;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return Boolean(await reg?.pushManager.getSubscription());
+}
+
+function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  const out = new Uint8Array(new ArrayBuffer(b.length));
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+
+/** Asks permission, subscribes this device and registers it on the server. */
+export async function enablePush(): Promise<"ok" | "negado" | "indisponivel"> {
+  if (pushSupport() !== "sim") return "indisponivel";
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") return "negado";
+  const reg = await swReg();
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { key } = await api.pushKey();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(key) });
+  }
+  await api.pushSubscribe(sub.toJSON());
+  return "ok";
+}
+
+export async function disablePush() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return;
+  await api.pushUnsubscribe(sub.endpoint).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
 }

@@ -72,6 +72,10 @@ async function request<T>(path: string, body?: unknown, method?: string): Promis
 
 export const api = {
   config: () => request<{ signupCode: boolean }>("/config"),
+  pushKey: () => request<{ key: string }>("/push/key"),
+  pushSubscribe: (subscription: PushSubscriptionJSON) => request<{ ok: true }>("/push/subscribe", { subscription }),
+  pushUnsubscribe: (endpoint: string) => request<{ ok: true }>("/push/unsubscribe", { endpoint }),
+  pushTest: () => request<{ ok: true; devices: number }>("/push/test", {}),
   login: (email: string, password: string) => request<{ token: string; user: User }>("/login", { email, password }),
   signup: (b: { name: string; businessName: string; email: string; password: string; code?: string }) => request<{ token: string; user: User }>("/signup", b),
   changePassword: (current: string, next: string) => request<{ ok: true }>("/account/password", { current, next }),

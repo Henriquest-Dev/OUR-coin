@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
-import { notify, setBadge } from "../lib/pwa.ts";
+import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
 import { isLendingPath } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
@@ -162,7 +162,7 @@ function useReminderAlerts() {
     }
     const fresh = due.filter((r) => !seen.includes(`${r.id}@${r.date}`));
     if (!fresh.length) return;
-    for (const r of fresh.slice(0, 3)) void notify(r.title, `${reminderRecipient(db, r)} · toque para enviar`, `rem-${r.id}`);
+    for (const r of fresh.slice(0, 3)) void notify(r.title, `${reminderRecipient(db, r)} · toque para enviar`, `rem-${r.id}`, `/lembretes?enviar=${encodeURIComponent(r.id)}`);
     try {
       localStorage.setItem(key, JSON.stringify([...seen, ...fresh.map((r) => `${r.id}@${r.date}`)].slice(-200)));
     } catch {
@@ -171,9 +171,19 @@ function useReminderAlerts() {
   }, [db, pf.today, tick]);
 }
 
+/** Keeps this phone registered for alerts (e.g. after the server data moved or the browser renewed it). */
+function usePushRefresh() {
+  useEffect(() => {
+    void pushActive()
+      .then((on) => (on ? enablePush() : null))
+      .catch(() => {});
+  }, []);
+}
+
 export function Layout() {
   const { db, pf } = useData();
   useReminderAlerts();
+  usePushRefresh();
   const dueCount = dueReminders(db, pf.today).length;
   const [menu, setMenu] = useState(false);
   const loc = useLocation();

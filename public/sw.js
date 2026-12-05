@@ -1,5 +1,5 @@
 /* OurCoin service worker: opens offline (app shell), keeps built assets cached, handles reminder notifications. */
-const CACHE = "ourcoin-v1";
+const CACHE = "ourcoin-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -68,9 +68,35 @@ self.addEventListener("fetch", (e) => {
   );
 });
 
+// Alerts sent by the server (Web Push): arrive even with the app closed.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { body: e.data ? e.data.text() : "" };
+  }
+  const opts = {
+    body: d.body || "",
+    tag: d.tag || "ourcoin",
+    renotify: true,
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: { url: d.url || "/lembretes", wa: d.wa || null },
+  };
+  if (d.wa) opts.actions = [{ action: "wa", title: "Enviar no WhatsApp" }];
+  e.waitUntil(self.registration.showNotification(d.title || "OurCoin", opts));
+});
+
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const target = (e.notification.data && e.notification.data.url) || "/";
+  const data = e.notification.data || {};
+  // "Enviar no WhatsApp": straight to WhatsApp with the message ready
+  if (e.action === "wa" && data.wa) {
+    e.waitUntil(self.clients.openWindow(data.wa));
+    return;
+  }
+  const target = data.url || "/";
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const c of list) {
