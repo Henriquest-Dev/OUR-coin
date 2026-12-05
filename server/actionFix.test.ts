@@ -7,6 +7,7 @@ const db = {
   wallets: [w("w1", "M-Pesa", "mpesa", "mpesa"), w("w2", "Dinheiro em mão", "dinheiro", "dinheiro"), w("w3", "Banco", "banco", "banco")],
   categories: [{ id: "c1", name: "Saúde", kind: "despesa" }],
   people: [],
+  txns: [],
 } as unknown as Db;
 const tx = (input: Record<string, unknown>) => [{ type: "tool_use" as const, id: "t", name: "propose_transaction", input }];
 
@@ -34,5 +35,13 @@ describe("assistant action checks", () => {
   it("spots a reply that says it did something", () => {
     expect(claimsDone("Feito: registei 100 MT.")).toBe(true);
     expect(claimsDone("Quanto foi?")).toBe(false);
+  });
+  it("takes a payment from the wallet that has the money when none is said", () => {
+    const rich = { ...db, wallets: [...db.wallets, { ...w("w4", "e-Mola", "emola", "emola"), initialBalance: 11_000, createdAt: "2026-12-05T10:00:00Z" }] } as unknown as Db;
+    const [b] = fixActions(rich, "gastei 60 meticais em internet", tx({ kind: "despesa", amount_mt: 60, wallet_id: "w3" }));
+    expect(b).toMatchObject({ input: { wallet_id: "w4" } });
+    // the person said the bank: it stays the bank, even if it is empty
+    const [c] = fixActions(rich, "gastei 60 do banco em internet", tx({ kind: "despesa", amount_mt: 60, wallet_id: "w3" }));
+    expect(c).toMatchObject({ input: { wallet_id: "w3" } });
   });
 });

@@ -173,10 +173,10 @@ export interface TxnPreset {
 
 export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; onClose: () => void; txn?: Txn; preset?: TxnPreset }) {
   const { db, mutate } = useData();
-  const firstWallet = db.wallets.find((w) => !w.archived)?.id ?? "";
   const [kind, setKind] = useState<TxnKind>(txn?.kind ?? preset.kind ?? "despesa");
   const [amount, setAmount] = useState(toInput(txn?.amount ?? preset.amount ?? 0));
-  const [walletId, setWalletId] = useState(txn?.walletId ?? preset.walletId ?? firstWallet);
+  // a new movement asks where the money came from / went to (no wallet chosen behind the person's back)
+  const [walletId, setWalletId] = useState(txn?.walletId ?? preset.walletId ?? "");
   const [toWalletId, setTo] = useState(txn?.toWalletId ?? preset.toWalletId ?? "");
   const [categoryId, setCat] = useState(txn?.categoryId ?? preset.categoryId ?? "");
   const [personId, setPerson] = useState(txn?.personId ?? preset.personId ?? "");
@@ -185,6 +185,13 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
   const { busy, run } = useSubmit();
   const cents = parseMT(amount);
   const cat = db.categories.find((c) => c.id === categoryId);
+  // paying more than the wallet holds is almost always the wrong wallet
+  const short = (() => {
+    if (kind === "receita" || !cents || !walletId) return null;
+    const v = walletViews(db, "").find((x) => x.wallet.id === walletId);
+    const before = v ? v.balance + (txn && txn.walletId === walletId && txn.kind !== "receita" ? txn.amount : 0) : 0;
+    return v && before < cents ? { name: v.wallet.name, balance: before } : null;
+  })();
   const switchKind = (k: TxnKind) => {
     setKind(k);
     if (cat && cat.kind !== k) setCat("");
@@ -236,7 +243,12 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
         </div>
         <Field label="Valor">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} autoFocus={!txn} />}</Field>
         <div className={`grid gap-3 ${kind === "transferencia" ? "grid-cols-2" : ""}`}>
-          <Field label={kind === "receita" ? "Entra na carteira" : kind === "transferencia" ? "De" : "Sai da carteira"}>{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} />}</Field>
+          <Field
+            label={kind === "receita" ? "Entrou em que carteira?" : kind === "transferencia" ? "De" : "De onde saiu o dinheiro?"}
+            error={short ? `${short.name} só tem ${formatMT(short.balance)}. Escolhe a carteira de onde o dinheiro saiu.` : undefined}
+          >
+            {(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} />}
+          </Field>
           {kind === "transferencia" && <Field label="Para">{(id) => <WalletSelect id={id} value={toWalletId} onChange={setTo} exclude={walletId} />}</Field>}
         </div>
         {kind !== "transferencia" && <Field label={kind === "despesa" ? "Campo de despesa" : "Tipo de receita"}>{() => <CategoryChips kind={kind} value={categoryId} onChange={setCat} />}</Field>}

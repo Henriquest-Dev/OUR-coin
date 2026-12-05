@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyDb } from "./types.ts";
 import { applyMutation } from "../server/mutations.ts";
-import { billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews } from "./money.ts";
+import { billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, pickWallet, totalBalance, walletViews } from "./money.ts";
 
 describe("personal finance", () => {
   it("wallets, movements, fixed bills, salary, commissions and people", () => {
@@ -42,7 +42,10 @@ describe("personal finance", () => {
     expect(totalBalance(views)).toBe(1_050_000 + 3_000_000 - 120_000 - 800_000 - 50_000 + 20_000 + 150_000);
 
     const mm = monthMoney(db, "2026-12", "2026-12-26");
-    expect(mm).toMatchObject({ income: 3_170_000, expense: 970_000, billsPaid: 800_000, billsLeft: 0 });
+    // wallets opened this month with money count as money in: 1 050 000 + 3 170 000
+    expect(mm).toMatchObject({ income: 4_220_000, opening: 1_050_000, expense: 970_000, billsPaid: 800_000, billsLeft: 0 });
+    // everything started this month: what is left = what is in the wallets
+    expect(mm.net).toBe(totalBalance(views));
     expect(mm.expenses.find((e) => e.category?.id === food)).toMatchObject({ amount: 120_000, budget: 300_000, used: 0.4 });
     expect(mm.incomes.find((e) => e.category?.name === "Salário")?.amount).toBe(3_000_000);
     expect(personTotals(db, mana)).toMatchObject({ received: 20_000, given: 50_000 });
@@ -52,5 +55,23 @@ describe("personal finance", () => {
     expect(db.wallets.find((w) => w.id === emola)?.archived).toBe(true);
     applyMutation(db, "person.delete", { id: mana });
     expect(db.txns.filter((t) => t.personId)).toHaveLength(0);
+  });
+
+  it("110 put in e-Mola, 60 spent on internet: 50 left, taken from e-Mola", () => {
+    const db = emptyDb();
+    applyMutation(db, "setup.personal", {});
+    const emola = applyMutation(db, "wallet.upsert", { name: "e-Mola", kind: "emola", initialBalance: 11_000 })!;
+    // no wallet said: the one with the money pays, not the empty bank
+    expect(pickWallet(db, 6_000)).toBe(emola);
+    applyMutation(db, "txn.upsert", { kind: "despesa", date: db.wallets[0].createdAt.slice(0, 10), amount: 6_000, walletId: emola });
+    const month = db.wallets[0].createdAt.slice(0, 7);
+    const views = walletViews(db, month);
+    const mm = monthMoney(db, month);
+    expect(totalBalance(views)).toBe(5_000);
+    expect(mm).toMatchObject({ income: 11_000, expense: 6_000, net: 5_000 });
+    expect(views.find((v) => v.wallet.id === emola)?.balance).toBe(5_000);
+    expect(views.filter((v) => v.wallet.id !== emola).every((v) => v.balance === 0)).toBe(true);
+    // nothing can pay 200 MT
+    expect(pickWallet(db, 20_000)).toBeUndefined();
   });
 });

@@ -7,6 +7,7 @@
  */
 import type { Db } from "../shared/types.ts";
 import { PROVIDERS } from "../shared/providers.ts";
+import { balanceOf, pickWallet } from "../shared/money.ts";
 
 type Block = { type: string; [k: string]: unknown };
 type ToolUse = { type: "tool_use"; id: string; name: string; input: Record<string, unknown> };
@@ -94,6 +95,16 @@ export function fixActions<B extends Block>(db: Db, userText: string, content: B
           // the wallet does not exist yet: create it with this money
           return { ...b, name: "propose_wallet", input: { name: p.name, provider: p.id, kind: p.kind, balance_mt: Number(i.amount_mt) || 0 } } as unknown as B;
         }
+      }
+    }
+    // money going out with no wallet named: take it from a wallet that has it, never from an empty one
+    const namesWallet = wallets.some((w) => squash(w.name).length >= 3 && squash(userText).includes(squash(w.name)));
+    if (!named && !namesWallet && (i.kind === "despesa" || i.kind === "transferencia")) {
+      const cents = Math.round((Number(i.amount_mt) || 0) * 100);
+      const chosen = wallets.find((w) => w.id === i.wallet_id);
+      if (cents > 0 && (!chosen || balanceOf(db, chosen.id) < cents)) {
+        const better = pickWallet(db, cents);
+        if (better && better !== i.to_wallet_id) i.wallet_id = better;
       }
     }
     return { ...b, input: i } as unknown as B;

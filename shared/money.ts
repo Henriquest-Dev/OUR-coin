@@ -37,6 +37,23 @@ export function walletViews(db: Db, month: string): WalletView[] {
   });
 }
 
+/**
+ * Where a payment most likely came from when the person did not say: a wallet that has enough money,
+ * the one that received money most recently first (then the fullest). Never an empty wallet when another can pay.
+ */
+export function pickWallet(db: Db, amount: Cents): string | undefined {
+  const views = walletViews(db, "").filter((v) => !v.wallet.archived && v.balance >= amount);
+  const lastIn = (id: string) => {
+    let at = db.wallets.find((w) => w.id === id)?.initialBalance ? (db.wallets.find((w) => w.id === id)?.createdAt ?? "") : "";
+    for (const t of db.txns) if ((t.kind === "receita" && t.walletId === id) || (t.kind === "transferencia" && t.toWalletId === id)) if (t.createdAt > at) at = t.createdAt;
+    return at;
+  };
+  return views.sort((a, b) => lastIn(b.wallet.id).localeCompare(lastIn(a.wallet.id)) || b.balance - a.balance)[0]?.wallet.id;
+}
+
+/** Balance of one wallet now. */
+export const balanceOf = (db: Db, walletId: string): Cents => walletViews(db, "").find((v) => v.wallet.id === walletId)?.balance ?? 0;
+
 export const totalBalance = (views: WalletView[]) => views.filter((v) => !v.wallet.archived).reduce((s, v) => s + v.balance, 0);
 
 export interface CategorySpend {
@@ -49,7 +66,10 @@ export interface CategorySpend {
 
 export interface MonthMoney {
   month: string;
+  /** money in: income of the month + starting balances of wallets opened this month */
   income: Cents;
+  /** starting balances of wallets opened this month (already inside `income`) */
+  opening: Cents;
   expense: Cents;
   net: Cents;
   expenses: CategorySpend[];
@@ -76,12 +96,15 @@ export function monthMoney(db: Db, month: string, today?: ISODate): MonthMoney {
   };
   const expenses = sum("despesa");
   const incomes = sum("receita");
-  const income = incomes.reduce((s, x) => s + x.amount, 0);
+  // a wallet opened this month with money in it ("pus 110 no e-Mola") is money that came in
+  const opening = db.wallets.filter((w) => w.initialBalance > 0 && monthOf(w.createdAt.slice(0, 10)) === month).reduce((s, w) => s + w.initialBalance, 0);
+  const income = incomes.reduce((s, x) => s + x.amount, 0) + opening;
   const expense = expenses.reduce((s, x) => s + x.amount, 0);
   const bills = billsOfMonth(db, month, today ?? `${month}-01`);
   return {
     month,
     income,
+    opening,
     expense,
     net: income - expense,
     expenses,

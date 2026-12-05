@@ -178,7 +178,7 @@ O que fazes:
   • Se não for claro se entra ou sai, pergunta numa frase curta antes de fazer.
   • Só quando a pessoa diz quanto TEM numa carteira ("o meu M-Pesa tem X", "corrige o saldo") → calcula a diferença para o saldo atual e propõe uma receita (se faltar) ou despesa (se sobrar) com a nota "Acerto de saldo". Nos outros casos a nota é curta e descreve o que a pessoa disse (ex.: "Depósito", "Chapa"), ou fica vazia.
   • "transferi/passei/mandei de uma carteira para outra" → kind "transferencia".
-  • Escolhe a carteira e o campo mais prováveis pelos nomes; se a pessoa não disse a carteira, usa a de dinheiro em mão (ou a única que existir) e di-lo na frase de resposta.
+  • Escolhe a carteira e o campo mais prováveis pelos nomes. Se a pessoa NÃO disse de onde saiu o dinheiro, usa uma carteira que TEM saldo suficiente (vê "saldo" no bloco <dados>; de preferência a que recebeu dinheiro mais recentemente) — nunca uma carteira vazia ou com menos do que o valor. Diz sempre na resposta de onde saiu: "saiu do e-Mola". As contas têm de bater certo: saldo novo = saldo antigo − despesa.
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
   • nova carteira → propose_wallet; despesa fixa mensal → propose_fixed_bill; salário, comissões ou outro rendimento regular → propose_income; nova pessoa → propose_person; lembrete → propose_reminder.
   • pagamento recebido de um empréstimo → propose_payment; despesa do negócio de empréstimos → propose_expense.
@@ -588,14 +588,21 @@ async function settle(cfg: AiConfig, db: Db, system: string, messages: ChatMessa
   const user = lastUserText(messages);
   let out = fixActions(db, user, content);
   // the action was corrected (other wallet / created instead): say what really happens
-  const changed = out.some((x, k) => x.type === "tool_use" && content[k]?.type === "tool_use" && (content[k] as { name: string }).name !== x.name);
+  const before = (k: number) => content[k] as { type: string; name?: string; input?: Record<string, unknown> } | undefined;
+  const changed = out.some((x, k) => x.type === "tool_use" && before(k)?.type === "tool_use" && (before(k)?.name !== x.name || before(k)?.input?.wallet_id !== x.input.wallet_id));
   if (changed) {
     const fmt = (n: unknown) => `${Math.round(Number(n) || 0).toLocaleString("pt-PT").replace(/\u202f|\s/g, " ")} MT`;
     const lines = out.flatMap((x) => {
       if (x.type !== "tool_use") return [];
       const i = x.input;
       if (x.name === "propose_wallet") return [`Feito: criei a carteira ${String(i.name)} com ${fmt(i.balance_mt)}.`];
-      if (x.name === "propose_transaction") return [`Feito: pus ${fmt(i.amount_mt)} na carteira ${db.wallets.find((w) => w.id === i.wallet_id)?.name ?? ""}.`];
+      const wallet = db.wallets.find((w) => w.id === i.wallet_id)?.name ?? "";
+      if (x.name === "propose_transaction" && i.kind === "despesa") {
+        const cat = db.categories.find((c) => c.id === i.category_id)?.name;
+        return [`Feito: registei ${fmt(i.amount_mt)} de despesa${cat ? ` em ${cat}` : ""}, saiu do ${wallet}.`];
+      }
+      if (x.name === "propose_transaction" && i.kind === "transferencia") return [`Feito: passei ${fmt(i.amount_mt)} do ${wallet} para o ${db.wallets.find((w) => w.id === i.to_wallet_id)?.name ?? ""}.`];
+      if (x.name === "propose_transaction") return [`Feito: pus ${fmt(i.amount_mt)} na carteira ${wallet}.`];
       return [];
     });
     out = [{ type: "text", text: lines.join(" ") }, ...out.filter((x) => x.type !== "text")];
