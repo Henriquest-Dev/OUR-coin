@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "motion/react";
-import { ArrowRight, MessageCircle, Mic } from "../components/fa.tsx";
-import { AiFace } from "../components/AiFace.tsx";
-import { ArtAssistant, ArtRecord, ArtReminders, ArtWallets } from "../components/Illustrations.tsx";
+import { AnimatePresence, motion, type PanInfo } from "motion/react";
+import { ArrowRight } from "../components/fa.tsx";
+import { SceneAssistant, SceneRecord, SceneReminders, SceneWallets } from "../components/OnboardingScenes.tsx";
 import { BrandMark, Wordmark } from "../components/brand.tsx";
 
 /*
@@ -33,28 +32,15 @@ interface Slide {
   art: ReactNode;
 }
 
-/* ── floating pieces ── */
-
-function Float({ children, className = "", delay = 0, amp = 8, dur = 4, rotate = 0 }: { children: ReactNode; className?: string; delay?: number; amp?: number; dur?: number; rotate?: number }) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.div
-      className={`absolute ${className}`}
-      initial={{ opacity: 0, scale: 0.6, y: 30 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ delay: 0.12 + delay, type: "spring", stiffness: 260, damping: 20 }}
-    >
-      <motion.div animate={reduce ? undefined : { y: [0, -amp, 0], rotate: [rotate, rotate + 3, rotate] }} transition={{ duration: dur, repeat: Infinity, ease: "easeInOut", delay }}>
-        {children}
-      </motion.div>
-    </motion.div>
-  );
-}
-
 /** the illustration, popping in, centred in the free space */
 function Scene({ children }: { children: ReactNode }) {
   return (
-    <motion.div className="absolute inset-0 mx-auto flex max-w-[380px] items-center justify-center" initial={{ scale: 0.85, opacity: 0, y: 20 }} animate={{ scale: 1, opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 200, damping: 20, delay: 0.05 }}>
+    <motion.div
+      className="absolute inset-0 mx-auto flex max-w-[380px] items-center justify-center"
+      initial={{ scale: 0.85, opacity: 0, y: 20 }}
+      animate={{ scale: 1, opacity: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 200, damping: 20, delay: 0.05 }}
+    >
       <div className="aspect-square h-full max-h-full w-auto max-w-full">{children}</div>
     </motion.div>
   );
@@ -66,11 +52,9 @@ const SLIDES: Slide[] = [
     title: "O teu dinheiro, todo num só lugar",
     text: "M-Pesa, e-Mola, banco e dinheiro em mão. Vê quanto tens em cada carteira, num só ecrã.",
     art: (
-      <>
-        <Scene>
-          <ArtWallets />
-        </Scene>
-      </>
+      <Scene>
+        <SceneWallets />
+      </Scene>
     ),
   },
   {
@@ -78,16 +62,9 @@ const SLIDES: Slide[] = [
     title: "Regista em segundos, à tua maneira",
     text: "Escreve, fala ou preenche à mão. Tu decides cada campo e podes corrigir tudo quando quiseres.",
     art: (
-      <>
-        <Scene>
-          <ArtRecord />
-        </Scene>
-        <Float className="bottom-[4%] left-0" delay={0.5} amp={6} dur={3.8}>
-          <span className="flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-semibold shadow-lg">
-            <Mic className="size-4 text-coral" /> "Gastei 150 de chapa"
-          </span>
-        </Float>
-      </>
+      <Scene>
+        <SceneRecord />
+      </Scene>
     ),
   },
   {
@@ -95,17 +72,9 @@ const SLIDES: Slide[] = [
     title: "Um assistente que faz as contas contigo",
     text: "Pede e ele faz: regista, cria e analisa. Se mudares de ideias, um toque desfaz.",
     art: (
-      <>
-        <Scene>
-          <ArtAssistant />
-        </Scene>
-        <Float className="top-[16%] right-[6%]" delay={0.3} amp={10} dur={3.6}>
-          <AiFace mood="happy" className="size-28 drop-shadow-[0_20px_24px_rgb(18_56_43/0.25)]" />
-        </Float>
-        <Float className="top-[2%] left-0" delay={0.6} amp={6} dur={4.2} rotate={-2}>
-          <span className="block rounded-[18px] rounded-bl-md bg-white px-3.5 py-2 text-sm font-semibold shadow-lg">Quanto gastei esta semana?</span>
-        </Float>
-      </>
+      <Scene>
+        <SceneAssistant />
+      </Scene>
     ),
   },
   {
@@ -113,16 +82,9 @@ const SLIDES: Slide[] = [
     title: "Lembretes que chegam ao WhatsApp",
     text: "Recebes o aviso na hora certa e envias com um toque: cobranças, contas e o resumo do dia.",
     art: (
-      <>
-        <Scene>
-          <ArtReminders />
-        </Scene>
-        <Float className="bottom-[2%] right-0" delay={0.5} amp={6} dur={4.6}>
-          <span className="flex items-center gap-2 rounded-full bg-[#25d366] px-4 py-2.5 text-sm font-bold text-white shadow-lg">
-            <MessageCircle className="size-4" /> Enviar no WhatsApp
-          </span>
-        </Float>
-      </>
+      <Scene>
+        <SceneReminders />
+      </Scene>
     ),
   },
 ];
@@ -156,7 +118,18 @@ function NextButton({ step, total, onClick, last }: { step: number; total: numbe
           <motion.span key="next" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} className="relative grid size-[72px] place-items-center">
             <svg viewBox="0 0 72 72" className="absolute inset-0 -rotate-90">
               <circle cx="36" cy="36" r={r} fill="none" stroke="rgb(15 26 21 / 0.12)" strokeWidth="3" />
-              <motion.circle cx="36" cy="36" r={r} fill="none" stroke="var(--color-forest)" strokeWidth="3" strokeLinecap="round" strokeDasharray={c} animate={{ strokeDashoffset: c * (1 - (step + 1) / total) }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
+              <motion.circle
+                cx="36"
+                cy="36"
+                r={r}
+                fill="none"
+                stroke="var(--color-forest)"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={c}
+                animate={{ strokeDashoffset: c * (1 - (step + 1) / total) }}
+                transition={{ type: "spring", stiffness: 120, damping: 20 }}
+              />
             </svg>
             <span className="grid size-[54px] place-items-center rounded-full bg-forest text-white shadow-[0_12px_26px_-10px_rgb(15_26_21/0.6)]">
               <ArrowRight className="size-5" />
@@ -231,7 +204,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 className="text-[2.1rem] leading-[1.08] font-bold tracking-tight text-ink"
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.12, type: "spring", stiffness: 220, damping: 24 }}
+                transition={{
+                  delay: 0.12,
+                  type: "spring",
+                  stiffness: 220,
+                  damping: 24,
+                }}
               >
                 {s.title}
               </motion.h1>
@@ -254,7 +232,15 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           )}
           <div className="flex gap-1.5" aria-hidden>
             {SLIDES.map((_, i) => (
-              <motion.span key={i} className="h-2 rounded-full bg-ink" animate={{ width: i === step ? 22 : 8, opacity: i === step ? 0.9 : 0.2 }} transition={{ type: "spring", stiffness: 300, damping: 26 }} />
+              <motion.span
+                key={i}
+                className="h-2 rounded-full bg-ink"
+                animate={{
+                  width: i === step ? 22 : 8,
+                  opacity: i === step ? 0.9 : 0.2,
+                }}
+                transition={{ type: "spring", stiffness: 300, damping: 26 }}
+              />
             ))}
           </div>
           <NextButton step={step} total={SLIDES.length} onClick={next} last={last} />
