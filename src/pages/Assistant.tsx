@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, ArrowUp, Check, Copy, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Trash2, X } from "../components/fa.tsx";
+import { AlertCircle, ArrowUp, BarChart3, Banknote, Bus, CalendarClock, Check, Copy, HandCoins, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Tags, Trash2, X } from "../components/fa.tsx";
 import { AiAvatar, AiFace } from "../components/AiFace.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
@@ -53,13 +53,14 @@ const ls = {
     }
   },
 };
-const SUGGESTIONS = [
-  "Gastei 150 MT de chapa hoje",
-  "Quanto gastei este mês e em quê?",
-  "Cria campos de despesa para a minha casa",
-  "O meu salário é 25 000 MT e entra no dia 25",
-  "Que contas fixas faltam pagar?",
-  "Quem está atrasado nos empréstimos?",
+/** shortcuts on the empty chat: a tap sends the example */
+const SHORTCUTS = [
+  { icon: Bus, title: "Registar gasto", ask: "Gastei 150 MT de chapa hoje", tint: "bg-sun-soft text-sun-dark" },
+  { icon: BarChart3, title: "Gastos do mês", ask: "Quanto gastei este mês e em quê?", tint: "bg-leaf-soft text-leaf-dark" },
+  { icon: CalendarClock, title: "Contas por pagar", ask: "Que contas fixas faltam pagar?", tint: "bg-coral-soft text-coral-dark" },
+  { icon: HandCoins, title: "Quem me deve", ask: "Quem está atrasado nos empréstimos?", tint: "bg-lime-soft text-forest" },
+  { icon: Tags, title: "Criar categorias", ask: "Cria campos de despesa para a minha casa", tint: "bg-[#ece8fb] text-[#4b3aa8]" },
+  { icon: Banknote, title: "Definir salário", ask: "O meu salário é 25 000 MT e entra no dia 25", tint: "bg-[#e3eef9] text-[#1d5c96]" },
 ];
 
 function loadLegacy(): { msgs: Msg[]; tools: ToolState } | null {
@@ -226,16 +227,21 @@ function UserBubble({ children }: { children: ReactNode }) {
   );
 }
 
-/** The assistant speaks without a box around it: just the face and the words, like a person talking. */
-function AiRow({ children, actions, still }: { children: ReactNode; actions?: ReactNode; still?: boolean }) {
+/** The assistant's message: a white chat bubble next to its face; cards it made sit under the bubble. */
+function AiRow({ children, cards, actions, still }: { children?: ReactNode; cards?: ReactNode; actions?: ReactNode; still?: boolean }) {
   return (
-    <motion.div className="flex items-start gap-3" initial={{ opacity: 0, y: 10, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
-      <span className={`mt-0.5 transition-opacity ${still ? "opacity-40" : ""}`}>
-        <AiAvatar size={30} still={still} />
+    <motion.div className="flex items-end gap-2" initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 380, damping: 30 }} style={{ originX: 0, originY: 1 }}>
+      <span className={`mb-0.5 shrink-0 transition-opacity ${still ? "opacity-50" : ""}`}>
+        <AiAvatar size={28} still={still} />
       </span>
-      <div className="min-w-0 flex-1 pt-1 text-[1.02rem] leading-relaxed">
-        {children}
-        {actions && <div className="mt-1 -ml-2 flex gap-1">{actions}</div>}
+      <div className="min-w-0 flex-1 space-y-2">
+        {children && (
+          <div className="w-fit max-w-full rounded-[22px] rounded-bl-md bg-white px-4 py-3 text-[1rem] leading-relaxed shadow-[0_1px_2px_rgb(15_26_21/0.06)]">
+            {children}
+            {actions && <div className="-mr-2 -mb-1.5 flex justify-end gap-0.5 pt-1">{actions}</div>}
+          </div>
+        )}
+        {cards}
       </div>
     </motion.div>
   );
@@ -243,7 +249,7 @@ function AiRow({ children, actions, still }: { children: ReactNode; actions?: Re
 
 function MiniAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} title={label} className="flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-muted transition hover:bg-white hover:text-ink [&>svg]:size-3.5">
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="grid size-8 place-items-center rounded-full text-muted/80 transition hover:bg-bg hover:text-ink [&>svg]:size-3.5">
       {children}
     </button>
   );
@@ -261,7 +267,7 @@ function CopyButton({ text }: { text: string }) {
         });
       }}
     >
-      {done ? <Check /> : <Copy />} {done ? "Copiado" : "Copiar"}
+      {done ? <Check className="text-leaf" /> : <Copy />}
     </MiniAction>
   );
 }
@@ -278,9 +284,12 @@ function Working({ live, started, onStop }: { live: string | null; started: numb
   const secs = Math.max(0, Math.floor((now - started) / 1000));
   const step = live ? "A escrever…" : STEPS[Math.min(STEPS.length - 1, Math.floor(secs / 3))];
   return (
-    <div className="flex items-start gap-3" aria-live="polite">
-      <AiAvatar size={30} mood={live ? "talking" : "thinking"} />
-      <div className="min-w-0 flex-1 pt-1">
+    <div className="flex items-end gap-2" aria-live="polite">
+      <span className="mb-0.5 shrink-0">
+        <AiAvatar size={28} mood={live ? "talking" : "thinking"} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="w-fit max-w-full rounded-[22px] rounded-bl-md bg-white px-4 py-3 shadow-[0_1px_2px_rgb(15_26_21/0.06)]">
         {live ? (
           <div className="text-[1.02rem] leading-relaxed">
             <Rich text={live} />
@@ -293,13 +302,14 @@ function Working({ live, started, onStop }: { live: string | null; started: numb
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              className="shimmer w-fit pt-0.5 text-[0.98rem] font-semibold"
+              className="shimmer w-fit text-[0.95rem] font-semibold"
             >
               {step}
             </motion.p>
           </AnimatePresence>
         )}
-        <div className="mt-1.5 -ml-2 flex items-center gap-2 text-xs text-muted">
+        </div>
+        <div className="mt-1 flex items-center gap-2 text-xs text-muted">
           <button type="button" onClick={onStop} className="flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold hover:bg-white hover:text-ink">
             <Square className="size-3 fill-current" /> Parar
           </button>
@@ -413,7 +423,12 @@ export function Assistant() {
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, [input, dictating]);
 
-  const toBottom = (smooth = true) => end.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
+  // an empty chat stays at the top (greeting and shortcuts)
+  const filled = useRef(false);
+  filled.current = msgs.length > 0 || busy;
+  const toBottom = (smooth = true) => {
+    if (filled.current) end.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
+  };
 
   // open the last conversation (or move the one kept in the browser by older versions to the account)
   useEffect(() => {
@@ -838,35 +853,48 @@ export function Assistant() {
       <div className="flex-1 space-y-5 pb-4">
         {loading && <p className="py-10 text-center text-sm text-muted">A abrir a conversa…</p>}
         {!loading && msgs.length === 0 && (
-          <div className="flex flex-col items-center gap-4 px-2 pt-4 text-center">
-            <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 16 }}>
-              <AiFace mood="happy" className="size-24 drop-shadow-[0_10px_24px_rgb(18_56_43/0.25)]" title="Assistente" />
-            </motion.div>
-            <div>
-              <p className="text-xl font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
-              <p className="mt-1 text-sm text-muted">Diga ou escreva o que gastou, recebeu ou quer saber. Eu registo nas carteiras depois de confirmar.</p>
-            </div>
-            <div className="flex w-full flex-wrap justify-center gap-2">
-              <motion.button whileTap={{ scale: 0.95 }} type="button" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} className="flex items-center gap-2 rounded-full bg-forest px-4 py-2.5 text-sm font-semibold text-white">
-                <Sun className="size-4 text-lime" /> Resumo do dia
-              </motion.button>
-              {voice.tts && (
-                <motion.button whileTap={{ scale: 0.95 }} type="button" onClick={() => setVoiceOpen(true)} className="flex items-center gap-2 rounded-full bg-lime px-4 py-2.5 text-sm font-semibold text-forest">
-                  <Phone className="size-4" /> Falar por chamada
+          <div className="space-y-4">
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ type: "spring", stiffness: 260, damping: 26 }}
+              className="relative overflow-hidden rounded-[26px] bg-forest p-5 text-white"
+            >
+              <span className="pointer-events-none absolute -top-10 -right-8 size-40 rounded-full bg-lime/10" aria-hidden />
+              <div className="relative flex items-center gap-4">
+                <AiFace mood="happy" className="size-16 shrink-0" title="Assistente" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-lime">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}</p>
+                  <p className="text-xl leading-tight font-bold">O que vamos tratar hoje?</p>
+                </div>
+              </div>
+              <p className="relative mt-3 text-sm text-white/70">Diz o que gastaste ou recebeste e eu registo logo. Se mudares de ideias, um toque desfaz.</p>
+              <div className="relative mt-4 flex gap-2">
+                <motion.button whileTap={{ scale: 0.95 }} type="button" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} className="flex h-11 items-center justify-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-forest">
+                  <Sun className="size-4" /> Resumo do dia
                 </motion.button>
-              )}
-              {SUGGESTIONS.map((s, i) => (
+              </div>
+            </motion.div>
+            <p className="px-1 text-sm font-bold text-muted">Atalhos</p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {SHORTCUTS.map((c, i) => (
                 <motion.button
-                  key={s}
+                  key={c.title}
                   type="button"
-                  onClick={() => ask(s)}
+                  onClick={() => ask(c.ask)}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.15 + i * 0.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  className="rounded-full border border-line bg-white px-4 py-2.5 text-sm font-semibold transition-colors hover:border-forest/30 hover:bg-lime-soft"
+                  transition={{ delay: 0.08 + i * 0.04, type: "spring", stiffness: 320, damping: 28 }}
+                  whileTap={{ scale: 0.96 }}
+                  className="flex flex-col items-start gap-2.5 rounded-[20px] bg-white p-3.5 text-left"
                 >
-                  {s}
+                  <span className={`grid size-10 place-items-center rounded-full ${c.tint}`}>
+                    <c.icon className="size-[1.05rem]" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[0.95rem] leading-tight font-bold">{c.title}</span>
+                    <span className="mt-0.5 line-clamp-2 block text-xs text-muted">"{c.ask}"</span>
+                  </span>
                 </motion.button>
               ))}
             </div>
@@ -893,19 +921,15 @@ export function Assistant() {
                       <CopyButton text={all} />
                       {idx === lastAiIdx && !busy && (
                         <MiniAction label="Gerar outra resposta" onClick={retryLast}>
-                          <RotateCcw /> Repetir
+                          <RotateCcw />
                         </MiniAction>
                       )}
                     </>
                   ) : undefined
                 }
+                cards={uses.length ? uses.map((u) => <Fragment key={u.id}>{toolCard(u)}</Fragment>) : undefined}
               >
-                {texts.map((t, j) => (
-                  <Rich key={j} text={t.text} />
-                ))}
-                {uses.map((u) => (
-                  <Fragment key={u.id}>{toolCard(u)}</Fragment>
-                ))}
+                {all.trim() ? texts.map((t, j) => <Rich key={j} text={t.text} />) : undefined}
               </AiRow>
             </motion.div>
           );
@@ -929,7 +953,7 @@ export function Assistant() {
         <div ref={end} />
       </div>
 
-      <form onSubmit={submit} className="sticky bottom-28 z-10 rounded-[30px] bg-white p-1.5 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.3)] ring-1 ring-black/5 transition-shadow focus-within:shadow-[0_14px_40px_-12px_rgb(26_128_80/0.45)] focus-within:ring-leaf/30 lg:bottom-4">
+      <form onSubmit={submit} className="sticky bottom-28 z-10 rounded-[30px] after:pointer-events-none after:absolute after:inset-x-[-1rem] after:top-[calc(100%+1px)] after:h-28 after:bg-bg lg:after:hidden bg-white p-1.5 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.3)] ring-1 ring-black/5 transition-shadow focus-within:shadow-[0_14px_40px_-12px_rgb(26_128_80/0.45)] focus-within:ring-leaf/30 lg:bottom-4">
         {dictating ? (
           <div aria-live="polite">
             <AnimatePresence initial={false}>
