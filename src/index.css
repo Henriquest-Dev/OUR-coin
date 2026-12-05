@@ -165,3 +165,20 @@
 @media (prefers-reduced-motion: reduce) {
   .page-in > *, .page-in > * > :not(.fixed) { animation: none; }
 }
+
+/* "A pensar…": a soft light runs across the words */
+.shimmer {
+  background: linear-gradient(90deg, var(--color-muted) 0%, var(--color-muted) 40%, var(--color-forest) 50%, var(--color-muted) 60%, var(--color-muted) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer { animation: none; color: var(--color-muted); background: none; }
+}

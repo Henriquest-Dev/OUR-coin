@@ -218,21 +218,24 @@ function Rich({ text }: { text: string }) {
 
 function UserBubble({ children }: { children: ReactNode }) {
   return (
-    <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-[22px] rounded-br-md bg-forest px-4 py-2.5 font-medium whitespace-pre-wrap text-white">{children}</div>
-    </div>
+    <motion.div className="flex justify-end" initial={{ opacity: 0, y: 12, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 420, damping: 30 }} style={{ originX: 1, originY: 1 }}>
+      <div className="max-w-[85%] rounded-[24px] rounded-br-lg bg-forest px-4 py-2.5 font-medium whitespace-pre-wrap text-white">{children}</div>
+    </motion.div>
   );
 }
 
+/** The assistant speaks without a box around it: just the face and the words, like a person talking. */
 function AiRow({ children, actions, still }: { children: ReactNode; actions?: ReactNode; still?: boolean }) {
   return (
-    <div className="flex items-start gap-2.5">
-      <AiAvatar size={32} still={still} />
-      <div className="min-w-0 flex-1">
-        <div className="card rounded-[22px] rounded-tl-md px-4 py-3">{children}</div>
-        {actions && <div className="mt-1 flex gap-1 pl-1">{actions}</div>}
+    <motion.div className="flex items-start gap-3" initial={{ opacity: 0, y: 10, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+      <span className={`mt-0.5 transition-opacity ${still ? "opacity-40" : ""}`}>
+        <AiAvatar size={30} still={still} />
+      </span>
+      <div className="min-w-0 flex-1 pt-1 text-[1.02rem] leading-relaxed">
+        {children}
+        {actions && <div className="mt-1 -ml-2 flex gap-1">{actions}</div>}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -261,7 +264,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-const STEPS = ["A ler as tuas carteiras e movimentos…", "A fazer as contas…", "A preparar a resposta…"];
+const STEPS = ["A pensar…", "A ver as tuas carteiras…", "A fazer as contas…", "Quase pronto…"];
 
 /** What the assistant is doing right now, with time passed and a stop button. */
 function Working({ live, started, onStop }: { live: string | null; started: number; onStop: () => void }) {
@@ -271,31 +274,34 @@ function Working({ live, started, onStop }: { live: string | null; started: numb
     return () => window.clearInterval(id);
   }, []);
   const secs = Math.max(0, Math.floor((now - started) / 1000));
-  const step = live ? "A escrever…" : STEPS[Math.min(STEPS.length - 1, Math.floor(secs / 4))];
+  const step = live ? "A escrever…" : STEPS[Math.min(STEPS.length - 1, Math.floor(secs / 3))];
   return (
-    <div className="flex items-start gap-2.5" aria-live="polite">
-      <AiAvatar size={32} mood={live ? "talking" : "thinking"} />
-      <div className="min-w-0 flex-1">
+    <div className="flex items-start gap-3" aria-live="polite">
+      <AiAvatar size={30} mood={live ? "talking" : "thinking"} />
+      <div className="min-w-0 flex-1 pt-1">
         {live ? (
-          <div className="card rounded-[22px] rounded-tl-md px-4 py-3">
+          <div className="text-[1.02rem] leading-relaxed">
             <Rich text={live} />
-            <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 animate-pulse rounded-full bg-leaf" aria-hidden />
+            <motion.span className="ml-0.5 inline-block size-2.5 translate-y-[-1px] rounded-full bg-leaf" animate={{ scale: [1, 0.6, 1], opacity: [1, 0.5, 1] }} transition={{ repeat: Infinity, duration: 0.9 }} aria-hidden />
           </div>
         ) : (
-          <div className="card flex w-fit items-center gap-3 rounded-[22px] rounded-tl-md px-4 py-3">
-            <span className="flex gap-1" aria-hidden>
-              {[0, 1, 2].map((i) => (
-                <motion.span key={i} className="size-2 rounded-full bg-forest" animate={{ opacity: [0.25, 1, 0.25] }} transition={{ repeat: Infinity, duration: 1, delay: i * 0.18 }} />
-              ))}
-            </span>
-            <span className="text-sm font-semibold text-muted">{step}</span>
-          </div>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={step}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className="shimmer w-fit pt-0.5 text-[0.98rem] font-semibold"
+            >
+              {step}
+            </motion.p>
+          </AnimatePresence>
         )}
-        <div className="mt-1 flex items-center gap-2 pl-1 text-xs text-muted">
-          <span className="tabular-nums">{secs}s</span>
-          <button type="button" onClick={onStop} className="flex items-center gap-1 rounded-full px-2 py-1 font-semibold hover:bg-white hover:text-ink">
+        <div className="mt-1.5 -ml-2 flex items-center gap-2 text-xs text-muted">
+          <button type="button" onClick={onStop} className="flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold hover:bg-white hover:text-ink">
             <Square className="size-3 fill-current" /> Parar
           </button>
+          {secs >= 3 && <span className="tabular-nums">{secs}s</span>}
         </div>
       </div>
     </div>
@@ -565,11 +571,12 @@ export function Assistant() {
   };
 
   /** Voice turn: fast synchronous reply (no background job), shared with the chat history. */
-  const askVoice = async (text: string): Promise<{ text: string; hasTools: boolean } | null> => {
+  const askVoice = async (text: string, onText?: (t: string) => void): Promise<{ text: string; hasTools: boolean } | null> => {
     const next = nextTurn(msgs, text);
     setMsgs(next);
     try {
-      const r = await api.voiceReply(next);
+      // streamed, so the call starts speaking the first sentence while the rest is still being written
+      const r = await api.aiStream(next, (t) => onText?.(t), true);
       const content = r.content as Block[];
       setMsgs((m) => [...m, { role: "assistant", content }]);
       const spoken = content
@@ -757,24 +764,35 @@ export function Assistant() {
         {loading && <p className="py-10 text-center text-sm text-muted">A abrir a conversa…</p>}
         {!loading && msgs.length === 0 && (
           <div className="flex flex-col items-center gap-4 px-2 pt-4 text-center">
-            <AiFace mood="happy" className="size-24 drop-shadow-[0_10px_24px_rgb(18_56_43/0.25)]" title="Assistente" />
+            <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 16 }}>
+              <AiFace mood="happy" className="size-24 drop-shadow-[0_10px_24px_rgb(18_56_43/0.25)]" title="Assistente" />
+            </motion.div>
             <div>
               <p className="text-xl font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
               <p className="mt-1 text-sm text-muted">Diga ou escreva o que gastou, recebeu ou quer saber. Eu registo nas carteiras depois de confirmar.</p>
             </div>
-            <div className="grid w-full gap-2 sm:grid-cols-2">
-              <button type="button" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} className="flex items-center gap-3 rounded-[20px] bg-forest p-3.5 text-left font-semibold text-white">
-                <Sun className="size-5 shrink-0 text-lime" /> Resumo do dia
-              </button>
+            <div className="flex w-full flex-wrap justify-center gap-2">
+              <motion.button whileTap={{ scale: 0.95 }} type="button" onClick={() => ask("Faz o resumo do dia de hoje para mim.")} className="flex items-center gap-2 rounded-full bg-forest px-4 py-2.5 text-sm font-semibold text-white">
+                <Sun className="size-4 text-lime" /> Resumo do dia
+              </motion.button>
               {voice.tts && (
-                <button type="button" onClick={() => setVoiceOpen(true)} className="flex items-center gap-3 rounded-[20px] bg-lime p-3.5 text-left font-semibold text-forest">
-                  <Phone className="size-5 shrink-0" /> Falar por chamada
-                </button>
+                <motion.button whileTap={{ scale: 0.95 }} type="button" onClick={() => setVoiceOpen(true)} className="flex items-center gap-2 rounded-full bg-lime px-4 py-2.5 text-sm font-semibold text-forest">
+                  <Phone className="size-4" /> Falar por chamada
+                </motion.button>
               )}
-              {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" onClick={() => ask(s)} className="rounded-[20px] bg-white p-3.5 text-left text-sm font-semibold shadow-sm transition hover:bg-lime-soft">
+              {SUGGESTIONS.map((s, i) => (
+                <motion.button
+                  key={s}
+                  type="button"
+                  onClick={() => ask(s)}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.15 + i * 0.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="rounded-full border border-line bg-white px-4 py-2.5 text-sm font-semibold transition-colors hover:border-forest/30 hover:bg-lime-soft"
+                >
                   {s}
-                </button>
+                </motion.button>
               ))}
             </div>
           </div>
@@ -836,7 +854,7 @@ export function Assistant() {
         <div ref={end} />
       </div>
 
-      <form onSubmit={submit} className="sticky bottom-28 z-10 rounded-[28px] bg-white p-2 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.3)] lg:bottom-4">
+      <form onSubmit={submit} className="sticky bottom-28 z-10 rounded-[30px] bg-white p-1.5 shadow-[0_10px_30px_-12px_rgb(15_26_21/0.3)] ring-1 ring-black/5 transition-shadow focus-within:shadow-[0_14px_40px_-12px_rgb(26_128_80/0.45)] focus-within:ring-leaf/30 lg:bottom-4">
         {dictating ? (
           <div className="flex items-center gap-2" aria-live="polite">
             <button type="button" onClick={dict.cancel} aria-label="Cancelar ditado" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-muted">
@@ -869,52 +887,59 @@ export function Assistant() {
           </div>
         ) : (
           <>
-            <textarea
-              ref={box}
-              rows={1}
-              className="block max-h-[168px] w-full resize-none bg-transparent px-3 pt-2 pb-1 font-medium outline-none placeholder:text-muted/80"
-              placeholder={busy ? "A responder…" : "Pergunte ou diga o que gastou…"}
-              value={input}
-              onChange={(e) => {
-                setInput(e.target.value);
-                stick.current = true;
-              }}
-              onKeyDown={onKey}
-              onFocus={() => {
-                stick.current = true;
-                // wait for the phone keyboard to open, then keep the latest messages visible
-                window.setTimeout(() => toBottom(), 300);
-              }}
-              disabled={loading}
-              maxLength={1800}
-              aria-label="Mensagem para o assistente"
-            />
-            <div className="flex items-center justify-between gap-2 pl-1">
-              <span className={`px-2 text-xs font-semibold ${tooLong ? "text-coral-dark" : "text-muted"}`}>
-                {words > MAX_WORDS * 0.8 ? `${words}/${MAX_WORDS} palavras${tooLong ? " — encurte" : ""}` : ""}
-              </span>
-              <div className="flex items-center gap-1.5">
-                {dict.supported && (
-                  <button type="button" onClick={dict.start} disabled={busy} aria-label="Ditar mensagem" title="Ditar" className="grid size-10 place-items-center rounded-full text-forest transition hover:bg-[#f0eee8] disabled:opacity-40">
-                    <Mic className="size-5" />
-                  </button>
-                )}
+            <div className="flex items-end gap-1">
+              <textarea
+                ref={box}
+                rows={1}
+                className="block max-h-[168px] min-w-0 flex-1 resize-none self-center bg-transparent py-2.5 pl-3 font-medium outline-none placeholder:text-muted/80"
+                placeholder={busy ? "A responder…" : "Escreve ou fala…"}
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  stick.current = true;
+                }}
+                onKeyDown={onKey}
+                onFocus={() => {
+                  stick.current = true;
+                  // wait for the phone keyboard to open, then keep the latest messages visible
+                  window.setTimeout(() => toBottom(), 300);
+                }}
+                disabled={loading}
+                maxLength={1800}
+                aria-label="Mensagem para o assistente"
+              />
+              {dict.supported && !input.trim() && !busy && (
+                <motion.button initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} type="button" onClick={dict.start} aria-label="Ditar mensagem" title="Ditar" className="grid size-11 shrink-0 place-items-center rounded-full text-forest transition hover:bg-[#f0eee8]">
+                  <Mic className="size-5" />
+                </motion.button>
+              )}
+              <AnimatePresence mode="popLayout" initial={false}>
                 {busy ? (
-                  <button type="button" onClick={stop} aria-label="Parar resposta" className="grid size-10 place-items-center rounded-full bg-ink text-white">
+                  <motion.button key="stop" initial={{ scale: 0.5, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.5 }} type="button" onClick={stop} aria-label="Parar resposta" className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-white">
                     <Square className="size-4 fill-current" />
-                  </button>
+                  </motion.button>
                 ) : (
-                  <button
+                  <motion.button
+                    key="send"
+                    initial={{ scale: 0.5 }}
+                    animate={{ scale: 1 }}
+                    exit={{ scale: 0.5 }}
+                    whileTap={{ scale: 0.88 }}
                     type="submit"
                     disabled={!input.trim() || tooLong || loading}
                     aria-label="Enviar"
-                    className="grid size-10 place-items-center rounded-full bg-forest text-lime transition disabled:bg-[#e6e4dd] disabled:text-muted"
+                    className="grid size-11 shrink-0 place-items-center rounded-full bg-forest text-lime transition-colors disabled:bg-[#ecebe5] disabled:text-muted"
                   >
                     <ArrowUp className="size-5" strokeWidth={2.6} />
-                  </button>
+                  </motion.button>
                 )}
-              </div>
+              </AnimatePresence>
             </div>
+            {words > MAX_WORDS * 0.8 && (
+              <p className={`px-4 pb-1 text-xs font-semibold ${tooLong ? "text-coral-dark" : "text-muted"}`}>
+                {words}/{MAX_WORDS} palavras{tooLong ? " — encurte" : ""}
+              </p>
+            )}
           </>
         )}
       </form>

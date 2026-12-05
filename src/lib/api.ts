@@ -97,14 +97,14 @@ export const api = {
     return res.blob();
   },
   /** Streams a chat reply: onText gets each new piece of text; resolves with the final blocks. */
-  aiStream: async (messages: unknown[], onText: (t: string) => void): Promise<{ content: unknown[] }> => {
+  aiStream: async (messages: unknown[], onText: (t: string) => void, voice = false): Promise<{ content: unknown[] }> => {
     const token = auth.get();
     let res: Response;
     try {
       res = await fetch("/api/ai/stream", {
         method: "POST",
         headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ messages }),
+        body: JSON.stringify({ messages, voice }),
       });
     } catch {
       throw new ApiError(0, "Sem ligação à internet. Verifique a rede e tente outra vez.");

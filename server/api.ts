@@ -332,8 +332,11 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (path === "/ai/stream" && req.method === "POST") {
       if (!ai.key) throw new HttpError(503, AI_OFF);
       let messages;
+      let voice = false;
       try {
-        messages = validateMessages(((await req.json().catch(() => ({}))) as { messages?: unknown }).messages);
+        const b = (await req.json().catch(() => ({}))) as { messages?: unknown; voice?: unknown };
+        voice = b.voice === true;
+        messages = validateMessages(b.messages);
       } catch (e) {
         throw new HttpError(400, (e as Error).message);
       }
@@ -344,7 +347,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
         async start(ctrl) {
           const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
           try {
-            const reply = await completeStream(cfg, db, messages, (t) => send({ t }));
+            const reply = await completeStream(cfg, db, messages, (t) => send({ t }), { voice });
             send({ done: reply });
           } catch (e) {
             send({ error: e instanceof AiError ? e.message : "O assistente não conseguiu responder. Tenta outra vez." });

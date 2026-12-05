@@ -100,7 +100,7 @@ export function VoiceMode({
 }: {
   onClose: () => void;
   /** sends the utterance and resolves with the assistant reply text + whether it left a proposal on screen */
-  ask: (text: string) => Promise<{ text: string; hasTools: boolean } | null>;
+  ask: (text: string, onText?: (t: string) => void) => Promise<{ text: string; hasTools: boolean } | null>;
   serverStt: boolean;
   onShowChat: () => void;
 }) {
@@ -235,15 +235,79 @@ export function VoiceMode({
     setHasTools(false);
     setError(null);
     setP("thinking");
-    const r = await ask(t);
+    // speak each sentence as soon as it is complete, while the rest of the reply is still coming
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    const queue: string[] = [];
+    let buf = "";
+    let shown = "";
+    let ended = false;
+    let wake: (() => void) | null = null;
+    const nudge = () => {
+      wake?.();
+      wake = null;
+    };
+    const tts = (x: string) => x.replace(/[*_#`•]/g, "").replace(/\s+/g, " ").trim();
+    const take = (final: boolean) => {
+      for (;;) {
+        const m = buf.match(/^([\s\S]*?[.!?…])\s+/);
+        if (!m || (m[1].length < 24 && !final)) break;
+        if (tts(m[1])) queue.push(tts(m[1]));
+        buf = buf.slice(m[0].length);
+      }
+      if (final && tts(buf)) {
+        queue.push(tts(buf));
+        buf = "";
+      }
+      nudge();
+    };
+    const player = (async () => {
+      let spoke = false;
+      const fetches = new Map<string, Promise<Blob | null>>();
+      const get = (x: string) => {
+        if (!fetches.has(x)) fetches.set(x, api.voiceSpeak(x, genderRef.current, ctrl.signal).catch(() => null));
+        return fetches.get(x)!;
+      };
+      for (;;) {
+        if (ctrl.signal.aborted) return false;
+        const next = queue.shift();
+        if (!next) {
+          if (ended) return true;
+          await new Promise<void>((r) => (wake = r));
+          continue;
+        }
+        if (queue[0]) void get(queue[0]);
+        const blob = await get(next);
+        if (ctrl.signal.aborted) return false;
+        if (!spoke) {
+          spoke = true;
+          setP("speaking");
+        }
+        if (blob) await playBlob(blob, ctrl.signal);
+        else setError("Não consegui gerar a voz desta frase.");
+      }
+    })();
+    const r = await ask(t, (piece) => {
+      buf += piece;
+      shown += piece;
+      setReply(shown);
+      take(false);
+    });
     if (!alive.current) return;
     if (!r) {
+      ended = true;
+      nudge();
       setP("idle");
       return;
     }
     setReply(r.text);
     setHasTools(r.hasTools);
-    const finished = await speakText(r.text);
+    // nothing was streamed (e.g. only a proposal card): say the short final text
+    if (!shown.trim()) buf = r.text;
+    take(true);
+    ended = true;
+    nudge();
+    const finished = await player;
     if (!alive.current) return;
     if (finished && canListen && !r.hasTools) listen(); // hands-free: keep the conversation going
     else setP("idle");

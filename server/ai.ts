@@ -540,20 +540,20 @@ export async function complete(cfg: AiConfig, db: Db, messages: ChatMessage[], o
  * Same as complete(), but streams: calls onText with each new piece of visible text as the
  * model writes it. Tool calls are assembled from their streamed fragments and returned at the end.
  */
-export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessage[], onText: (delta: string) => void): Promise<ModelReply> {
+export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessage[], onText: (delta: string) => void, opts: { voice?: boolean } = {}): Promise<ModelReply> {
   const g = guarded(messages);
   if (g) {
     onText(GUARD_REPLY);
     return g;
   }
-  const system = `${SYSTEM}\n\n<dados>\n${buildSnapshot(db)}\n</dados>`;
+  const system = `${SYSTEM}${opts.voice ? `\n\n${VOICE_RULES}` : ""}\n\n<dados>\n${buildSnapshot(db)}\n</dados>`;
   const res = await openrouter(cfg, "/chat/completions", {
     // simple messages go to the fast model with no thinking; only real analysis waits for reasoning
-    ...modelChoice(cfg, messages),
+    ...modelChoice(cfg, messages, opts.voice),
     messages: [{ role: "system", content: system }, ...toOpenAI(messages)],
     tools: TOOLS.map((t) => ({ type: "function", function: t })),
     tool_choice: "auto",
-    max_tokens: 4000,
+    max_tokens: opts.voice ? 400 : 4000,
     stream: true,
   });
   if (!res.body) throw new AiError("O assistente não conseguiu responder. Tenta outra vez.");
@@ -631,7 +631,7 @@ export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessag
     }
   }
   const content: Block[] = [];
-  const clean = cleanText(text, false);
+  const clean = cleanText(text, !!opts.voice);
   if (clean) content.push({ type: "text", text: clean });
   for (const c of calls) if (c && TOOLS.some((t) => t.name === c.name)) content.push({ type: "tool_use", id: c.id || crypto.randomUUID(), name: c.name, input: parseArgs(c.args) });
   if (!content.length) content.push({ type: "text", text: "Desculpa, não consegui responder. Podes repetir?" });
