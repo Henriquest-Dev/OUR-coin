@@ -7,7 +7,7 @@ import { addDays, addMonths, formatDate, formatMT, initials, monthOf, relativeDa
 import { dailyReportMessage, reminderMessage } from "../../shared/messages.ts";
 import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
-import { Avatar, IconBadge, LinkButton, Money, ProgressBar, SectionTitle } from "../components/ui.tsx";
+import { Avatar, IconBadge, LinkButton, Money, ProgressBar, SectionTitle, useCountUp } from "../components/ui.tsx";
 import { CashflowChart, Donut, TrendBars } from "../components/charts.tsx";
 import { AssistantIcon } from "../components/brand.tsx";
 import { ReminderRow } from "../components/whatsapp.tsx";
@@ -22,7 +22,8 @@ function greeting() {
 }
 
 /** "160 178,32 MT" with the cents smaller, like a banking balance. */
-function BigMoney({ cents, hidden }: { cents: number; hidden: boolean }) {
+function BigMoney({ cents: target, hidden }: { cents: number; hidden: boolean }) {
+  const cents = useCountUp(target);
   if (hidden) return <span className="tracking-widest">••••••</span>;
   const [int, dec] = formatMT(cents).replace(" MT", "").split(",");
   return (

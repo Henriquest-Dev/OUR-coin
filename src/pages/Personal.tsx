@@ -33,7 +33,7 @@ import { PanelSwitch } from "../components/Layout.tsx";
 import { ReminderRow } from "../components/whatsapp.tsx";
 import { InstallCard } from "../components/install.tsx";
 import { AssistantIcon } from "../components/brand.tsx";
-import { Avatar, Button, Empty, ProgressBar, SectionTitle } from "../components/ui.tsx";
+import { Avatar, Button, Empty, ProgressBar, SectionTitle, useCountUp } from "../components/ui.tsx";
 import { Donut } from "../components/charts.tsx";
 import { MonthPicker } from "./Money.tsx";
 
@@ -70,7 +70,8 @@ function greeting() {
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
-function Big({ cents, hidden }: { cents: number; hidden: boolean }) {
+function Big({ cents: target, hidden }: { cents: number; hidden: boolean }) {
+  const cents = useCountUp(target);
   if (hidden) return <span className="tracking-widest">••••••</span>;
   const neg = cents < 0;
   const [int, dec] = formatMT(Math.abs(cents)).replace(" MT", "").split(",");

@@ -1,3 +1,4 @@
+import { AiFace } from "./AiFace.tsx";
 import type { SVGProps } from "react";
 
 /**
@@ -30,16 +31,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
   );
 }
 
-/**
- * Assistant icon — a speech bubble holding a coin: "ask about your money".
- * Same API as the other app icons (size via className, currentColor).
- */
-export function AssistantIcon({ className = "", strokeWidth = 2 }: { className?: string; strokeWidth?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <path d="M4 6.5A3.5 3.5 0 0 1 7.5 3h9A3.5 3.5 0 0 1 20 6.5v6a3.5 3.5 0 0 1-3.5 3.5H11l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A3.5 3.5 0 0 1 4 12.5z" />
-      <circle cx="12" cy="9.5" r="3.1" />
-      <path d="M12 8.4v2.2" />
-    </svg>
-  );
+/** Assistant icon: the living face, drawn with currentColor so it fits the navigation. */
+export function AssistantIcon({ className = "" }: { className?: string; strokeWidth?: number }) {
+  return <AiFace variant="line" className={className} />;
 }

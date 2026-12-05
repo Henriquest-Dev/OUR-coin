@@ -1,14 +1,15 @@
 /*
  * Cards for what the assistant proposes in the personal-finance area. Nothing is saved until the
- * person taps Confirmar; the small selectors let them fix the wallet or field the model picked.
+ * person taps Confirmar, and every field can be changed right in the card (pencil) before that:
+ * the assistant suggests, the person decides.
  */
 import { useState, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Tags, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Briefcase, CalendarClock, Check, Pencil, Plus, Tags, Trash2, UserPlus, Wallet as WalletIcon, X } from "./fa.tsx";
 import { INCOME_KINDS, REPEATS, WALLET_KINDS, type IncomeKind, type ReminderRepeat, type TxnKind, type WalletKind } from "../../shared/types.ts";
-import { formatDate, formatMT, normalizePhone, today } from "../../shared/format.ts";
+import { formatDate, formatMT, formatPhone, normalizePhone, parseMT, today } from "../../shared/format.ts";
 import { walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
-import { useQuick } from "./forms.tsx";
 import { Button } from "./ui.tsx";
 import { CatIcon, ProviderMark } from "./icons.tsx";
 import { iconKey } from "../../shared/icons.ts";
@@ -27,16 +28,35 @@ const dayOf = (v: unknown) => {
   const n = Math.round(Number(v));
   return n >= 1 && n <= 31 ? n : undefined;
 };
+/** cents → "1250,5" for an input box */
+const mtText = (c: number) => (c ? String(c / 100).replace(".", ",") : "");
+const NEW = "__novo";
+
+/* ── small editable pieces ── */
+
+const box = "w-full min-w-0 rounded-xl border border-black/10 bg-white px-3 py-2 text-[0.95rem] outline-none focus-visible:ring-2 focus-visible:ring-forest disabled:opacity-60";
+const pill = "rounded-full border border-black/10 bg-white px-2.5 py-1 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-forest";
+
+function F({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <label className={`grid gap-1 ${wide ? "col-span-2" : ""}`}>
+      <span className="text-xs font-semibold text-muted">{label}</span>
+      {children}
+    </label>
+  );
+}
 
 function Shell({
   tone,
   icon,
   title,
   children,
+  edit,
   state,
   onConfirm,
   onDiscard,
-  onEdit,
+  editing,
+  setEditing,
   confirmLabel = "Confirmar",
   disabled,
 }: {
@@ -44,34 +64,48 @@ function Shell({
   icon: ReactNode;
   title: string;
   children: ReactNode;
+  /** the same proposal as fields the person can change */
+  edit?: ReactNode;
   state?: string;
   onConfirm: () => Promise<string>;
   onDiscard: () => void;
-  onEdit?: () => void;
+  editing: boolean;
+  setEditing: (v: boolean) => void;
   confirmLabel?: string;
   disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
-  const bg = {
-    lime: "bg-lime-soft",
-    coral: "bg-coral-soft",
-    leaf: "bg-leaf-soft",
-    sky: "bg-[#e8eefb]",
-  }[tone];
+  const bg = { lime: "bg-lime-soft", coral: "bg-coral-soft", leaf: "bg-leaf-soft", sky: "bg-[#e8eefb]" }[tone];
   const done = state?.startsWith("Confirmado");
   return (
-    <div className={`mt-3 rounded-[20px] p-3 ${bg}`}>
-      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold tracking-wide text-forest uppercase [&>svg]:size-4">
-        {icon} {title}
-      </p>
-      <div className="text-[0.95rem]">{children}</div>
+    <motion.div layout initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 320, damping: 28 }} className={`mt-3 overflow-hidden rounded-[20px] p-3 ${bg}`}>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-forest uppercase [&>svg]:size-4">
+          {icon} {title}
+        </p>
+        {!state && edit && (
+          <button
+            type="button"
+            onClick={() => setEditing(!editing)}
+            className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold transition ${editing ? "bg-forest text-white" : "bg-white/80 text-forest hover:bg-white"}`}
+            aria-pressed={editing}
+          >
+            {editing ? <Check className="size-3.5" /> : <Pencil className="size-3.5" />} {editing ? "Pronto" : "Editar"}
+          </button>
+        )}
+      </div>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={editing && !state ? "e" : "v"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }} className="text-[0.95rem]">
+          {editing && !state ? edit : children}
+        </motion.div>
+      </AnimatePresence>
       {state ? (
         <p className={`mt-2 flex items-center gap-1.5 text-sm font-semibold ${done ? "text-leaf-dark" : state.startsWith("Erro") ? "text-coral-dark" : "text-muted"}`}>
           {done ? <Check className="size-4" strokeWidth={3} /> : null}
-          {done ? "Feito" : state.startsWith("Descartado") ? "Descartado" : state.startsWith("Aberto") ? "Aberto no formulário" : state}
+          {done ? "Feito" : state.startsWith("Descartado") ? "Descartado" : state}
         </p>
       ) : (
-        <div className={`mt-2.5 grid gap-2 ${onEdit ? "grid-cols-[1fr_auto_auto]" : "grid-cols-2"}`}>
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
           <Button
             small
             disabled={busy || disabled}
@@ -86,40 +120,69 @@ function Shell({
           >
             <Check className="size-4" strokeWidth={3} /> {busy ? "A guardar…" : confirmLabel}
           </Button>
-          {onEdit && (
-            <Button small tone="white" onClick={onEdit} aria-label="Editar antes de guardar">
-              <Pencil className="size-4" />
-            </Button>
-          )}
-          <Button small tone="white" onClick={onDiscard} aria-label="Descartar">
-            <X className="size-4" strokeWidth={3} /> {onEdit ? "" : "Descartar"}
+          <Button small tone="white" onClick={onDiscard}>
+            <X className="size-4" strokeWidth={3} /> Descartar
           </Button>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
 
-const pill = "rounded-full border border-black/10 bg-white px-2.5 py-1 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-forest";
-
 export function PersonalToolCard({ name, input: i, state, mark }: { name: string; input: Input; state?: string; mark: (outcome: string) => void }) {
   const { db, pf, mutate } = useData();
-  const quick = useQuick();
+  const [editing, setEditing] = useState(false);
+  const [changed, setChanged] = useState(false);
   const wallets = walletViews(db, pf.today.slice(0, 7)).filter((v) => !v.wallet.archived);
   const walletOk = (id: unknown) => (wallets.some((w) => w.wallet.id === id) ? String(id) : "");
   const catOk = (id: unknown) => (db.categories.some((c) => c.id === id) ? String(id) : "");
   const personOk = (id: unknown) => (db.people.some((p) => p.id === id) ? String(id) : "");
 
-  // editable bits of a movement
-  const kind: TxnKind = (["despesa", "receita", "transferencia"] as const).includes(i.kind as TxnKind) ? (i.kind as TxnKind) : "despesa";
-  const [walletId, setWalletId] = useState(() => walletOk(i.wallet_id) || wallets[0]?.wallet.id || "");
-  const [toWalletId, setToWalletId] = useState(() => walletOk(i.to_wallet_id) || wallets.find((w) => w.wallet.id !== walletId)?.wallet.id || "");
-  const [categoryId, setCategoryId] = useState(() => catOk(i.category_id));
+  // every field the assistant filled, kept as text so the person can change it
+  const [f, setF] = useState(() => {
+    const kind: TxnKind = (["despesa", "receita", "transferencia"] as const).includes(i.kind as TxnKind) ? (i.kind as TxnKind) : "despesa";
+    const walletId = walletOk(i.wallet_id) || wallets[0]?.wallet.id || "";
+    const txDate = isoDate(i.date) > today() ? today() : isoDate(i.date);
+    const remDate = isoDate(i.date) < today() ? today() : isoDate(i.date);
+    return {
+      kind,
+      amount: mtText(name === "propose_wallet" ? Math.round(Number(i.balance_mt) * 100) || 0 : Math.max(0, Math.round(Number(i.amount_mt) * 100) || 0)),
+      walletId: name === "propose_transaction" ? walletId : walletOk(i.wallet_id),
+      toWalletId: walletOk(i.to_wallet_id) || wallets.find((w) => w.wallet.id !== walletId)?.wallet.id || "",
+      categoryId: catOk(i.category_id),
+      newCategory: "",
+      personId: personOk(i.person_id),
+      note: str(i.note),
+      date: name === "propose_reminder" ? remDate : txDate,
+      name: str(i.name).slice(0, 80),
+      day: String(dayOf(i.day) ?? (name === "propose_fixed_bill" ? 1 : "")),
+      phone: str(i.phone) ? formatPhone(normalizePhone(str(i.phone))) : "",
+      relation: str(i.relation).slice(0, 40),
+      title: str(i.title).slice(0, 120),
+      time: /^\d{2}:\d{2}$/.test(str(i.time)) ? str(i.time) : "",
+      repeat: (str(i.repeat) in REPEATS ? str(i.repeat) : "nunca") as ReminderRepeat,
+      message: str(i.message).slice(0, 2000),
+      incomeKind: (str(i.kind) in INCOME_KINDS ? str(i.kind) : "outro") as IncomeKind,
+    };
+  });
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
+    setChanged(true);
+    setF((x) => ({ ...x, [k]: v }));
+  };
+  const txt = (k: "amount" | "note" | "name" | "day" | "phone" | "relation" | "title" | "message" | "newCategory" | "date" | "time") => ({
+    value: f[k],
+    onChange: (e: { target: { value: string } }) => set(k, e.target.value),
+  });
+  const cents = parseMT(f.amount) ?? 0;
+  const day = dayOf(f.day);
+  const ph = f.phone ? normalizePhone(f.phone) : "";
+  const phoneOk = !ph || ph.length >= 9;
+  const by = () => (changed ? " (ajustado pelo dono)" : "");
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
-      mark(`Confirmado: ${ok}`);
+      mark(`Confirmado: ${ok}${by()}`);
       return ok;
     } catch (e) {
       mark(`Erro ao guardar: ${(e as Error).message}`);
@@ -128,67 +191,121 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   };
   const discard = () => mark("Descartado pelo dono.");
   const walletName = (id: string) => db.wallets.find((w) => w.id === id)?.name ?? "—";
+  const shell = { state, onDiscard: discard, editing, setEditing };
+
+  const walletSelect = (k: "walletId" | "toWalletId", opts: { none?: string; exclude?: string } = {}) => (
+    <select className={box} value={f[k]} onChange={(e) => set(k, e.target.value)}>
+      {opts.none !== undefined && <option value="">{opts.none}</option>}
+      {wallets
+        .filter((w) => w.wallet.id !== opts.exclude)
+        .map((w) => (
+          <option key={w.wallet.id} value={w.wallet.id}>
+            {w.wallet.name} ({formatMT(w.balance, { compact: true })})
+          </option>
+        ))}
+    </select>
+  );
+  /** field picker that also lets the person write a new one */
+  const categorySelect = (kind: "despesa" | "receita", cls = box) => (
+    <>
+      <select className={cls} value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)} aria-label="Campo">
+        <option value="">Sem campo</option>
+        {db.categories
+          .filter((c) => c.kind === kind)
+          .map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        <option value={NEW}>+ Novo campo…</option>
+      </select>
+      {f.categoryId === NEW && <input className={box} {...txt("newCategory")} placeholder="Nome do novo campo" autoFocus maxLength={40} />}
+    </>
+  );
+  /** creates the field the person wrote, if any, and returns its id */
+  const resolveCategory = async (kind: "despesa" | "receita") => {
+    if (f.categoryId !== NEW) return f.categoryId || undefined;
+    const nm = f.newCategory.trim();
+    if (!nm) return undefined;
+    const existing = db.categories.find((c) => c.kind === kind && c.name.toLowerCase() === nm.toLowerCase());
+    return existing?.id ?? (await mutate("category.upsert", { name: nm, kind, icon: iconKey(undefined, nm, kind) }));
+  };
+  const catLabel = () => (f.categoryId === NEW ? f.newCategory.trim() : db.categories.find((c) => c.id === f.categoryId)?.name);
 
   if (name === "propose_transaction") {
-    const amount = toCents(i.amount_mt);
-    const date = isoDate(i.date) > today() ? today() : isoDate(i.date);
-    const personId = personOk(i.person_id);
-    const note = str(i.note);
+    const kind = f.kind;
     const icon = kind === "receita" ? <ArrowDownLeft /> : kind === "transferencia" ? <ArrowLeftRight /> : <ArrowUpRight />;
-    const cats = db.categories.filter((c) => c.kind === (kind === "receita" ? "receita" : "despesa"));
     const noWallets = wallets.length === 0;
+    const catKind = kind === "receita" ? "receita" : "despesa";
     return (
       <Shell
+        {...shell}
         tone={kind === "receita" ? "leaf" : kind === "transferencia" ? "sky" : "coral"}
         icon={icon}
         title={kind === "receita" ? "Registar receita?" : kind === "transferencia" ? "Transferir entre carteiras?" : "Registar despesa?"}
-        state={state}
-        disabled={noWallets || !amount || (kind === "transferencia" && (!toWalletId || toWalletId === walletId))}
-        onDiscard={discard}
-        onEdit={() => {
-          mark("Aberto no formulário para o dono ajustar.");
-          quick.open("txn", {
-            txnPreset: {
-              kind,
-              amount,
-              walletId,
-              toWalletId: kind === "transferencia" ? toWalletId : undefined,
-              categoryId: categoryId || undefined,
-              personId: personId || undefined,
-              note,
-              date,
-            },
-          });
-        }}
+        disabled={noWallets || !cents || f.date > today() || (kind === "transferencia" && (!f.toWalletId || f.toWalletId === f.walletId))}
+        edit={
+          <div className="grid grid-cols-2 gap-2">
+            <F label="Tipo" wide>
+              <div className="flex gap-1.5">
+                {(["despesa", "receita", "transferencia"] as const).map((k) => (
+                  <button key={k} type="button" onClick={() => set("kind", k)} className={`flex-1 rounded-full py-1.5 text-sm font-semibold transition ${kind === k ? "bg-forest text-white" : "bg-white text-ink"}`}>
+                    {k === "despesa" ? "Despesa" : k === "receita" ? "Receita" : "Transferência"}
+                  </button>
+                ))}
+              </div>
+            </F>
+            <F label="Valor (MT)">
+              <input className={box} {...txt("amount")} inputMode="decimal" />
+            </F>
+            <F label="Data">
+              <input className={box} type="date" max={today()} {...txt("date")} />
+            </F>
+            <F label={kind === "receita" ? "Entra em" : "Sai de"}>{walletSelect("walletId")}</F>
+            {kind === "transferencia" ? <F label="Para">{walletSelect("toWalletId", { exclude: f.walletId })}</F> : <F label="Campo">{categorySelect(catKind)}</F>}
+            <F label="Descrição" wide>
+              <input className={box} {...txt("note")} placeholder="Opcional" maxLength={200} />
+            </F>
+            <F label="Pessoa" wide>
+              <select className={box} value={f.personId} onChange={(e) => set("personId", e.target.value)}>
+                <option value="">Ninguém</option>
+                {db.people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </F>
+          </div>
+        }
         onConfirm={() =>
-          run(
-            () =>
-              mutate(
-                "txn.upsert",
-                {
-                  kind,
-                  amount,
-                  date,
-                  walletId,
-                  toWalletId: kind === "transferencia" ? toWalletId : undefined,
-                  categoryId: kind === "transferencia" ? undefined : categoryId || undefined,
-                  personId: personId || undefined,
-                  note: note || undefined,
-                },
-                kind === "receita" ? "Receita registada ✓" : kind === "transferencia" ? "Transferência feita ✓" : "Despesa registada ✓",
-              ),
-            `${kind} de ${formatMT(amount)} na carteira ${walletName(walletId)}.`,
-          )
+          run(async () => {
+            const categoryId = kind === "transferencia" ? undefined : await resolveCategory(catKind);
+            await mutate(
+              "txn.upsert",
+              {
+                kind,
+                amount: cents,
+                date: f.date,
+                walletId: f.walletId,
+                toWalletId: kind === "transferencia" ? f.toWalletId : undefined,
+                categoryId,
+                personId: f.personId || undefined,
+                note: f.note || undefined,
+              },
+              kind === "receita" ? "Receita registada" : kind === "transferencia" ? "Transferência feita" : "Despesa registada",
+            );
+          }, `${kind} de ${formatMT(cents)} na carteira ${walletName(f.walletId)}.`)
         }
       >
-        <p className="text-xl font-bold tabular-nums">{formatMT(amount)}</p>
-        <p className="text-sm text-muted">{[note, personId ? db.people.find((p) => p.id === personId)?.name : "", formatDate(date)].filter(Boolean).join(" · ")}</p>
+        <p className="text-xl font-bold tabular-nums">{formatMT(cents)}</p>
+        <p className="text-sm text-muted">{[f.note, f.personId ? db.people.find((p) => p.id === f.personId)?.name : "", formatDate(f.date)].filter(Boolean).join(" · ")}</p>
         {noWallets ? (
           <p className="mt-2 text-sm font-semibold text-coral-dark">Primeiro crie as carteiras (no Início).</p>
         ) : (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
             <span className="text-muted">{kind === "receita" ? "Entra em" : "Sai de"}</span>
-            <select className={pill} value={walletId} onChange={(e) => setWalletId(e.target.value)} aria-label="Carteira" disabled={!!state}>
+            <select className={pill} value={f.walletId} onChange={(e) => set("walletId", e.target.value)} aria-label="Carteira" disabled={!!state}>
               {wallets.map((w) => (
                 <option key={w.wallet.id} value={w.wallet.id}>
                   {w.wallet.name} ({formatMT(w.balance, { compact: true })})
@@ -198,9 +315,9 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
             {kind === "transferencia" ? (
               <>
                 <span className="text-muted">para</span>
-                <select className={pill} value={toWalletId} onChange={(e) => setToWalletId(e.target.value)} aria-label="Carteira de destino" disabled={!!state}>
+                <select className={pill} value={f.toWalletId} onChange={(e) => set("toWalletId", e.target.value)} aria-label="Carteira de destino" disabled={!!state}>
                   {wallets
-                    .filter((w) => w.wallet.id !== walletId)
+                    .filter((w) => w.wallet.id !== f.walletId)
                     .map((w) => (
                       <option key={w.wallet.id} value={w.wallet.id}>
                         {w.wallet.name}
@@ -208,15 +325,10 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
                     ))}
                 </select>
               </>
+            ) : f.categoryId === NEW ? (
+              <span className="rounded-full bg-white px-2.5 py-1 font-semibold">{catLabel() || "Novo campo"}</span>
             ) : (
-              <select className={pill} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Campo" disabled={!!state}>
-                <option value="">Sem campo</option>
-                {cats.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              categorySelect(catKind, pill)
             )}
           </div>
         )}
@@ -225,88 +337,33 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   }
 
   if (name === "propose_categories") {
-    const items = (Array.isArray(i.items) ? (i.items as Input[]) : [])
-      .map((x) => ({
-        name: str(x.name).slice(0, 40),
-        kind: x.kind === "receita" ? ("receita" as const) : ("despesa" as const),
-        budget: toCents(x.monthly_limit_mt),
-        icon: iconKey(str(x.icon) || undefined, str(x.name), x.kind === "receita" ? "receita" : "despesa"),
-      }))
-      .filter((x) => x.name)
-      .slice(0, 20);
-    return (
-      <Shell
-        tone="lime"
-        icon={<Tags />}
-        title={items.length === 1 ? "Criar campo?" : `Criar ${items.length} campos?`}
-        state={state}
-        disabled={!items.length}
-        onDiscard={discard}
-        confirmLabel={items.length > 1 ? "Criar todos" : "Criar"}
-        onConfirm={() =>
-          run(
-            async () => {
-              for (const c of items) {
-                const existing = db.categories.find((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.toLowerCase());
-                await mutate("category.upsert", {
-                  id: existing?.id,
-                  name: c.name,
-                  kind: c.kind,
-                  budget: c.budget || existing?.budget,
-                  icon: c.icon,
-                });
-              }
-            },
-            `${items.length} campo(s) criados/atualizados: ${items.map((c) => c.name).join(", ")}.`,
-          )
-        }
-      >
-        <ul className="flex flex-wrap gap-1.5">
-          {items.map((c) => {
-            const exists = db.categories.some((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.toLowerCase());
-            return (
-              <li key={c.name} className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-semibold">
-                <CatIcon category={c} className="size-4 text-forest" /> {c.name}
-                {c.budget ? <span className="font-normal text-muted"> · limite {formatMT(c.budget, { compact: true })}</span> : null}
-                {exists ? <span className="font-normal text-muted"> · já existe</span> : null}
-              </li>
-            );
-          })}
-        </ul>
-      </Shell>
-    );
+    return <CategoriesCard input={i} state={state} mark={mark} />;
   }
 
   if (name === "propose_wallet") {
     const prov = providerById(str(i.provider)) ?? PROVIDERS.find((p) => p.id === str(i.kind));
     const kindW = (prov?.kind ?? (str(i.kind) in WALLET_KINDS ? str(i.kind) : "outro")) as WalletKind;
-    const balance = Math.round(Number(i.balance_mt) * 100) || 0;
-    const nm = str(i.name).slice(0, 40) || prov?.name || WALLET_KINDS[kindW];
+    const nm = f.name.slice(0, 40) || prov?.name || WALLET_KINDS[kindW];
+    const balance = (f.amount.trim().startsWith("-") ? -1 : 1) * (parseMT(f.amount.replace("-", "")) ?? 0);
     return (
       <Shell
+        {...shell}
         tone="lime"
         icon={<WalletIcon />}
         title="Criar carteira?"
-        state={state}
-        onDiscard={discard}
-        onEdit={() => {
-          mark("Aberto no formulário para o dono ajustar.");
-          quick.open("wallet");
-        }}
+        edit={
+          <div className="grid grid-cols-2 gap-2">
+            <F label="Nome">
+              <input className={box} {...txt("name")} placeholder={prov?.name ?? "Nome"} maxLength={40} />
+            </F>
+            <F label="Saldo de hoje (MT)">
+              <input className={box} {...txt("amount")} inputMode="decimal" />
+            </F>
+          </div>
+        }
         onConfirm={() =>
           run(
-            () =>
-              mutate(
-                "wallet.upsert",
-                {
-                  name: nm,
-                  kind: kindW,
-                  provider: prov?.id,
-                  color: prov?.color,
-                  initialBalance: balance,
-                },
-                "Carteira criada ✓",
-              ),
+            () => mutate("wallet.upsert", { name: nm, kind: kindW, provider: prov?.id, color: prov?.color, initialBalance: balance }, "Carteira criada"),
             `carteira ${nm} criada com ${formatMT(balance)}.`,
           )
         }
@@ -325,170 +382,302 @@ export function PersonalToolCard({ name, input: i, state, mark }: { name: string
   }
 
   if (name === "propose_fixed_bill") {
-    const amount = toCents(i.amount_mt);
-    const day = dayOf(i.day) ?? 1;
-    const nm = str(i.name).slice(0, 60);
-    const cat = catOk(i.category_id);
-    const wal = walletOk(i.wallet_id);
+    const nm = f.name.slice(0, 60);
     return (
       <Shell
+        {...shell}
         tone="coral"
         icon={<CalendarClock />}
         title="Criar despesa fixa?"
-        state={state}
-        disabled={!nm || !amount}
-        onDiscard={discard}
+        disabled={!nm || !cents || !day}
+        edit={
+          <div className="grid grid-cols-2 gap-2">
+            <F label="O que é" wide>
+              <input className={box} {...txt("name")} maxLength={60} />
+            </F>
+            <F label="Valor por mês (MT)">
+              <input className={box} {...txt("amount")} inputMode="decimal" />
+            </F>
+            <F label="Dia do mês">
+              <input className={box} {...txt("day")} inputMode="numeric" maxLength={2} />
+            </F>
+            <F label="Campo">{categorySelect("despesa")}</F>
+            <F label="Paga com">{walletSelect("walletId", { none: "Na altura" })}</F>
+          </div>
+        }
         onConfirm={() =>
-          run(
-            () =>
-              mutate(
-                "bill.upsert",
-                {
-                  name: nm,
-                  amount,
-                  day,
-                  categoryId: cat || undefined,
-                  walletId: wal || undefined,
-                  active: true,
-                },
-                "Despesa fixa criada ✓",
-              ),
-            `despesa fixa ${nm} de ${formatMT(amount)} no dia ${day}.`,
-          )
+          run(async () => {
+            const categoryId = await resolveCategory("despesa");
+            await mutate("bill.upsert", { name: nm, amount: cents, day: day ?? 1, categoryId, walletId: f.walletId || undefined, active: true }, "Despesa fixa criada");
+          }, `despesa fixa ${nm} de ${formatMT(cents)} no dia ${day}.`)
         }
       >
         <p className="font-bold">
-          {nm} · <span className="tabular-nums">{formatMT(amount)}</span>
+          {nm} · <span className="tabular-nums">{formatMT(cents)}</span>
         </p>
         <p className="text-sm text-muted">
-          Todos os meses, dia {day}
-          {cat ? ` · ${db.categories.find((c) => c.id === cat)?.name}` : ""}
-          {wal ? ` · paga com ${walletName(wal)}` : ""}
+          Todos os meses, dia {day ?? "?"}
+          {catLabel() ? ` · ${catLabel()}` : ""}
+          {f.walletId ? ` · paga com ${walletName(f.walletId)}` : ""}
         </p>
       </Shell>
     );
   }
 
   if (name === "propose_income") {
-    const k = (str(i.kind) in INCOME_KINDS ? str(i.kind) : "outro") as IncomeKind;
-    const amount = Math.max(0, Math.round(Number(i.amount_mt) * 100) || 0);
-    const day = dayOf(i.day);
-    const nm = str(i.name).slice(0, 60) || INCOME_KINDS[k];
-    const wal = walletOk(i.wallet_id);
+    const k = f.incomeKind;
+    const nm = f.name.slice(0, 60) || INCOME_KINDS[k];
     return (
       <Shell
+        {...shell}
         tone="leaf"
         icon={<Briefcase />}
         title={`Registar ${INCOME_KINDS[k].toLowerCase()}?`}
-        state={state}
-        onDiscard={discard}
+        disabled={!!f.day && !day}
+        edit={
+          <div className="grid grid-cols-2 gap-2">
+            <F label="Tipo">
+              <select className={box} value={k} onChange={(e) => set("incomeKind", e.target.value as IncomeKind)}>
+                {Object.entries(INCOME_KINDS).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </F>
+            <F label="Nome">
+              <input className={box} {...txt("name")} placeholder={INCOME_KINDS[k]} maxLength={60} />
+            </F>
+            <F label="Valor (MT)">
+              <input className={box} {...txt("amount")} inputMode="decimal" placeholder="Variável" />
+            </F>
+            <F label="Dia do mês">
+              <input className={box} {...txt("day")} inputMode="numeric" maxLength={2} placeholder="Sem dia certo" />
+            </F>
+            <F label="Entra na carteira" wide>
+              {walletSelect("walletId", { none: "Na altura" })}
+            </F>
+          </div>
+        }
         onConfirm={() =>
           run(
-            () =>
-              mutate(
-                "income.upsert",
-                {
-                  name: nm,
-                  kind: k,
-                  amount,
-                  day,
-                  walletId: wal || undefined,
-                  active: true,
-                },
-                "Rendimento guardado ✓",
-              ),
+            () => mutate("income.upsert", { name: nm, kind: k, amount: cents, day, walletId: f.walletId || undefined, active: true }, "Rendimento guardado"),
             `${INCOME_KINDS[k]} ${nm} guardado.`,
           )
         }
       >
         <p className="font-bold">
-          {nm} · <span className="tabular-nums">{amount ? formatMT(amount) : "valor variável"}</span>
+          {nm} · <span className="tabular-nums">{cents ? formatMT(cents) : "valor variável"}</span>
         </p>
         <p className="text-sm text-muted">
           {day ? `Entra no dia ${day}` : "Sem dia certo"}
-          {wal ? ` · em ${walletName(wal)}` : ""}
+          {f.walletId ? ` · em ${walletName(f.walletId)}` : ""}
         </p>
       </Shell>
     );
   }
 
   if (name === "propose_person") {
-    const nm = str(i.name).slice(0, 80);
-    const ph = str(i.phone) ? normalizePhone(str(i.phone)) : "";
-    const rel = str(i.relation).slice(0, 40);
+    const nm = f.name.trim();
     return (
       <Shell
+        {...shell}
         tone="lime"
         icon={<UserPlus />}
         title="Adicionar pessoa?"
-        state={state}
-        disabled={!nm}
-        onDiscard={discard}
+        disabled={!nm || !phoneOk}
+        edit={
+          <div className="grid grid-cols-2 gap-2">
+            <F label="Nome" wide>
+              <input className={box} {...txt("name")} maxLength={80} />
+            </F>
+            <F label="WhatsApp / telefone">
+              <input className={box} {...txt("phone")} inputMode="tel" placeholder="84 123 4567" />
+            </F>
+            <F label="Relação">
+              <input className={box} {...txt("relation")} placeholder="Família, patrão…" maxLength={40} list="oc-relations" />
+              <datalist id="oc-relations">
+                {["Família", "Amigo", "Patrão", "Cliente", "Fornecedor", "Senhorio", "Empregado"].map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+            </F>
+          </div>
+        }
         onConfirm={() =>
           run(
-            () =>
-              mutate(
-                "person.upsert",
-                {
-                  name: nm,
-                  phone: ph.length >= 9 ? ph : undefined,
-                  relation: rel || undefined,
-                },
-                "Pessoa adicionada ✓",
-              ),
+            () => mutate("person.upsert", { name: nm, phone: ph.length >= 9 ? ph : undefined, relation: f.relation.trim() || undefined }, "Pessoa adicionada"),
             `pessoa ${nm} adicionada.`,
           )
         }
       >
         <p className="font-bold">{nm}</p>
-        <p className="text-sm text-muted">{[rel, ph ? `+${ph}` : ""].filter(Boolean).join(" · ") || "Sem telefone"}</p>
+        <p className="text-sm text-muted">{[f.relation, ph ? `+${ph}` : ""].filter(Boolean).join(" · ") || "Sem telefone"}</p>
       </Shell>
     );
   }
 
   if (name === "propose_reminder") {
-    const title = str(i.title).slice(0, 120);
-    const date = isoDate(i.date) < today() ? today() : isoDate(i.date);
-    const time = /^\d{2}:\d{2}$/.test(str(i.time)) ? str(i.time) : undefined;
-    const repeat = (str(i.repeat) in REPEATS ? str(i.repeat) : "nunca") as ReminderRepeat;
-    const message = str(i.message).slice(0, 2000);
-    const ph = str(i.phone) ? normalizePhone(str(i.phone)) : "";
+    const title = f.title.trim();
     return (
       <Shell
+        {...shell}
         tone="sky"
         icon={<Bell />}
         title="Criar lembrete?"
-        state={state}
-        disabled={!title}
-        onDiscard={discard}
+        disabled={!title || !phoneOk || f.date < today()}
+        edit={
+          <div className="grid grid-cols-2 gap-2">
+            <F label="Título" wide>
+              <input className={box} {...txt("title")} maxLength={120} />
+            </F>
+            <F label="Data">
+              <input className={box} type="date" min={today()} {...txt("date")} />
+            </F>
+            <F label="Hora">
+              <input className={box} type="time" {...txt("time")} />
+            </F>
+            <F label="Repetir">
+              <select className={box} value={f.repeat} onChange={(e) => set("repeat", e.target.value as ReminderRepeat)}>
+                {Object.entries(REPEATS).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </F>
+            <F label="WhatsApp de quem recebe">
+              <input className={box} {...txt("phone")} inputMode="tel" placeholder="O meu" />
+            </F>
+            <F label="Mensagem" wide>
+              <textarea className={`${box} min-h-20`} {...txt("message")} maxLength={2000} placeholder="Opcional: texto que vai no WhatsApp" />
+            </F>
+          </div>
+        }
         onConfirm={() =>
           run(
             () =>
               mutate(
                 "reminder.upsert",
-                {
-                  title,
-                  date,
-                  time,
-                  repeat,
-                  message,
-                  phone: ph.length >= 9 ? ph : undefined,
-                },
-                "Lembrete criado ✓",
+                { title, date: f.date, time: f.time || undefined, repeat: f.repeat, message: f.message.trim(), phone: ph.length >= 9 ? ph : undefined },
+                "Lembrete criado",
               ),
-            `lembrete "${title}" para ${formatDate(date)}.`,
+            `lembrete "${title}" para ${formatDate(f.date)}.`,
           )
         }
       >
         <p className="font-bold">{title}</p>
         <p className="text-sm text-muted">
-          {formatDate(date)}
-          {time ? ` às ${time}` : ""} · {REPEATS[repeat]}
+          {formatDate(f.date)}
+          {f.time ? ` às ${f.time}` : ""} · {REPEATS[f.repeat]}
           {ph ? ` · WhatsApp +${ph}` : ""}
         </p>
-        {message && <p className="mt-1.5 line-clamp-3 rounded-xl bg-white p-2 text-sm">{message}</p>}
+        {f.message && <p className="mt-1.5 line-clamp-3 rounded-xl bg-white p-2 text-sm">{f.message}</p>}
       </Shell>
     );
   }
   return null;
+}
+
+/** Several fields at once: each can be renamed, given a monthly limit, removed, and more can be added. */
+function CategoriesCard({ input: i, state, mark }: { input: Input; state?: string; mark: (outcome: string) => void }) {
+  const { db, mutate } = useData();
+  const [editing, setEditing] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const [items, setItems] = useState(() =>
+    (Array.isArray(i.items) ? (i.items as Input[]) : [])
+      .map((x, n) => ({
+        key: n,
+        name: str(x.name).slice(0, 40),
+        kind: x.kind === "receita" ? ("receita" as const) : ("despesa" as const),
+        budget: mtText(toCents(x.monthly_limit_mt)),
+        icon: str(x.icon) || undefined,
+      }))
+      .filter((x) => x.name)
+      .slice(0, 20),
+  );
+  const upd = (key: number, patch: Partial<(typeof items)[number]>) => {
+    setChanged(true);
+    setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  };
+  const valid = items.filter((x) => x.name.trim());
+  const withIcon = (c: (typeof items)[number]) => ({ ...c, icon: iconKey(c.icon, c.name, c.kind) });
+
+  return (
+    <Shell
+      tone="lime"
+      icon={<Tags />}
+      title={valid.length === 1 ? "Criar campo?" : `Criar ${valid.length} campos?`}
+      state={state}
+      editing={editing}
+      setEditing={setEditing}
+      disabled={!valid.length}
+      onDiscard={() => mark("Descartado pelo dono.")}
+      confirmLabel={valid.length > 1 ? "Criar todos" : "Criar"}
+      edit={
+        <div className="grid gap-2">
+          <AnimatePresence initial={false}>
+            {items.map((c) => (
+              <motion.div key={c.key} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="flex items-center gap-1.5">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-forest">
+                  <CatIcon category={withIcon(c)} className="size-4" />
+                </span>
+                <input className={`${box} min-w-0 flex-1`} value={c.name} onChange={(e) => upd(c.key, { name: e.target.value.slice(0, 40), icon: undefined })} aria-label="Nome do campo" />
+                <input className={`${box} w-24`} value={c.budget} onChange={(e) => upd(c.key, { budget: e.target.value })} inputMode="decimal" placeholder="Limite" aria-label="Limite por mês" />
+                <button
+                  type="button"
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-coral-dark"
+                  aria-label={`Tirar ${c.name}`}
+                  onClick={() => {
+                    setChanged(true);
+                    setItems((xs) => xs.filter((x) => x.key !== c.key));
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            onClick={() => {
+              setChanged(true);
+              setItems((xs) => [...xs, { key: Date.now(), name: "", kind: xs[0]?.kind ?? "despesa", budget: "", icon: undefined }]);
+            }}
+            className="flex items-center justify-center gap-1.5 rounded-full border-2 border-dashed border-forest/25 py-2 text-sm font-semibold text-forest"
+          >
+            <Plus className="size-4" /> Mais um campo
+          </button>
+        </div>
+      }
+      onConfirm={async () => {
+        try {
+          for (const c of valid.map(withIcon)) {
+            const existing = db.categories.find((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.trim().toLowerCase());
+            await mutate("category.upsert", { id: existing?.id, name: c.name.trim(), kind: c.kind, budget: parseMT(c.budget) || existing?.budget, icon: c.icon });
+          }
+          const ok = `${valid.length} campo(s) criados/atualizados: ${valid.map((c) => c.name.trim()).join(", ")}.`;
+          mark(`Confirmado: ${ok}${changed ? " (ajustado pelo dono)" : ""}`);
+          return ok;
+        } catch (e) {
+          mark(`Erro ao guardar: ${(e as Error).message}`);
+          return "";
+        }
+      }}
+    >
+      <ul className="flex flex-wrap gap-1.5">
+        {valid.map((c) => {
+          const exists = db.categories.some((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.trim().toLowerCase());
+          const b = parseMT(c.budget);
+          return (
+            <li key={c.key} className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-semibold">
+              <CatIcon category={withIcon(c)} className="size-4 text-forest" /> {c.name}
+              {b ? <span className="font-normal text-muted"> · limite {formatMT(b, { compact: true })}</span> : null}
+              {exists ? <span className="font-normal text-muted"> · já existe</span> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </Shell>
+  );
 }

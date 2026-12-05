@@ -9,6 +9,7 @@ import { isLendingPath } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
 import { auth } from "../lib/api.ts";
 import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
+import { DropPage } from "./DropPage.tsx";
 export { BrandMark };
 
 type NavItem = { to: string; label: string; icon: typeof Home | typeof AssistantIcon; end?: boolean; ai?: boolean };
@@ -213,13 +214,14 @@ export function Layout() {
                   key={n.to}
                   to={n.to}
                   end={n.end}
-                  className={({ isActive }) => `flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition ${isActive ? "bg-forest text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
+                  className={({ isActive }) => `relative flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition-colors ${isActive ? "text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
                 >
                   {({ isActive }) => (
                     <>
-                      <n.icon className={`size-[1.15rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
-                      <span className="flex-1">{n.label}</span>
-                      {n.to === "/lembretes" && dueCount > 0 && <span className={`grid min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${isActive ? "bg-lime text-forest" : "bg-coral text-white"}`}>{dueCount}</span>}
+                      {isActive && <LiquidPill id="side-drop" className="bg-forest" />}
+                      <n.icon className={`relative size-[1.15rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
+                      <span className="relative flex-1">{n.label}</span>
+                      {n.to === "/lembretes" && dueCount > 0 && <span className={`relative grid min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${isActive ? "bg-lime text-forest" : "bg-coral text-white"}`}>{dueCount}</span>}
                     </>
                   )}
                 </NavLink>
@@ -236,9 +238,9 @@ export function Layout() {
       </aside>
 
       <main id="main" className="mx-auto max-w-6xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-36 lg:px-8 lg:pt-8 lg:pb-12">
-        <motion.div key={loc.pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <DropPage key={loc.pathname} id={loc.pathname}>
           <Outlet />
-        </motion.div>
+        </DropPage>
       </main>
 
       {/* mobile floating tab bar */}
@@ -274,12 +276,31 @@ export function Layout() {
   );
 }
 
+/**
+ * The highlight behind the current tab: it slides to the new tab like a drop of liquid,
+ * stretching on the way and settling with a small wobble.
+ */
+function LiquidPill({ id, className }: { id: string; className: string }) {
+  return (
+    <motion.span
+      layoutId={id}
+      aria-hidden
+      className={`absolute inset-0 rounded-full ${className}`}
+      transition={{ layout: { type: "spring", stiffness: 420, damping: 30, mass: 0.9 } }}
+      initial={false}
+      animate={{ scaleX: [1.28, 0.92, 1.03, 1], scaleY: [0.78, 1.08, 0.98, 1] }}
+      style={{ originX: 0.5, originY: 0.5 }}
+    />
+  );
+}
+
 function Tab({ to, icon: Icon, label, end, badge = 0 }: { to: string; icon: typeof Home | typeof AssistantIcon; label: string; end?: boolean; badge?: number }) {
   return (
     <NavLink to={to} end={end} aria-label={badge ? `${label} (${badge} lembretes)` : label} className="grid size-14 place-items-center rounded-full">
       {({ isActive }) => (
-        <span className={`relative grid size-12 place-items-center rounded-full transition ${isActive ? "bg-white/12 text-lime" : "text-white/60"}`}>
-          <Icon className="size-[1.35rem]" strokeWidth={2.2} />
+        <span className={`relative grid size-12 place-items-center rounded-full transition-colors ${isActive ? "text-lime" : "text-white/60"}`}>
+          {isActive && <LiquidPill id="tab-drop" className="bg-white/14" />}
+          <Icon className="relative size-[1.35rem]" strokeWidth={2.2} />
           {badge > 0 && <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-coral ring-2 ring-[#101a15]" />}
         </span>
       )}

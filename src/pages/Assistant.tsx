@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, ArrowUp, Check, Copy, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Trash2, X } from "../components/fa.tsx";
-import { AssistantIcon } from "../components/brand.tsx";
+import { AiAvatar, AiFace } from "../components/AiFace.tsx";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from "../../shared/types.ts";
 import { formatDate, formatMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { api, runAi, type ChatMeta } from "../lib/api.ts";
 import { VoiceMode } from "../components/VoiceMode.tsx";
-import { Button, IconBadge, LinkButton, Money, Sheet, StateIcon } from "../components/ui.tsx";
+import { Button, LinkButton, Money, Sheet } from "../components/ui.tsx";
 import { MAX_WORDS, wordCount } from "../../server/guard.ts";
 import { PERSONAL_TOOLS, PersonalToolCard } from "../components/aiCards.tsx";
 import { useDictation } from "../lib/dictation.ts";
@@ -224,12 +224,10 @@ function UserBubble({ children }: { children: ReactNode }) {
   );
 }
 
-function AiRow({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+function AiRow({ children, actions, still }: { children: ReactNode; actions?: ReactNode; still?: boolean }) {
   return (
     <div className="flex items-start gap-2.5">
-      <IconBadge tone="dark" size={32}>
-        <AssistantIcon />
-      </IconBadge>
+      <AiAvatar size={32} still={still} />
       <div className="min-w-0 flex-1">
         <div className="card rounded-[22px] rounded-tl-md px-4 py-3">{children}</div>
         {actions && <div className="mt-1 flex gap-1 pl-1">{actions}</div>}
@@ -276,9 +274,7 @@ function Working({ live, started, onStop }: { live: string | null; started: numb
   const step = live ? "A escrever…" : STEPS[Math.min(STEPS.length - 1, Math.floor(secs / 4))];
   return (
     <div className="flex items-start gap-2.5" aria-live="polite">
-      <IconBadge tone="dark" size={32}>
-        <AssistantIcon />
-      </IconBadge>
+      <AiAvatar size={32} mood={live ? "talking" : "thinking"} />
       <div className="min-w-0 flex-1">
         {live ? (
           <div className="card rounded-[22px] rounded-tl-md px-4 py-3">
@@ -657,7 +653,7 @@ export function Assistant() {
   if (!aiEnabled) {
     return (
       <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
-        <StateIcon kind="empty"><AssistantIcon /></StateIcon>
+        <AiAvatar size={64} still />
         <h1 className="text-2xl font-bold">Assistente indisponível de momento</h1>
         <p className="text-muted">Estamos a ligar o assistente. Volta daqui a pouco — o resto da app funciona normalmente.</p>
       </div>
@@ -671,9 +667,7 @@ export function Assistant() {
       {/* stays at the top while scrolling, so the call button is always one tap away */}
       <div className="sticky top-0 z-20 -mx-4 mb-4 flex items-center justify-between gap-2 bg-bg/95 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-3 backdrop-blur-md lg:-mx-8 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
-          <IconBadge tone="dark" size={44}>
-            <AssistantIcon />
-          </IconBadge>
+          <AiAvatar size={44} mood={busy ? "thinking" : "idle"} />
           <div className="min-w-0">
             <h1 className="text-xl leading-tight font-bold">Assistente</h1>
             <p className="truncate text-sm text-muted">{busy ? "A trabalhar…" : msgs.length ? titleOf(msgs) : "O teu dinheiro, ao teu lado"}</p>
@@ -700,7 +694,7 @@ export function Assistant() {
         {loading && <p className="py-10 text-center text-sm text-muted">A abrir a conversa…</p>}
         {!loading && msgs.length === 0 && (
           <div className="flex flex-col items-center gap-4 px-2 pt-4 text-center">
-            <StateIcon kind="ai"><AssistantIcon /></StateIcon>
+            <AiFace mood="happy" className="size-24 drop-shadow-[0_10px_24px_rgb(18_56_43/0.25)]" title="Assistente" />
             <div>
               <p className="text-xl font-bold">Olá{db.settings.ownerName ? `, ${db.settings.ownerName.split(" ")[0]}` : ""}! Em que posso ajudar?</p>
               <p className="mt-1 text-sm text-muted">Diga ou escreva o que gastou, recebeu ou quer saber. Eu registo nas carteiras depois de confirmar.</p>
@@ -736,6 +730,7 @@ export function Assistant() {
           return (
             <motion.div key={idx} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
               <AiRow
+                still={idx !== lastAiIdx}
                 actions={
                   all.trim() ? (
                     <>

@@ -150,3 +150,18 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+
+/* Each new page: its blocks rise in one after the other (no fill afterwards, so fixed sheets inside still work). */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+}
+.page-in > :not(.fixed) { animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.page-in > * > :not(.fixed) { animation: rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.page-in > * > :nth-child(2):not(.fixed) { animation-delay: 0.05s; }
+.page-in > * > :nth-child(3):not(.fixed) { animation-delay: 0.1s; }
+.page-in > * > :nth-child(4):not(.fixed) { animation-delay: 0.15s; }
+.page-in > * > :nth-child(5):not(.fixed) { animation-delay: 0.2s; }
+.page-in > * > :nth-child(n + 6):not(.fixed) { animation-delay: 0.24s; }
+@media (prefers-reduced-motion: reduce) {
+  .page-in > *, .page-in > * > :not(.fixed) { animation: none; }
+}

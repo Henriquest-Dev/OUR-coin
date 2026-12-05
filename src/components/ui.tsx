@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
 import { X } from "./fa.tsx";
 import { formatMT, initials } from "../../shared/format.ts";
 import type { Grade, LoanStatus } from "../../shared/finance.ts";
@@ -273,4 +273,21 @@ export function StateIcon({ kind, children }: { kind: "ok" | "empty" | "error" |
       {children}
     </span>
   );
+}
+
+/** A number that rolls smoothly to its new value (balances on the big cards). */
+export function useCountUp(target: number, duration = 0.9): number {
+  const reduce = useReducedMotion();
+  const [shown, setShown] = useState(reduce ? target : 0);
+  const from = useRef(reduce ? target : 0);
+  useEffect(() => {
+    if (reduce) {
+      setShown(target);
+      return;
+    }
+    const c = animate(from.current, target, { duration, ease: [0.16, 1, 0.3, 1], onUpdate: (v) => setShown(Math.round(v)) });
+    from.current = target;
+    return () => c.stop();
+  }, [target, duration, reduce]);
+  return shown;
 }

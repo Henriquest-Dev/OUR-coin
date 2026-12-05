@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Route, Routes, useNavigate } from "react-router";
 import { MotionConfig } from "motion/react";
 import { auth } from "./lib/api.ts";
 import { DataProvider } from "./lib/store.tsx";
@@ -15,6 +15,7 @@ import { NewLoan } from "./pages/NewLoan.tsx";
 import { Cash, Reports } from "./pages/Money.tsx";
 import { More, SettingsPage, Team } from "./pages/Other.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
+import { Onboarding, introSeen } from "./pages/Onboarding.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
 import { Reminders } from "./pages/Reminders.tsx";
 import { ExpensesPage, IncomePage, PeoplePage, PersonDetail, PersonalHome, WalletsPage } from "./pages/Personal.tsx";
@@ -37,8 +38,15 @@ function Loading({ error, retry }: { error?: string; retry: () => void }) {
   );
 }
 
+/** The intro again, opened from Settings. */
+function IntroAgain() {
+  const nav = useNavigate();
+  return <Onboarding onDone={() => nav("/definicoes", { replace: true })} />;
+}
+
 export default function App() {
   const [authed, setAuthed] = useState(() => !!auth.get());
+  const [intro, setIntro] = useState(() => !auth.get() && !introSeen());
   useEffect(() => {
     const out = () => setAuthed(false);
     window.addEventListener("ourcoin:logout", out);
@@ -47,7 +55,9 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      {!authed ? (
+      {!authed && intro ? (
+        <Onboarding onDone={() => setIntro(false)} />
+      ) : !authed ? (
         <AuthPage onDone={() => setAuthed(true)} />
       ) : (
         <DataProvider fallback={(s) => <Loading {...s} />}>
@@ -74,6 +84,7 @@ export default function App() {
                   <Route path="assistente" element={<Assistant />} />
                   <Route path="definicoes" element={<SettingsPage />} />
                   <Route path="mais" element={<More />} />
+                  <Route path="introducao" element={<IntroAgain />} />
                   <Route path="*" element={<PersonalHome />} />
                 </Route>
               </Routes>

@@ -8,6 +8,7 @@ import { openWhatsApp } from "../lib/share.ts";
 import { debtorsDoc } from "../lib/docs.ts";
 import { DocButton } from "../components/whatsapp.tsx";
 import { InstallCard } from "../components/install.tsx";
+import { AiAvatar } from "../components/AiFace.tsx";
 import type { Frequency, InterestMode } from "../../shared/types.ts";
 import { FREQUENCIES } from "../../shared/types.ts";
 import { collectorStats, dueToday } from "../../shared/finance.ts";
@@ -209,6 +210,14 @@ export function SettingsPage() {
           {aiEnabled ? "Pronto para conversar por escrito ou por voz, com voz feminina ou masculina." : "O assistente não está disponível de momento. Tenta mais tarde."}
         </p>
       </section>
+      <Link to="/introducao" className="card flex items-center gap-4 p-4 transition active:scale-[0.99]">
+        <AiAvatar size={44} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Ver a introdução outra vez</span>
+          <span className="text-sm text-muted">Os ecrãs de boas-vindas com o que o OurCoin faz.</span>
+        </span>
+        <ChevronRight className="size-5 text-muted" />
+      </Link>
       <div className="flex flex-wrap gap-3">
         <Button type="submit">Guardar</Button>
         <Button tone="white" onClick={logout}>
