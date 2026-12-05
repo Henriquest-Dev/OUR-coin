@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { claimsDone, fixActions, matchId, namedProvider } from "./actionFix.ts";
+import type { Db } from "../shared/types.ts";
+
+const w = (id: string, name: string, kind: string, provider?: string) => ({ id, name, kind, provider, initialBalance: 0, createdAt: "" });
+const db = {
+  wallets: [w("w1", "M-Pesa", "mpesa", "mpesa"), w("w2", "Dinheiro em mão", "dinheiro", "dinheiro"), w("w3", "Banco", "banco", "banco")],
+  categories: [{ id: "c1", name: "Saúde", kind: "despesa" }],
+  people: [],
+} as unknown as Db;
+const tx = (input: Record<string, unknown>) => [{ type: "tool_use" as const, id: "t", name: "propose_transaction", input }];
+
+describe("assistant action checks", () => {
+  it("understands misheard names", () => {
+    expect(namedProvider("adiciona 1000 no M-I-emola")).toBe("emola");
+    expect(namedProvider("põe 500 no em pesa")).toBe("mpesa");
+    expect(namedProvider("transfere do mpesa para o emola")).toBeUndefined();
+    expect(matchId("dinheiro em mao", db.wallets)).toBe("w2");
+    expect(matchId("saude", db.categories)).toBe("c1");
+  });
+  it("creates the named wallet instead of using another one", () => {
+    const [b] = fixActions(db, "adiciona 1000 meticais no M-I-emola", tx({ kind: "receita", amount_mt: 1000, wallet_id: "w3" }));
+    expect(b).toMatchObject({ name: "propose_wallet", input: { name: "e-Mola", provider: "emola", balance_mt: 1000 } });
+  });
+  it("moves to the named wallet when it exists, and turns names into ids", () => {
+    const [b] = fixActions(db, "gastei 100 no mpesa na farmácia", tx({ kind: "despesa", amount_mt: 100, wallet_id: "Dinheiro em mão", category_id: "Saúde" }));
+    expect(b).toMatchObject({ input: { wallet_id: "w1", category_id: "c1" } });
+  });
+  it("spots a reply that says it did something", () => {
+    expect(claimsDone("Feito: registei 100 MT.")).toBe(true);
+    expect(claimsDone("Quanto foi?")).toBe(false);
+  });
+});

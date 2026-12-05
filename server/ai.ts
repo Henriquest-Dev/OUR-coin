@@ -1,4 +1,5 @@
 import type { Db } from "../shared/types.ts";
+import { claimsDone, fixActions } from "./actionFix.ts";
 import { ICON_KEYS } from "../shared/icons.ts";
 import { PROVIDER_IDS } from "../shared/providers.ts";
 import { needsThinking } from "../shared/speed.ts";
@@ -500,6 +501,41 @@ async function openrouter(cfg: AiConfig, path: string, body: unknown, signal?: A
   return res;
 }
 
+/**
+ * The reply said it did something but called no action: ask again, this time requiring the action,
+ * so the words and what happens in the app always match.
+ */
+async function forceAction(cfg: AiConfig, system: string, messages: ChatMessage[]): Promise<Block[]> {
+  try {
+    const res = await openrouter(cfg, "/chat/completions", {
+      models: FAST_MODELS,
+      reasoning: { enabled: false },
+      messages: [{ role: "system", content: `${system}\n\nChama AGORA a ferramenta certa para fazer o que a pessoa pediu na última mensagem.` }, ...toOpenAI(messages)],
+      tools: TOOLS.map((t) => ({ type: "function", function: t })),
+      tool_choice: "required",
+      max_tokens: 600,
+    });
+    const data = (await res.json()) as { choices?: { message?: { tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[] };
+    return (data.choices?.[0]?.message?.tool_calls ?? [])
+      .filter((c) => TOOLS.some((t) => t.name === c.function.name))
+      .map((c) => ({ type: "tool_use" as const, id: c.id || crypto.randomUUID(), name: c.function.name, input: parseArgs(c.function.arguments) }));
+  } catch {
+    return [];
+  }
+}
+
+/** last checks: right wallet/field/person, and no "feito" without an action behind it */
+async function settle(cfg: AiConfig, db: Db, system: string, messages: ChatMessage[], content: Block[]): Promise<Block[]> {
+  const user = lastUserText(messages);
+  let out = fixActions(db, user, content);
+  const text = out.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join(" ");
+  if (!out.some((b) => b.type === "tool_use") && claimsDone(text)) {
+    const forced: Block[] = fixActions(db, user, await forceAction(cfg, system, messages));
+    out = forced.length ? [...out, ...forced] : [...out, { type: "text", text: "Afinal ainda não ficou registado. Diz-me outra vez o valor e onde, por favor." }];
+  }
+  return out;
+}
+
 export interface ModelReply {
   content: Block[];
   stop_reason: string;
@@ -535,7 +571,7 @@ export async function complete(cfg: AiConfig, db: Db, messages: ChatMessage[], o
     if (TOOLS.some((t) => t.name === c.function.name)) content.push({ type: "tool_use", id: c.id || crypto.randomUUID(), name: c.function.name, input: parseArgs(c.function.arguments) });
   }
   if (!content.length) content.push({ type: "text", text: "Desculpa, não consegui responder. Podes repetir?" });
-  return { content, stop_reason: data.choices?.[0]?.finish_reason ?? "stop" };
+  return { content: await settle(cfg, db, system, messages, content), stop_reason: data.choices?.[0]?.finish_reason ?? "stop" };
 }
 
 /**
@@ -637,7 +673,7 @@ export async function completeStream(cfg: AiConfig, db: Db, messages: ChatMessag
   if (clean) content.push({ type: "text", text: clean });
   for (const c of calls) if (c && TOOLS.some((t) => t.name === c.name)) content.push({ type: "tool_use", id: c.id || crypto.randomUUID(), name: c.name, input: parseArgs(c.args) });
   if (!content.length) content.push({ type: "text", text: "Desculpa, não consegui responder. Podes repetir?" });
-  return { content, stop_reason: finish };
+  return { content: await settle(cfg, db, system, messages, content), stop_reason: finish };
 }
 
 /* ───────────── voice ───────────── */
