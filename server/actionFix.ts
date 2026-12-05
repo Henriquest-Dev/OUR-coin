@@ -66,6 +66,15 @@ export function fixActions<B extends Block>(db: Db, userText: string, content: B
     const i = { ...b.input };
     if ("category_id" in i) i.category_id = matchId(i.category_id, db.categories) ?? i.category_id;
     if ("person_id" in i) i.person_id = matchId(i.person_id, db.people) ?? i.person_id;
+    if (b.name === "propose_wallet") {
+      // "põe 2000 no banco" when a Banco wallet already exists: money in, not a second wallet
+      const n = squash(String(i.name ?? ""));
+      const same = wallets.find((w) => (n && squash(w.name) === n) || (i.provider && w.provider === i.provider && !["banco", "outro", "empresa", "poupanca"].includes(String(i.provider))));
+      if (same && !/\b(cria|criar|crie|nova|novo|abre|abrir|abra)\b/i.test(userText)) {
+        const amount = Number(i.balance_mt) || 0;
+        return { ...b, name: "propose_transaction", input: { kind: amount < 0 ? "despesa" : "receita", amount_mt: Math.abs(amount), wallet_id: same.id } } as unknown as B;
+      }
+    }
     if (b.name !== "propose_transaction") return { ...b, input: i } as unknown as B;
 
     i.wallet_id = matchId(i.wallet_id, wallets) ?? i.wallet_id;
@@ -92,4 +101,4 @@ export function fixActions<B extends Block>(db: Db, userText: string, content: B
 }
 
 /** the reply says something was done ("Feito", "registei"…) */
-export const claimsDone = (text: string) => /\b(feito|registei|registad[oa]s?|criei|criad[oa]s?|adicionei|pus|coloquei|transferi|anotei|guardei|lancei|tirei|descontei|apontei)\b/i.test(text);
+export const claimsDone = (text: string) => /\b(feito|registei|registrei|registad[oa]s?|criei|criad[oa]s?|adicionei|pus|coloquei|transferi|anotei|guardei|lancei|tirei|descontei|apontei)\b/i.test(text);
