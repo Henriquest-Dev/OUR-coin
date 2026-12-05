@@ -1,10 +1,9 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
 /*
  * The assistant's face: a little coin with eyes and a smile that blinks, glances around and reacts.
- * "solid" = the illustrated coin, put together from drawn layers (coin, cheeks, one eye frame, one mouth
- * frame) like a puzzle; "line" = drawn with currentColor (navigation icons).
+ * "solid" = lime coin with a dark face (avatars); "line" = drawn with currentColor (navigation icons).
  */
 export type AiMood = "idle" | "thinking" | "talking" | "happy";
 
@@ -52,213 +51,7 @@ function useGlance(on: boolean) {
   return g;
 }
 
-/* frames in /ai/eyes.webp and /ai/mouths.webp (4×4 sheets, read left to right) */
-const E = {
-  open: 0,
-  half: 1,
-  almost: 2,
-  closed: 3,
-  left: 4,
-  right: 5,
-  up: 6,
-  upRight: 7,
-  happy: 8,
-  wide: 9,
-  wink: 10,
-  sleepy: 11,
-  sure: 12,
-  sad: 13,
-  love: 14,
-  sparkle: 15,
-};
-const M = {
-  smile: 0,
-  big: 1,
-  laugh: 2,
-  flat: 3,
-  o: 4,
-  a: 5,
-  e: 6,
-  u: 7,
-  m: 8,
-  f: 9,
-  half: 10,
-  sad: 11,
-  wavy: 12,
-  smirk: 13,
-  bigO: 14,
-  tongue: 15,
-};
-const SPEAK = [M.a, M.e, M.o, M.m, M.half, M.u, M.a, M.smile, M.f, M.e];
-
-type Face = {
-  eye: number;
-  mouth: number;
-  x: number;
-  y: number;
-  cheeks: number;
-};
-const REST: Record<AiMood, Face> = {
-  idle: { eye: E.open, mouth: M.smile, x: 0, y: 0, cheeks: 0.8 },
-  talking: { eye: E.open, mouth: M.half, x: 0, y: 0, cheeks: 0.8 },
-  thinking: { eye: E.upRight, mouth: M.wavy, x: 2.5, y: -2.5, cheeks: 0.5 },
-  happy: { eye: E.happy, mouth: M.big, x: 0, y: 0, cheeks: 1 },
-};
-/* little moments while idle, so it feels alive */
-const QUIRKS: Partial<Face>[] = [
-  { eye: E.wink, mouth: M.smirk },
-  { eye: E.sparkle, mouth: M.big, cheeks: 1 },
-  { eye: E.happy, mouth: M.big, cheeks: 1 },
-  { eye: E.left, mouth: M.smile, x: -3 },
-  { eye: E.right, mouth: M.smile, x: 3 },
-  { eye: E.up, mouth: M.o, y: -2.5 },
-];
-
-function useFace(mood: AiMood, alive: boolean): Face {
-  const [face, setFace] = useState<Face>(REST[mood]);
-  useEffect(() => {
-    const rest = REST[mood];
-    setFace(rest);
-    if (!alive) return;
-    const timers: number[] = [];
-    const later = (ms: number, f: () => void) => timers.push(window.setTimeout(f, ms));
-    let cur = rest;
-    const show = (f: Partial<Face>) => setFace((cur = { ...rest, ...f }));
-
-    // blink: half → closed → half → open (a hand-drawn 4-frame blink)
-    const blink = () => {
-      if (cur.eye === E.happy || cur.eye === E.wink) return;
-      const keep = cur;
-      setFace({ ...keep, eye: E.half });
-      later(45, () => setFace({ ...keep, eye: E.closed }));
-      later(120, () => setFace({ ...keep, eye: E.half }));
-      later(165, () => setFace(keep));
-    };
-    const blinks = () =>
-      later(2000 + Math.random() * 3200, () => {
-        blink();
-        if (Math.random() < 0.22) later(260, blink);
-        blinks();
-      });
-    if (mood !== "happy") blinks();
-
-    if (mood === "idle") {
-      const quirk = () =>
-        later(3200 + Math.random() * 4800, () => {
-          show(QUIRKS[Math.floor(Math.random() * QUIRKS.length)]);
-          later(900 + Math.random() * 700, () => show({}));
-          quirk();
-        });
-      quirk();
-    }
-    if (mood === "talking") {
-      const talk = () =>
-        later(85 + Math.random() * 75, () => {
-          setFace((f) => ({
-            ...f,
-            mouth: SPEAK[Math.floor(Math.random() * SPEAK.length)],
-          }));
-          talk();
-        });
-      talk();
-    }
-    if (mood === "thinking") {
-      let i = 0;
-      const steps: Partial<Face>[] = [{}, { eye: E.up, mouth: M.flat, x: 0, y: -3 }, { mouth: M.smirk }, { eye: E.sure, mouth: M.flat, x: -1, y: -1 }];
-      const ponder = () =>
-        later(800 + Math.random() * 500, () => {
-          show(steps[(i = (i + 1) % steps.length)]);
-          ponder();
-        });
-      ponder();
-    }
-    if (mood === "happy") {
-      const laugh = () =>
-        later(1400 + Math.random() * 1600, () => {
-          show({
-            mouth: Math.random() < 0.5 ? M.laugh : M.tongue,
-            eye: Math.random() < 0.4 ? E.sparkle : E.happy,
-          });
-          later(700, () => show({}));
-          laugh();
-        });
-      laugh();
-    }
-    return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [mood, alive]);
-  return face;
-}
-
-const frame = (i: number) => `${((i % 4) * 100) / 3}% ${(Math.floor(i / 4) * 100) / 3}%`;
-const layer = "pointer-events-none absolute inset-0 size-full select-none";
-
-export function AiFace({
-  mood = "idle",
-  variant = "solid",
-  className = "",
-  still = false,
-  title,
-  style,
-}: {
-  mood?: AiMood;
-  variant?: "solid" | "line";
-  className?: string;
-  still?: boolean;
-  title?: string;
-  style?: CSSProperties;
-}) {
-  const reduce = useReducedMotion();
-  const alive = !still && !reduce;
-  const face = useFace(mood, alive && variant === "solid");
-  if (variant === "line") return <LineFace mood={mood} variant="line" className={className} still={still} title={title} />;
-  const spring = { type: "spring" as const, stiffness: 420, damping: 28 };
-  return (
-    <motion.span
-      className={`relative inline-block shrink-0 ${className}`}
-      style={style}
-      role={title ? "img" : undefined}
-      aria-label={title}
-      aria-hidden={title ? undefined : true}
-      animate={
-        alive
-          ? {
-              y: mood === "thinking" ? ["0%", "-4%", "0%"] : ["0%", "-2.5%", "0%"],
-              rotate: mood === "thinking" ? [0, -6, 0] : mood === "happy" ? [0, 4, -4, 0] : 0,
-            }
-          : undefined
-      }
-      transition={{
-        duration: mood === "thinking" ? 1.6 : mood === "happy" ? 1.2 : 3,
-        repeat: Infinity,
-        ease: "easeInOut",
-      }}
-    >
-      <img src="/ai/coin.webp" alt="" draggable={false} className={layer} />
-      <motion.img src="/ai/cheeks.webp" alt="" draggable={false} className={layer} initial={false} animate={{ opacity: face.cheeks, scale: face.cheeks > 0.9 ? 1.04 : 1 }} transition={{ duration: 0.3 }} />
-      <motion.span className={layer} initial={false} animate={{ x: `${face.x}%`, y: `${face.y}%` }} transition={spring}>
-        <span
-          className={layer}
-          style={{
-            backgroundImage: "url(/ai/eyes.webp)",
-            backgroundSize: "400% 400%",
-            backgroundPosition: frame(face.eye),
-          }}
-        />
-        <span
-          className={layer}
-          style={{
-            backgroundImage: "url(/ai/mouths.webp)",
-            backgroundSize: "400% 400%",
-            backgroundPosition: frame(face.mouth),
-            transform: `translate(${face.x * 0.4}%, ${face.y * 0.3}%)`,
-          }}
-        />
-      </motion.span>
-    </motion.span>
-  );
-}
-
-function LineFace({ mood = "idle", variant = "solid", className = "", still = false, title }: { mood?: AiMood; variant?: "solid" | "line"; className?: string; still?: boolean; title?: string }) {
+export function AiFace({ mood = "idle", variant = "solid", className = "", still = false, title }: { mood?: AiMood; variant?: "solid" | "line"; className?: string; still?: boolean; title?: string }) {
   const reduce = useReducedMotion();
   const alive = !still && !reduce;
   const closed = useBlink(alive);
@@ -283,19 +76,8 @@ function LineFace({ mood = "idle", variant = "solid", className = "", still = fa
       className={className}
       aria-hidden={title ? undefined : true}
       role={title ? "img" : undefined}
-      animate={
-        alive
-          ? {
-              y: mood === "thinking" ? [0, -0.8, 0] : [0, -0.5, 0],
-              rotate: mood === "thinking" ? [0, -4, 0] : 0,
-            }
-          : undefined
-      }
-      transition={{
-        duration: mood === "thinking" ? 1.4 : 3,
-        repeat: Infinity,
-        ease: "easeInOut",
-      }}
+      animate={alive ? { y: mood === "thinking" ? [0, -0.8, 0] : [0, -0.5, 0], rotate: mood === "thinking" ? [0, -4, 0] : 0 } : undefined}
+      transition={{ duration: mood === "thinking" ? 1.4 : 3, repeat: Infinity, ease: "easeInOut" }}
     >
       {title && <title>{title}</title>}
       {line ? (
@@ -334,5 +116,9 @@ function LineFace({ mood = "idle", variant = "solid", className = "", still = fa
 
 /** Round avatar for chat rows and status. */
 export function AiAvatar({ size = 32, mood = "idle", still }: { size?: number; mood?: AiMood; still?: boolean }) {
-  return <AiFace mood={mood} still={still} className="drop-shadow-[0_2px_3px_rgb(18_56_43/0.18)]" style={{ width: size, height: size }} />;
+  return (
+    <span className="inline-grid shrink-0 place-items-center rounded-full bg-forest" style={{ width: size, height: size }}>
+      <AiFace mood={mood} still={still} className="size-[84%]" />
+    </span>
+  );
 }

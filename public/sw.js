@@ -1,6 +1,6 @@
 /* OurCoin service worker: opens offline (app shell), keeps built assets cached, handles reminder notifications. */
-const CACHE = "ourcoin-v3";
-const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/ai/coin.webp", "/ai/cheeks.webp", "/ai/eyes.webp", "/ai/mouths.webp"];
+const CACHE = "ourcoin-v4";
+const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
