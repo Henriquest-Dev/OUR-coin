@@ -31,6 +31,27 @@ const dayOf = (v: unknown) => {
   const n = Math.round(Number(v));
   return n >= 1 && n <= 31 ? n : undefined;
 };
+/** letters and digits only, no accents: "M-I-emola" → "miemola" */
+const squash = (v: string) =>
+  v
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+/** an id, or failing that the closest name ("emola", "M-I-emola", "e mola" → e-Mola) */
+function matchId(v: unknown, list: { id: string; name: string }[]): string {
+  if (typeof v !== "string" || !v) return "";
+  if (list.some((x) => x.id === v)) return v;
+  const q = squash(v);
+  if (!q) return "";
+  const exact = list.find((x) => squash(x.name) === q);
+  if (exact) return exact.id;
+  const part = list.find((x) => {
+    const n = squash(x.name);
+    return n.length >= 3 && (q.includes(n) || n.includes(q));
+  });
+  return part?.id ?? "";
+}
 /** cents → "1250,5" for an input box */
 const mtText = (c: number) => (c ? String(c / 100).replace(".", ",") : "");
 const NEW = "__novo";
@@ -217,14 +238,15 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
   const [editing, setEditing] = useState(false);
   const [changed, setChanged] = useState(false);
   const wallets = walletViews(db, pf.today.slice(0, 7)).filter((v) => !v.wallet.archived);
-  const walletOk = (id: unknown) => (wallets.some((w) => w.wallet.id === id) ? String(id) : "");
-  const catOk = (id: unknown) => (db.categories.some((c) => c.id === id) ? String(id) : "");
-  const personOk = (id: unknown) => (db.people.some((p) => p.id === id) ? String(id) : "");
+  // the assistant should send ids, but a name (even misheard: "M-I-emola") is understood too
+  const walletOk = (id: unknown) => matchId(id, wallets.map((w) => w.wallet));
+  const catOk = (id: unknown) => matchId(id, db.categories);
+  const personOk = (id: unknown) => matchId(id, db.people);
 
   // every field the assistant filled, kept as text so the person can change it
   const [f, setF] = useState(() => {
     const kind: TxnKind = (["despesa", "receita", "transferencia"] as const).includes(i.kind as TxnKind) ? (i.kind as TxnKind) : "despesa";
-    const walletId = walletOk(i.wallet_id) || wallets[0]?.wallet.id || "";
+    const walletId = walletOk(i.wallet_id) || wallets.find((w) => w.wallet.kind === "dinheiro")?.wallet.id || wallets[0]?.wallet.id || "";
     const txDate = isoDate(i.date) > today() ? today() : isoDate(i.date);
     const remDate = isoDate(i.date) < today() ? today() : isoDate(i.date);
     return {
@@ -390,9 +412,13 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
           {formatMT(cents)}
         </p>
         <p className="text-sm text-muted">{[f.note, f.personId ? db.people.find((p) => p.id === f.personId)?.name : "", formatDate(f.date)].filter(Boolean).join(" · ")}</p>
-        <BalanceShift wallets={wallets} id={f.walletId} delta={kind === "receita" ? cents : -cents} onFlip={kind === "despesa" && !state ? () => set("kind", "receita") : undefined} />
-        {kind === "transferencia" && <BalanceShift wallets={wallets} id={f.toWalletId} delta={cents} />}
-        {noWallets ? (
+        {(!state || state.startsWith("Confirmado")) && (
+          <>
+            <BalanceShift wallets={wallets} id={f.walletId} delta={kind === "receita" ? cents : -cents} applied={!!state} onFlip={kind === "despesa" && !state ? () => set("kind", "receita") : undefined} />
+            {kind === "transferencia" && <BalanceShift wallets={wallets} id={f.toWalletId} delta={cents} applied={!!state} />}
+          </>
+        )}
+        {state ? null : noWallets ? (
           <p className="mt-2 text-sm font-semibold text-coral-dark">Primeiro crie as carteiras (no Início).</p>
         ) : (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
@@ -666,14 +692,16 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
 }
 
 /** "M-Pesa: 4 250 MT → 3 250 MT", so it is clear whether the money goes in or out. */
-function BalanceShift({ wallets, id, delta, onFlip }: { wallets: ReturnType<typeof walletViews>; id: string; delta: number; onFlip?: () => void }) {
+function BalanceShift({ wallets, id, delta, onFlip, applied }: { wallets: ReturnType<typeof walletViews>; id: string; delta: number; onFlip?: () => void; applied?: boolean }) {
   const w = wallets.find((x) => x.wallet.id === id);
   if (!w || !delta) return null;
-  const after = w.balance + delta;
+  // once done, the balance already includes it: show where it came from
+  const before = applied ? w.balance - delta : w.balance;
+  const after = before + delta;
   return (
     <p className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
       <span className="font-semibold">{w.wallet.name}:</span>
-      <span className="text-muted tabular-nums">{formatMT(w.balance)}</span>
+      <span className="text-muted tabular-nums">{formatMT(before)}</span>
       <ArrowRight className="size-3.5 text-muted" />
       <motion.b key={after} initial={{ scale: 1.15, opacity: 0.5 }} animate={{ scale: 1, opacity: 1 }} className={`tabular-nums ${after < 0 ? "text-coral-dark" : delta > 0 ? "text-leaf-dark" : "text-ink"}`}>
         {formatMT(after)}
