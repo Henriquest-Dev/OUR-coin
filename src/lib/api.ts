@@ -78,7 +78,11 @@ export const api = {
   pushTest: () => request<{ ok: true; devices: number }>("/push/test", {}),
   login: (email: string, password: string) => request<{ token: string; user: User }>("/login", { email, password }),
   signup: (b: { name: string; businessName: string; email: string; password: string; code?: string }) => request<{ token: string; user: User }>("/signup", b),
-  changePassword: (current: string, next: string) => request<{ ok: true }>("/account/password", { current, next }),
+  changePassword: async (current: string, next: string) => {
+    const r = await request<{ ok: true; token?: string }>("/account/password", { current, next });
+    if (r.token) auth.set(r.token); // stay signed in here; other devices are signed out
+    return r;
+  },
   db: () => request<{ db: Db; user: User; ai: boolean; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
   mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
   aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),

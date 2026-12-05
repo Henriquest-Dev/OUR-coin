@@ -53,9 +53,12 @@ export async function verifyPassword(password: string, stored: string, secret: s
 /** A hash to compare against when the email doesn't exist, so timing doesn't reveal which emails have accounts. */
 export const DUMMY_HASH = "pbkdf2$210000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-export async function issueToken(secret: string, accountId: string): Promise<string> {
+/** Short tag of the password hash: a password change makes every older session token invalid. */
+const pwTag = async (secret: string, passwordHash: string) => (await hmac(secret, `pw:${passwordHash}`)).slice(0, 16);
+
+export async function issueToken(secret: string, accountId: string, passwordHash?: string): Promise<string> {
   const exp = Date.now() + SESSION_DAYS * 86_400_000;
-  const payload = `v2.${accountId}.${exp}`;
+  const payload = passwordHash ? `v3.${accountId}.${exp}.${await pwTag(secret, passwordHash)}` : `v2.${accountId}.${exp}`;
   return `${payload}.${await hmac(secret, payload)}`;
 }
 
@@ -63,10 +66,19 @@ export async function issueToken(secret: string, accountId: string): Promise<str
 export async function verifyToken(token: string | null | undefined, secret: string): Promise<string | null> {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 4 || parts[0] !== "v2" || !/^[\w-]{8,64}$/.test(parts[1])) return null;
+  const v3 = parts[0] === "v3" && parts.length === 5;
+  if (!(v3 || (parts[0] === "v2" && parts.length === 4)) || !/^[\w-]{8,64}$/.test(parts[1])) return null;
   const exp = Number(parts[2]);
   if (!Number.isFinite(exp) || exp < Date.now()) return null;
-  return (await safeEqual(parts[3], await hmac(secret, parts.slice(0, 3).join(".")), secret)) ? parts[1] : null;
+  const sig = parts[parts.length - 1];
+  return (await safeEqual(sig, await hmac(secret, parts.slice(0, -1).join(".")), secret)) ? parts[1] : null;
+}
+
+/** False when the token was issued before the account's password last changed. */
+export async function tokenMatchesPassword(token: string, secret: string, passwordHash: string): Promise<boolean> {
+  const parts = token.split(".");
+  if (parts[0] !== "v3") return true; // older sessions (no tag) run until they expire
+  return safeEqual(parts[3], await pwTag(secret, passwordHash), secret);
 }
 
 /** Signs an internal call (API → background AI worker) so the worker can't be triggered from outside. */

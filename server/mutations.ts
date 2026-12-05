@@ -181,7 +181,7 @@ const schemas = {
     })
     .refine((t) => t.kind !== "transferencia" || (t.toWalletId && t.toWalletId !== t.walletId), { message: "escolha a carteira de destino" }),
   "txn.delete": z.object({ id }),
-  "db.import": z.object({ db: z.record(z.unknown()) }),
+  "db.import": z.object({ db: z.record(z.string(), z.unknown()) }),
 } as const;
 
 export type MutationOp = keyof typeof schemas;
@@ -534,7 +534,12 @@ export function applyMutation(db: Db, op: string, raw: unknown): string | undefi
       const lists = ["clients", "loans", "payments", "expenses", "cash", "collectors"] as const;
       for (const k of lists) if (!Array.isArray(incoming[k])) throw new HttpError(400, `Cópia de segurança inválida: falta “${k}”.`);
       const extra = ["reminders", "wallets", "categories", "people", "bills", "incomes", "txns"] as const;
-      Object.assign(db, { ...incoming, version: 1 });
+      // only the known parts of a backup are taken (nothing else, e.g. "__proto__", gets into the data)
+      const src = incoming as Record<string, unknown>;
+      const into = db as unknown as Record<string, unknown>;
+      for (const k of [...lists, ...extra]) if (Object.hasOwn(src, k)) into[k] = src[k];
+      if (typeof src.settings === "object" && src.settings !== null && !Array.isArray(src.settings)) into.settings = src.settings;
+      db.version = 1;
       for (const k of extra) if (!Array.isArray(incoming[k])) (db as unknown as Record<string, unknown[]>)[k] = [];
       buildPortfolio(db); // throws on malformed records
       return;

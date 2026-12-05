@@ -1,5 +1,5 @@
 import { applyMutation } from "./mutations.ts";
-import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, verifyPassword, verifyToken } from "./auth.ts";
+import { DUMMY_HASH, decryptSecret, encryptSecret, hashPassword, issueToken, safeEqual, signInternal, tokenMatchesPassword, verifyPassword, verifyToken } from "./auth.ts";
 import { HttpError, normEmail, updateDb, type Account, type Storage } from "./storage.ts";
 import { addSub, checkSub, removeSub, sendToAccount, vapidKeys } from "./push.ts";
 import { AiError, complete, completeStream, runAiJob, saveReply, speak, transcribe, validateAiRequest, validateMessages, type AiConfig, type VoiceGender } from "./ai.ts";
@@ -181,7 +181,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
         if (!db.settings.ownerName) db.settings.ownerName = name;
         applyMutation(db, "setup.personal", {}); // three wallets and the usual expense fields
       });
-      return json({ token: await issueToken(secret, account.id), user: publicUser(account) }, 201);
+      return json({ token: await issueToken(secret, account.id, account.passwordHash), user: publicUser(account) }, 201);
     }
 
     if (path === "/login" && req.method === "POST") {
@@ -196,7 +196,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
         throw new HttpError(401, "Email ou palavra-passe errados.");
       }
       failures.delete(email);
-      return json({ token: await issueToken(secret, account.id), user: publicUser(account) });
+      return json({ token: await issueToken(secret, account.id, account.passwordHash), user: publicUser(account) });
     }
 
     /* ── signed in ── */
@@ -206,6 +206,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (!accountId) throw new HttpError(401, "Sessão expirada. Entra outra vez.");
     const account = await store.getAccount(accountId);
     if (!account) throw new HttpError(401, "Esta conta já não existe.");
+    if (!(await tokenMatchesPassword(token!, secret, account.passwordHash))) throw new HttpError(401, "A palavra-passe mudou. Entra outra vez.");
     const data = store.forAccount(accountId);
     const ai = await accountAiKey(env, store, accountId, secret);
     const cfg: AiConfig = { ...aiConfig(env), apiKey: ai.key };
@@ -215,8 +216,10 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (path === "/account/password" && req.method === "POST") {
       const b = (await req.json().catch(() => ({}))) as { current?: string; next?: string };
       if (!(await verifyPassword(String(b.current ?? ""), account.passwordHash, secret))) throw new HttpError(400, "A palavra-passe atual está errada.");
-      await store.setPassword(account.id, await hashPassword(checkPassword(b.next)));
-      return json({ ok: true });
+      const hash = await hashPassword(checkPassword(b.next));
+      await store.setPassword(account.id, hash);
+      // other phones and browsers are signed out; this one gets a fresh session
+      return json({ ok: true, token: await issueToken(secret, account.id, hash) });
     }
 
     if (path === "/account/integrations" && req.method === "POST") {
@@ -399,11 +402,13 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
       if (!ai.key) throw new HttpError(503, AI_OFF);
       const { text, voice } = (await req.json().catch(() => ({}))) as { text?: string; voice?: string };
       if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "Texto vazio");
+      if (text.length > 2000) throw new HttpError(400, "Texto demasiado longo para ler em voz alta.");
       const audio = await speak(cfg, text, voice === "masculina" ? "masculina" : ("feminina" as VoiceGender));
       return new Response(audio, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
     }
 
     if (path === "/voice/transcribe" && req.method === "POST") {
+      if (!ai.key) throw new HttpError(503, AI_OFF);
       const { audio, format } = (await req.json().catch(() => ({}))) as { audio?: string; format?: string };
       if (typeof audio !== "string" || audio.length > 8_000_000) throw new HttpError(400, "Áudio inválido ou demasiado longo");
       return json({ text: await transcribe(cfg, audio, format === "mp3" ? "mp3" : "wav") });

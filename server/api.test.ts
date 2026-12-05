@@ -48,6 +48,39 @@ describe("accounts", () => {
     expect((await call("/login", { email: "a@ex.co", password: "nova12345" })).status).toBe(200);
   });
 
+  it("signs out other sessions when the password changes", async () => {
+    const call = client(await fresh());
+    const phone = (await call("/signup", { name: "A", email: "a@ex.co", password: "segredo123" })).data.token;
+    const laptop = (await call("/login", { email: "a@ex.co", password: "segredo123" })).data.token;
+    const r = await call("/account/password", { current: "segredo123", next: "nova12345" }, laptop);
+    expect((await call("/db", undefined, phone)).status).toBe(401);
+    expect((await call("/db", undefined, laptop)).status).toBe(401);
+    expect((await call("/db", undefined, r.data.token)).status).toBe(200);
+  });
+
+  it("only accepts alerts addresses of the browsers' push services", async () => {
+    const call = client(await fresh());
+    const t = (await call("/signup", { name: "A", email: "a@ex.co", password: "segredo123" })).data.token;
+    const keys = { p256dh: "x".repeat(80), auth: "y".repeat(20) };
+    expect((await call("/push/subscribe", { subscription: { endpoint: "https://169.254.169.254/latest/meta-data", keys } }, t)).status).toBe(400);
+    expect((await call("/push/subscribe", { subscription: { endpoint: "https://evil.example.com/fcm.googleapis.com", keys } }, t)).status).toBe(400);
+    expect((await call("/push/subscribe", { subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/abc123", keys } }, t)).status).toBe(200);
+  });
+
+  it("imports a backup without taking unknown keys", async () => {
+    const call = client(await fresh());
+    const t = (await call("/signup", { name: "A", email: "a@ex.co", password: "segredo123" })).data.token;
+    const { db } = (await call("/db", undefined, t)).data;
+    const backup = JSON.parse(JSON.stringify(db));
+    backup.extra = "x";
+    const raw = JSON.parse(`{"__proto__": {"polluted": true}}`);
+    Object.assign(backup, raw);
+    const r = await call("/mutate", { op: "db.import", data: { db: backup } }, t);
+    expect(r.status).toBe(200);
+    expect(r.data.db.extra).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it("requires the invite code when SIGNUP_CODE is set", async () => {
     const call = client(await fresh(), { SESSION_SECRET: "x".repeat(32), SIGNUP_CODE: "KUMBU" });
     expect((await call("/config")).data.signupCode).toBe(true);

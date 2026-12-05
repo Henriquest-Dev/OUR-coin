@@ -53,12 +53,16 @@ async function writeList<T>(store: Storage, accountId: string, name: string, lis
   await store.setAccountSecret(accountId, name, list.length ? await encryptSecret(JSON.stringify(list), secret) : null);
 }
 
+/** the browsers' push services: the server only ever posts alerts there (never to any other address) */
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w-]+\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.push\.apple\.com|[\w-]+\.notify\.windows\.com)$/i;
+
 export function checkSub(v: unknown): PushSub {
   const s = v as Partial<PushSub> | null;
   const ok =
     s &&
     typeof s.endpoint === "string" &&
     /^https:\/\/[^\s]{8,800}$/.test(s.endpoint) &&
+    PUSH_HOSTS.test(new URL(s.endpoint).hostname) &&
     typeof s.keys?.p256dh === "string" &&
     typeof s.keys?.auth === "string" &&
     s.keys.p256dh.length < 200 &&
