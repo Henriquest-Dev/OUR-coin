@@ -33,18 +33,39 @@ function read<T>(key: string): T | null {
     return null;
   }
 }
-function write(key: string, value: unknown) {
+function write(key: string, value: unknown): boolean {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     /* storage full or blocked: the app still works online */
+    return false;
   }
 }
 
+let askedPersist = false;
+/** ask the browser not to clear the app's data when the phone is short of space (Android does) */
+function keepStored() {
+  if (askedPersist) return;
+  askedPersist = true;
+  try {
+    void navigator.storage?.persist?.().catch(() => {});
+  } catch {
+    /* not supported */
+  }
+}
+
+/** sign that the copy on this phone could not be written (storage full or blocked) */
+export const NO_COPY = "ourcoin:no-offline-copy";
+
 export const offline = {
   load: () => read<Cached>(CACHE),
-  save: (c: Cached) => write(CACHE, c),
+  save: (c: Cached) => {
+    const ok = write(CACHE, c);
+    if (ok) keepStored();
+    return ok;
+  },
   queue: (userId: string): Pending[] => {
     const q = read<{ userId: string; items: Pending[] }>(QUEUE);
     return q && q.userId === userId && Array.isArray(q.items) ? q.items : [];

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { ArrowLeftRight, Bell, CheckCircle2, HandCoins, Store, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound, Zap } from "../components/fa.tsx";
+import { ArrowLeftRight, Bell, CheckCircle2, WifiOff, HandCoins, Store, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound, Zap } from "../components/fa.tsx";
 import { normalizePhone } from "../../shared/format.ts";
 import { dailyReportMessage } from "../../shared/messages.ts";
 import { dueReminders } from "../../shared/reminders.ts";
@@ -19,6 +19,7 @@ import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, Sheet, StateIcon, Toggle } from "../components/ui.tsx";
 import { bigText, pinLock } from "../lib/prefs.ts";
+import { offline } from "../lib/offline.ts";
 import { useNudge } from "../components/FirstSteps.tsx";
 import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, useLending, usePanel, useSecondPanel, type SecondPanel } from "../components/Layout.tsx";
 import { ask } from "../components/Confirm.tsx";
@@ -215,6 +216,8 @@ function AppWaySection() {
   const { db, mutate } = useData();
   const s = db.settings;
   const [big, setBig] = useState(bigText.get());
+  // read on each render: the copy is refreshed whenever the data changes
+  const copy = offline.load();
   const [pinOn, setPinOn] = useState(pinLock.on());
   const [pinSheet, setPinSheet] = useState(false);
   const [pin, setPin] = useState("");
@@ -248,6 +251,11 @@ function AppWaySection() {
           }
         />
         <Row title="Resumo de domingo" sub="Quanto gastaste na semana e em quê, em palavras simples" right={<Toggle on={!!s.weeklySummary} onChange={(v) => save({ weeklySummary: v }, v ? "Resumo de domingo ligado ✓" : "Resumo de domingo desligado")} label="Resumo de domingo" />} />
+        <Row
+          title="Usar sem internet"
+          sub={copy ? `Pronto: os teus dados estão guardados neste telefone (atualizados ${new Date(copy.at).toLocaleString("pt-MZ", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}). Sem rede, a app abre e regista; envia tudo quando a rede voltar.` : "Ainda não há cópia neste telefone. Fica guardada sozinha na próxima vez que abrires com internet."}
+          right={<span className={`grid size-9 shrink-0 place-items-center rounded-full ${copy ? "bg-leaf-soft text-leaf-dark" : "bg-[#fff4d6] text-[#8a6300]"}`}>{copy ? <CheckCircle2 className="size-5" /> : <WifiOff className="size-5" />}</span>}
+        />
         <Row
           title="Letras maiores"
           sub="Só neste telefone"

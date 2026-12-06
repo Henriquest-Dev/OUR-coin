@@ -17,6 +17,18 @@ export function registerPwa() {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
+  // a new version took over: switch to it right away when the app has just opened, otherwise the
+  // next time the person comes back to it (never in the middle of filling something in)
+  const started = Date.now();
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) return;
+    if (Date.now() - started < 8000) return window.location.reload();
+    const onShow = () => {
+      if (document.visibilityState === "visible") window.location.reload();
+    };
+    document.addEventListener("visibilitychange", onShow);
+  });
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferred = e as InstallEvent;

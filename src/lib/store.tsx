@@ -5,7 +5,7 @@ import { applyMutation, lastIds, type MutationInput, type MutationOp } from "../
 import { walletViews } from "../../shared/money.ts";
 import { formatMT } from "../../shared/format.ts";
 import { api, ApiError, type User } from "./api.ts";
-import { isOnline, offline, type Pending } from "./offline.ts";
+import { NO_COPY, isOnline, offline, type Pending } from "./offline.ts";
 
 interface Toast {
   id: number;
@@ -157,7 +157,8 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
         setPending(offline.queue(c.user.id).length);
         return;
       }
-      setError((e as Error).message);
+      // no network and no copy on this phone yet: say why, and open by itself when the network is back
+      setError(e instanceof ApiError && e.status === 0 ? NO_COPY : (e as Error).message);
     }
   }, [sync]);
 
