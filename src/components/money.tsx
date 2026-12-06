@@ -92,8 +92,55 @@ function WalletSelect({ id, value, onChange, exclude, label = "Escolher…" }: {
   );
 }
 
+/** Who the money went to / came from: pick someone, or write a new name right here (saved in Pessoas). */
 function PersonSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
-  const { db } = useData();
+  const { db, mutate } = useData();
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    const n = name.trim();
+    if (!n || busy) return;
+    // the same name twice is the same person
+    const same = db.people.find((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+    if (same) {
+      onChange(same.id);
+    } else {
+      setBusy(true);
+      const pid = await mutate("person.upsert", { name: n }, `${n} adicionado(a) ✓`).catch(() => undefined);
+      setBusy(false);
+      if (pid) onChange(pid);
+      else return;
+    }
+    setName("");
+    setAdding(false);
+  };
+  if (adding)
+    return (
+      <div className="flex gap-1.5">
+        <input
+          id={id}
+          className="field min-w-0 flex-1"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void add();
+            }
+            if (e.key === "Escape") setAdding(false);
+          }}
+          placeholder="Nome da pessoa"
+          maxLength={80}
+          autoFocus
+          autoComplete="off"
+          aria-label="Nome da pessoa"
+        />
+        <button type="button" onClick={() => void add()} disabled={!name.trim() || busy} aria-label="Juntar pessoa" className="grid w-12 shrink-0 place-items-center rounded-2xl bg-forest text-white disabled:opacity-40">
+          <Check className="size-4" strokeWidth={3} />
+        </button>
+      </div>
+    );
   return (
     <Picker
       id={id}
@@ -102,6 +149,7 @@ function PersonSelect({ id, value, onChange }: { id: string; value: string; onCh
       onChange={onChange}
       placeholder="Ninguém"
       options={[{ value: "", label: "Ninguém" }, ...[...db.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, hint: p.relation }))]}
+      create={{ label: "+ Escrever o nome de alguém", onPick: () => setAdding(true) }}
     />
   );
 }
