@@ -284,11 +284,11 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     }
 
     if (path === "/mutate" && req.method === "POST") {
-      const body = (await req.json().catch(() => null)) as { op?: string; data?: unknown } | null;
+      const body = (await req.json().catch(() => null)) as { op?: string; data?: unknown; ids?: unknown } | null;
       if (!body?.op) throw new HttpError(400, "Pedido inválido");
       let id: string | undefined;
       const db = await updateDb(data, (db) => {
-        id = applyMutation(db, body.op!, body.data);
+        id = applyMutation(db, body.op!, body.data, body.ids);
       });
       return json({ db, id });
     }

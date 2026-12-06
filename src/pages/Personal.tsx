@@ -555,7 +555,9 @@ export function WalletsPage() {
               </div>
               <p className={`mt-3 text-xl font-bold tabular-nums ${v.balance < 0 ? "text-coral" : ""}`}>{formatMT(v.balance)}</p>
               <p className={`text-xs ${filter === v.wallet.id ? "text-white/65" : "text-muted"}`}>
-                +{formatMT(v.inMonth, { compact: true })} · −{formatMT(v.outMonth, { compact: true })}
+                {v.inMonth || v.outMonth
+                  ? [v.inMonth ? `entrou ${formatMT(v.inMonth, { compact: true })}` : "", v.outMonth ? `saiu ${formatMT(v.outMonth, { compact: true })}` : ""].filter(Boolean).join(" · ")
+                  : "nada este mês"}
               </p>
               <span
                 role="button"

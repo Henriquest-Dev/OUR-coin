@@ -192,7 +192,18 @@ export type MutationInput<O extends MutationOp> = z.input<(typeof schemas)[O]>;
 export const MUTATION_OPS = Object.keys(schemas) as MutationOp[];
 
 const now = () => new Date().toISOString();
-const newId = () => crypto.randomUUID();
+// ids for new records: normally fresh, but a phone that saved changes while offline sends the ids
+// it already used, so later changes it queued (edit, delete…) still point at the same records
+let givenIds: string[] = [];
+let madeIds: string[] = [];
+const newId = () => {
+  const id = givenIds.shift() ?? crypto.randomUUID();
+  madeIds.push(id);
+  return id;
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** ids of the records the last applyMutation created, in order */
+export const lastIds = () => [...madeIds];
 
 function find<T extends { id: string }>(list: T[], id: string, what: string): T {
   const x = list.find((i) => i.id === id);
@@ -201,7 +212,19 @@ function find<T extends { id: string }>(list: T[], id: string, what: string): T 
 }
 
 /** Validates and applies one mutation to the db in place. Returns the id it created/touched. */
-export function applyMutation(db: Db, op: string, raw: unknown): string | undefined {
+export function applyMutation(db: Db, op: string, raw: unknown, ids?: unknown): string | undefined {
+  const known = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && UUID.test(x)).slice(0, 20) : [];
+  const taken = known.length ? JSON.stringify(db) : "";
+  givenIds = known.filter((x) => !taken.includes(x));
+  madeIds = [];
+  try {
+    return apply(db, op, raw);
+  } finally {
+    givenIds = [];
+  }
+}
+
+function apply(db: Db, op: string, raw: unknown): string | undefined {
   if (!(op in schemas)) throw new HttpError(400, `Operação desconhecida: ${op}`);
   const parsed = schemas[op as MutationOp].safeParse(raw);
   if (!parsed.success) {

@@ -1,9 +1,21 @@
 /* OurCoin service worker: opens offline (app shell), keeps built assets cached, handles reminder notifications. */
-const CACHE = "ourcoin-v4";
+const CACHE = "ourcoin-v5";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
+// the whole built app goes on the phone at install, so it opens with no network at all
+async function precache() {
+  const c = await caches.open(CACHE);
+  await c.addAll(SHELL);
+  try {
+    const list = await fetch("/precache.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : []));
+    await Promise.all(list.map((u) => c.add(u).catch(() => {})));
+  } catch {
+    /* dev server or no list: files are cached as they load */
+  }
+}
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -21,23 +33,25 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/.netlify/")) return;
 
-  // pages: network first, fall back to the cached shell when offline
+  // pages: network first, but on a slow or absent network open the copy on the phone after 4 s
   if (req.mode === "navigate") {
+    const net = fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put("/", copy));
+      }
+      return res;
+    });
+    const slow = new Promise((ok) => setTimeout(ok, 4000)).then(() => caches.match("/", { ignoreVary: true }));
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put("/", copy));
-          return res;
-        })
-        .catch(() => caches.match("/").then((r) => r || Response.error())),
+      Promise.race([net.catch(() => caches.match("/", { ignoreVary: true })), slow.then((r) => r || net)]).then((r) => r || net).catch(() => caches.match("/", { ignoreVary: true }).then((r) => r || Response.error())),
     );
     return;
   }
   // hashed build files never change: cache first
   if (url.pathname.startsWith("/assets/")) {
     e.respondWith(
-      caches.match(req).then(
+      caches.match(req, { ignoreVary: true }).then(
         (hit) =>
           hit ||
           fetch(req).then((res) => {
@@ -53,7 +67,7 @@ self.addEventListener("fetch", (e) => {
   }
   // everything else: cache, refreshed in the background
   e.respondWith(
-    caches.match(req).then((hit) => {
+    caches.match(req, { ignoreVary: true }).then((hit) => {
       const net = fetch(req)
         .then((res) => {
           if (res.ok) {

@@ -84,7 +84,7 @@ export const api = {
     return r;
   },
   db: () => request<{ db: Db; user: User; ai: boolean; voice?: { tts: boolean; stt: boolean }; storage: "postgres" | "netlify-blobs" | "ficheiro-local" }>("/db"),
-  mutate: <O extends MutationOp>(op: O, data: MutationInput<O>) => request<{ db: Db; id?: string }>("/mutate", { op, data }),
+  mutate: <O extends MutationOp>(op: O, data: MutationInput<O>, ids?: string[]) => request<{ db: Db; id?: string }>("/mutate", { op, data, ...(ids?.length ? { ids } : {}) }),
   aiAsk: (body: unknown) => request<{ jobId: string }>("/ai/ask", body),
   voiceReply: (messages: unknown[]) => request<{ content: unknown[] }>("/voice/reply", { messages }),
   voiceTranscribe: (audio: string, format: "wav" | "mp3") => request<{ text: string }>("/voice/transcribe", { audio, format }),

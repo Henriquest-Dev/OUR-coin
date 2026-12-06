@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins, Zap } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
 import { isLendingPath } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
+import { offline } from "../lib/offline.ts";
 import { auth, pendingAi, waitAi } from "../lib/api.ts";
 import { AssistantIcon, BrandMark, Wordmark } from "./brand.tsx";
 import { DropPage } from "./DropPage.tsx";
@@ -71,6 +72,8 @@ const BILLING: NavItem = { to: "/assinatura", label: "Assinatura", icon: Zap };
 const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHARED, BILLING, SETTINGS];
 
 export function logout() {
+  // the copy of the data kept for offline use does not stay on a phone someone signed out of
+  offline.clearCopy();
   auth.set(null);
   window.dispatchEvent(new Event("ourcoin:logout"));
 }
@@ -210,6 +213,21 @@ function useAiWatcher(onChat: boolean) {
   }, [onChat, tick, toast]);
 }
 
+/** thin bar while there is no network, or while changes made offline are still on the phone */
+function NetBar() {
+  const { offline, pending } = useData();
+  if (!offline && !pending) return null;
+  return (
+    <div role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-[#fff4d6] px-4 py-2.5 text-sm font-semibold text-[#6b4e00]">
+      <WifiOff className="size-4 shrink-0" />
+      <span className="min-w-0">
+        {offline ? "Sem rede. Podes continuar a registar: fica guardado no telefone." : "A enviar o que fizeste sem rede…"}
+        {pending > 0 && <span className="font-normal"> {pending === 1 ? "1 alteração por enviar." : `${pending} alterações por enviar.`}</span>}
+      </span>
+    </div>
+  );
+}
+
 export function Layout() {
   const { db, pf } = useData();
   useReminderAlerts();
@@ -268,6 +286,7 @@ export function Layout() {
       </aside>
 
       <main id="main" className="mx-auto max-w-6xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-36 lg:px-8 lg:pt-8 lg:pb-12">
+        <NetBar />
         <DropPage key={loc.pathname} id={loc.pathname}>
           <Outlet />
         </DropPage>

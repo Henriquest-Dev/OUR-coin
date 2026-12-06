@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDb } from "./types.ts";
-import { applyMutation } from "../server/mutations.ts";
+import { applyMutation, lastIds } from "../server/mutations.ts";
 import { balanceOf, billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, pickWallet, totalBalance, walletViews } from "./money.ts";
 
 describe("personal finance", () => {
@@ -136,5 +136,24 @@ describe("personal finance", () => {
       expect(totalBalance(walletViews(db, day.slice(0, 7)))).toBe(want);
       expect(monthMoney(db, day.slice(0, 7)).net).toBe(want);
     }
+  });
+
+  it("changes made offline keep the ids the phone gave them", () => {
+    const phone = emptyDb();
+    applyMutation(phone, "setup.personal", {});
+    const server = structuredClone(phone);
+    const w = phone.wallets[0].id;
+    // on the phone, offline: create, then edit the same record
+    const id = applyMutation(phone, "txn.upsert", { kind: "despesa", date: "2026-12-06", amount: 3_700, walletId: w })!;
+    const ids = lastIds();
+    expect(ids).toEqual([id]);
+    applyMutation(phone, "txn.upsert", { id, kind: "despesa", date: "2026-12-06", amount: 4_000, walletId: w });
+    // back online: the server replays both with the same id
+    expect(applyMutation(server, "txn.upsert", { kind: "despesa", date: "2026-12-06", amount: 3_700, walletId: w }, ids)).toBe(id);
+    applyMutation(server, "txn.upsert", { id, kind: "despesa", date: "2026-12-06", amount: 4_000, walletId: w });
+    expect(server.txns).toEqual(phone.txns.map((t) => ({ ...t, createdAt: expect.any(String) })));
+    // an id already in use, or not an id at all, is never taken
+    expect(applyMutation(server, "txn.upsert", { kind: "receita", date: "2026-12-06", amount: 100, walletId: w }, [id])).not.toBe(id);
+    expect(applyMutation(server, "txn.upsert", { kind: "receita", date: "2026-12-06", amount: 100, walletId: w }, ["x"])).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
