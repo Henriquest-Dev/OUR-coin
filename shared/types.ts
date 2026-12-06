@@ -188,6 +188,10 @@ export interface Txn {
   personId?: string;
   billId?: string;
   incomeId?: string;
+  /** money lent from this wallet (Empréstimos) */
+  loanId?: string;
+  /** a loan payment that came into this wallet */
+  paymentId?: string;
   note?: string;
   /**
    * fee charged by the wallet (M-Pesa, e-Mola, bank) for this movement. It leaves the wallet the

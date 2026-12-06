@@ -484,7 +484,7 @@ export function PersonalHome() {
                 <HandCoins className="size-6" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-bold">Empréstimos e cobranças</span>
+                <span className="block font-bold">Empréstimos</span>
                 <span className="block text-sm text-muted">
                   A receber {formatMT(k.receivable, { compact: true })}
                   {k.lateClients ? ` · ${k.lateClients} em atraso` : ""}

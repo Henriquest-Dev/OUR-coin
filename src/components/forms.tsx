@@ -7,6 +7,8 @@ import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "../../shared/types.ts";
 import { isOpen } from "../../shared/finance.ts";
 import { formatMT, parseMT, today, waLink } from "../../shared/format.ts";
 import { receiptMessage } from "../../shared/messages.ts";
+import { walletForMethod } from "../../shared/money.ts";
+import { WalletMark } from "./icons.tsx";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, LinkButton, Segmented, Sheet, StateIcon } from "./ui.tsx";
 import { DocButton, ReminderSheet, WhatsAppSheet, type ReminderPreset } from "./whatsapp.tsx";
@@ -57,8 +59,11 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
   const [method, setMethod] = useState<PaymentMethod>("dinheiro");
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
+  const [wallet, setWallet] = useState<string | null>(null); // null → follow the payment method
   const [done, setDone] = useState<string | null>(null);
   const { busy, run } = useSubmit();
+  const wallets = db.wallets.filter((w) => !w.archived);
+  const toWallet = wallet ?? walletForMethod(db, method) ?? "";
 
   const shown = amount ?? (suggested ? centsToInput(suggested) : "");
   const cents = parseMT(shown);
@@ -67,6 +72,7 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
     setAmount(null);
     setNote("");
     setLoanId("");
+    setWallet(null);
     onClose();
   };
 
@@ -74,7 +80,7 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
     e.preventDefault();
     if (!lid || !cents) return;
     void run(async () => {
-      const id = await mutate("payment.create", { loanId: lid, amount: cents, method, date, note }, "Pagamento registado ✓");
+      const id = await mutate("payment.create", { loanId: lid, amount: cents, method, date, note, walletId: toWallet }, "Pagamento registado ✓");
       setDone(id ?? null);
     });
   };
@@ -138,6 +144,22 @@ export function PaymentSheet({ open, onClose, loanId: fixedLoan, presetAmount }:
         <Field label="Como pagou">
           {() => <Segmented label="Método" value={method} onChange={setMethod} options={(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((m) => ({ value: m, label: PAYMENT_METHODS[m] }))} />}
         </Field>
+        {wallets.length > 0 && (
+          <Field label="Entrou em que carteira?">
+            {(id) => (
+              <Picker
+                id={id}
+                title="Entrou em que carteira?"
+                value={toWallet}
+                onChange={setWallet}
+                options={[
+                  ...wallets.map((w) => ({ value: w.id, label: w.name, icon: <WalletMark wallet={w} size={28} /> })),
+                  { value: "", label: "Não pôr em nenhuma carteira", hint: "Só registar o pagamento" },
+                ]}
+              />
+            )}
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Data">{(id) => <DateField id={id} value={date} max={today()} onChange={(v) => setDate(v)} required />}</Field>
           <Field label="Nota">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Opcional" />}</Field>

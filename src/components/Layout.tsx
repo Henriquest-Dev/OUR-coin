@@ -22,13 +22,15 @@ const PERSONAL: NavItem[] = [
   { to: "/despesas", label: "Despesas", icon: Receipt },
   { to: "/historico", label: "Histórico", icon: History },
   { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
+  { to: "/cobrancas", label: "Empréstimos", icon: HandCoins },
   { to: "/pessoas", label: "Pessoas", icon: Contact },
 ];
+/** the lending pages: one "Empréstimos" entry in Finanças opens them, with these tabs on top */
 const LENDING: NavItem[] = [
   { to: "/cobrancas", label: "Painel", icon: LayoutDashboard },
   { to: "/clientes", label: "Clientes", icon: Users },
   { to: "/emprestimos", label: "Empréstimos", icon: BookOpen },
-  { to: "/caixa", label: "Caixa", icon: HandCoins },
+  { to: "/caixa", label: "Caixa", icon: Banknote },
   { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
   { to: "/equipa", label: "Equipa", icon: UsersRound },
 ];
@@ -45,52 +47,34 @@ const SHARED: NavItem[] = [
 ];
 const NAV_GROUPS: { title: string; items: NavItem[]; panel?: Panel }[] = [
   { title: "Finanças", items: PERSONAL, panel: "pessoal" },
-  { title: "Empréstimos", items: LENDING, panel: "emprestimos" },
   { title: "Negócio", items: SHOP, panel: "negocio" },
   { title: "Geral", items: SHARED },
 ];
-export type Panel = "pessoal" | "emprestimos" | "negocio";
-export type SecondPanel = "emprestimos" | "negocio";
+/** Two panels only: Finanças (money, wallets and lending) and Negócio (the shop). */
+export type Panel = "pessoal" | "negocio";
 
-export const PANEL_INFO: Record<SecondPanel, { label: string; home: string }> = {
-  emprestimos: { label: "Empréstimos", home: "/cobrancas" },
-  negocio: { label: "Negócio", home: "/negocio" },
+/** Which panel the person is in, from the page they are on. Lending pages are part of Finanças. */
+export function usePanel(): { panel: Panel; lendingPage: boolean } {
+  const loc = useLocation();
+  return { panel: isShopPath(loc.pathname) ? "negocio" : "pessoal", lendingPage: isLendingPath(loc.pathname) };
+}
+
+/** whether this person lends money (has loans or clients, or said so): shows the lending bits */
+export const useLending = (): boolean => {
+  const { db } = useData();
+  return !!db.settings.lending || db.loans.length > 0 || db.clients.length > 0;
 };
 
-/** Which panel the person is in, from the page they are on. */
-export function usePanel(): { panel: Panel } {
-  const loc = useLocation();
-  return { panel: isShopPath(loc.pathname) ? "negocio" : isLendingPath(loc.pathname) ? "emprestimos" : "pessoal" };
-}
-
-/**
- * The second panel next to Finanças, chosen in Definições (Empréstimos or Negócio). Before that
- * choice existed, people who lend got Empréstimos: they keep it until they swap.
- */
-export function useSecondPanel(): SecondPanel | null {
-  const { db } = useData();
-  const p = db.settings.panel2;
-  if (p !== undefined) return p || null;
-  return db.settings.lending || db.loans.length > 0 || db.clients.length > 0 ? "emprestimos" : null;
-}
-
-/** the lending panel is the second panel */
-export const useLending = (): boolean => useSecondPanel() === "emprestimos";
-
-/** Finanças | (Empréstimos or Negócio) switch: one tap changes panel. */
+/** Finanças | Negócio switch, always on top: one tap changes panel. */
 export function PanelSwitch({ className = "" }: { className?: string }) {
   const { panel } = usePanel();
   const nav = useNavigate();
-  const chosen = useSecondPanel();
-  // on a page of the other panel (an old link), that one shows so the switch stays truthful
-  const second: SecondPanel | null = panel === "pessoal" ? chosen : panel;
-  if (!second) return null;
   return (
     <div role="tablist" aria-label="Painel" className={`grid grid-cols-2 rounded-full bg-[#ebe9e2] p-1 text-sm font-semibold ${className}`}>
       {(
         [
           ["pessoal", "Finanças", "/"],
-          [second, PANEL_INFO[second].label, PANEL_INFO[second].home],
+          ["negocio", "Negócio", "/negocio"],
         ] as const
       ).map(([k, label, to]) => (
         <button key={k} type="button" role="tab" aria-selected={panel === k} onClick={() => panel !== k && nav(to)} className="relative rounded-full px-3 py-2">
@@ -102,9 +86,28 @@ export function PanelSwitch({ className = "" }: { className?: string }) {
   );
 }
 
+/** chips on top of every lending page, so lending lives inside Finanças without crowding its menu */
+function LendingTabs() {
+  return (
+    <nav aria-label="Empréstimos" className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:px-0">
+      {LENDING.map((n) => (
+        <NavLink
+          key={n.to}
+          to={n.to}
+          end={n.to === "/emprestimos"}
+          className={({ isActive }) => `flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition ${isActive ? "bg-forest text-white" : "bg-white text-muted shadow-sm hover:text-ink"}`}
+        >
+          <n.icon className="size-4" strokeWidth={2.2} />
+          {n.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
 const SETTINGS: NavItem = { to: "/definicoes", label: "Definições", icon: Settings };
 const BILLING: NavItem = { to: "/assinatura", label: "Assinatura", icon: Zap };
-const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHOP, ...SHARED, BILLING, SETTINGS];
+const NAV: NavItem[] = [...PERSONAL, ...LENDING.slice(1), ...SHOP, ...SHARED, BILLING, SETTINGS];
 
 export function logout() {
   // the copy of the data kept for offline use does not stay on a phone someone signed out of
@@ -116,7 +119,9 @@ export function logout() {
 function ActionMenu({ onClose }: { onClose: () => void }) {
   const quick = useQuick();
   const nav = useNavigate();
-  const { panel } = usePanel();
+  const { panel, lendingPage } = usePanel();
+  const { db } = useData();
+  const hasLoans = db.loans.length > 0;
   const all: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
     {
       title: "O meu dinheiro",
@@ -124,6 +129,8 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
         { label: "Gastei dinheiro", sub: "Despesa: chapa, comida, crédito…", icon: <ArrowUpRight />, run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }), lime: true },
         { label: "Recebi dinheiro", sub: "Salário, venda, alguém me pagou", icon: <ArrowDownLeft />, run: () => quick.open("txn", { txnPreset: { kind: "receita" } }) },
         { label: "Passei entre carteiras", sub: "Ex.: do banco para o M-Pesa", icon: <ArrowLeftRight />, run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }) },
+        { label: "Emprestei dinheiro", sub: "Sai de uma carteira, com prazos", icon: <Banknote />, run: () => nav("/emprestimos/novo") },
+        ...(hasLoans ? [{ label: "Recebi pagamento de empréstimo", sub: "Entra numa carteira, com recibo", icon: <HandCoins />, run: () => quick.open("payment") }] : []),
         { label: "Despesa fixa", sub: "Renda, luz, escola…", icon: <CalendarClock />, run: () => quick.open("bill") },
         { label: "Lembrete", sub: "Conta a pagar, cobrança, mensagem", icon: <Bell />, run: () => quick.open("reminder") },
         { label: "Mensagem WhatsApp", sub: "Para qualquer número", icon: <MessageCircle />, run: () => quick.open("whatsapp") },
@@ -132,11 +139,9 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
     {
       title: "Empréstimos",
       items: [
-        { label: "Recebi um pagamento", sub: "De um cliente, com recibo", icon: <HandCoins />, run: () => quick.open("payment") },
-        { label: "Novo empréstimo", sub: "Em 4 passos", icon: <Banknote />, run: () => nav("/emprestimos/novo") },
         { label: "Novo cliente", sub: "Ficha completa", icon: <UserPlus />, run: () => quick.open("client") },
-        { label: "Despesa do negócio", sub: "Transporte, crédito, salários…", icon: <Receipt />, run: () => quick.open("expense") },
-        { label: "Movimento de caixa", sub: "Pôr ou tirar dinheiro do negócio", icon: <Wallet />, run: () => quick.open("cash") },
+        { label: "Despesa dos empréstimos", sub: "Transporte, crédito, salários…", icon: <Receipt />, run: () => quick.open("expense") },
+        { label: "Movimento de caixa", sub: "Pôr ou tirar dinheiro dos empréstimos", icon: <Wallet />, run: () => quick.open("cash") },
       ],
     },
     {
@@ -153,12 +158,8 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
       ],
     },
   ];
-  const second = useSecondPanel();
-  const mine = all[0];
-  const lend = all[1];
-  const shop = all[2];
-  const extra = panel === "emprestimos" ? lend : panel === "negocio" ? shop : second === "emprestimos" ? lend : second === "negocio" ? shop : null;
-  const groups = panel === "pessoal" ? (extra ? [mine, extra] : [mine]) : [extra!, mine];
+  const [mine, lend, shop] = all;
+  const groups = panel === "negocio" ? [shop, mine] : lendingPage ? [mine, lend] : [mine];
   for (const g of groups) for (const it of g.items) it.lime = false;
   groups[0].items[0].lime = true;
   return (
@@ -286,7 +287,7 @@ export function Layout() {
   const dueCount = dueReminders(db, pf.today).length;
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
-  const { panel } = usePanel();
+  const { panel, lendingPage } = usePanel();
   useAiWatcher(loc.pathname === "/assistente");
   useEffect(() => {
     setMenu(false);
@@ -306,23 +307,26 @@ export function Layout() {
         </div>
         <PanelSwitch className="mb-4" />
         <nav aria-label="Principal" className="-mx-1 flex flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-          {[{ title: "", items: panel === "emprestimos" ? LENDING : panel === "negocio" ? SHOP : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [BILLING, SETTINGS] }].map((g, gi) => (
+          {[{ title: "", items: panel === "negocio" ? SHOP : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [BILLING, SETTINGS] }].map((g, gi) => (
             <div key={gi} className={g.title === "end" ? "mt-auto" : gi ? "mt-3 border-t border-line pt-3" : ""}>
               {g.items.map((n) => (
                 <NavLink
                   key={n.to}
                   to={n.to}
                   end={n.end}
-                  className={({ isActive }) => `relative flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition-colors ${isActive ? "text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
+                  className={({ isActive }) => `relative flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition-colors ${isActive || (n.to === "/cobrancas" && lendingPage) ? "text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
                 >
-                  {({ isActive }) => (
+                  {({ isActive: active }) => {
+                    const isActive = active || (n.to === "/cobrancas" && lendingPage);
+                    return (
                     <>
                       {isActive && <LiquidPill id="side-drop" className="bg-forest" />}
                       <n.icon className={`relative size-[1.15rem] ${isActive && n.ai ? "text-lime" : ""}`} strokeWidth={2.2} />
                       <span className="relative flex-1">{n.label}</span>
                       {n.to === "/lembretes" && dueCount > 0 && <span className={`relative grid min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${isActive ? "bg-lime text-forest" : "bg-coral text-white"}`}>{dueCount}</span>}
                     </>
-                  )}
+                    );
+                  }}
                 </NavLink>
               ))}
             </div>
@@ -338,6 +342,12 @@ export function Layout() {
 
       <main id="main" className="mx-auto max-w-6xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-36 lg:px-8 lg:pt-8 lg:pb-12">
         <NetBar />
+        {lendingPage && !loc.pathname.startsWith("/emprestimos/novo") && (
+          <>
+            <PanelSwitch className="mb-3 lg:hidden" />
+            <LendingTabs />
+          </>
+        )}
         <DropPage key={loc.pathname} id={loc.pathname}>
           <Outlet />
         </DropPage>
@@ -346,12 +356,7 @@ export function Layout() {
       {/* mobile floating tab bar */}
       <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
         <div className="flex w-full max-w-sm items-center justify-between rounded-full bg-[#101a15] p-2 shadow-[0_14px_40px_-10px_rgb(15_26_21/0.55)]">
-          {panel === "emprestimos" ? (
-            <>
-              <Tab to="/cobrancas" icon={LayoutDashboard} label="Painel" />
-              <Tab to="/clientes" icon={Users} label="Clientes" />
-            </>
-          ) : panel === "negocio" ? (
+          {panel === "negocio" ? (
             <>
               <Tab to="/negocio" icon={Store} label="Negócio" end />
               <Tab to="/negocio/clientes" icon={Users} label="Clientes" />

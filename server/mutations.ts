@@ -5,10 +5,20 @@ import { buildPortfolio, evaluateLoan } from "../shared/finance.ts";
 import { addDays, addMonths, formatMT, normalizePhone, today } from "../shared/format.ts";
 import { HttpError } from "./storage.ts";
 import { DEFAULT_CATEGORIES, DEFAULT_WALLETS, emptyShop } from "../shared/types.ts";
-import { balanceOf, compensatingAdjust } from "../shared/money.ts";
+import { balanceOf, compensatingAdjust, walletForMethod } from "../shared/money.ts";
 import { provider } from "../shared/providers.ts";
 import { customerView, itemsTotal, shopOf, tillExpected } from "../shared/shop.ts";
 import type { Product, SaleItem, Sale, ShopCustomer, ShopMove, ShopPay } from "../shared/types.ts";
+
+/** the category lending goes in (Empréstimos / Empréstimos recebidos), made the first time it is needed */
+function lendingCategory(db: Db, kind: "despesa" | "receita"): string {
+  const want = kind === "despesa" ? "Empréstimos" : "Empréstimos recebidos";
+  const found = db.categories.find((c) => c.kind === kind && c.name.trim().toLowerCase() === want.toLowerCase()) ?? (kind === "despesa" ? db.categories.find((c) => c.kind === kind && /^empr[eé]stimos?$/i.test(c.name.trim())) : undefined);
+  if (found) return found.id;
+  const c = { id: newId(), name: want, kind, icon: kind === "despesa" ? "fa:hand-holding-dollar" : "fa:money-bill-transfer", createdAt: now() };
+  db.categories.push(c);
+  return c.id;
+}
 
 function checkRefs(db: Db, v: { categoryId?: string; walletId?: string; personId?: string }) {
   if (v.categoryId && !db.categories.some((c) => c.id === v.categoryId)) throw new HttpError(404, "Campo de despesa não encontrado");
@@ -88,6 +98,8 @@ const schemas = {
       firstDueDate: date,
       collateral: opt(300),
       notes: opt(2000),
+      /** the wallet the money left from ("" = do not touch the wallets) */
+      walletId: optId,
     })
     .refine((l) => l.firstDueDate >= l.startDate, { message: "a primeira prestação não pode ser antes do empréstimo" }),
   "loan.update": z.object({ id, collateral: opt(300), notes: opt(2000) }),
@@ -102,6 +114,8 @@ const schemas = {
     method,
     collectorId: id.optional(),
     note: opt(300),
+    /** the wallet the money came into; "" = none; absent = the wallet that matches the method, if there is exactly one */
+    walletId: z.string().max(40).optional(),
   }),
   "payment.delete": z.object({ id }),
   "expense.upsert": z.object({ id: id.optional(), date, amount: cents, category, description: text(200).min(1) }),
@@ -350,10 +364,14 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       return id;
     }
     case "loan.create": {
-      const v = d as unknown as z.output<(typeof schemas)["loan.create"]>;
-      find(db.clients, v.clientId, "Cliente");
+      const { walletId, ...v } = d as unknown as z.output<(typeof schemas)["loan.create"]>;
+      const client = find(db.clients, v.clientId, "Cliente");
+      if (walletId) find(db.wallets, walletId, "Carteira");
       const loan = { ...v, id: newId(), charges: [], createdAt: now() };
       db.loans.push(loan);
+      // lending is money leaving the wallet (it comes back with the payments)
+      if (walletId)
+        db.txns.push({ id: newId(), kind: "despesa", date: v.startDate, amount: v.principal, walletId, categoryId: lendingCategory(db, "despesa"), loanId: loan.id, note: `Empréstimo a ${client.name}`, createdAt: now() });
       return loan.id;
     }
     case "loan.update": {
@@ -390,6 +408,8 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       if (db.payments.some((p) => p.loanId === id)) throw new HttpError(400, "Este empréstimo já tem pagamentos. Apague os pagamentos primeiro, ou dê-o como perdido.");
       db.loans = db.loans.filter((l) => l.id !== id);
       db.reminders = db.reminders.filter((r) => r.loanId !== id);
+      // the money taken from the wallet for it goes back
+      db.txns = db.txns.filter((t) => t.loanId !== id);
       return id;
     }
     case "payment.create": {
@@ -400,14 +420,21 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       if (v.amount > view.balance) throw new HttpError(400, `O valor é maior do que o saldo em aberto (${(view.balance / 100).toFixed(2)} MT).`);
       if (v.collectorId) find(db.collectors, v.collectorId, "Cobrador");
       const client = db.clients.find((c) => c.id === l.clientId);
-      const p = { ...v, collectorId: v.collectorId ?? client?.collectorId, id: newId(), createdAt: now() };
+      const { walletId: asked, ...rest } = v;
+      const p = { ...rest, collectorId: v.collectorId ?? client?.collectorId, id: newId(), createdAt: now() };
       db.payments.push(p);
+      const walletId = asked === undefined ? walletForMethod(db, v.method) : asked || undefined;
+      if (walletId) {
+        find(db.wallets, walletId, "Carteira");
+        db.txns.push({ id: newId(), kind: "receita", date: v.date, amount: v.amount, walletId, categoryId: lendingCategory(db, "receita"), paymentId: p.id, note: `Pagamento de ${client?.name ?? "cliente"}`, createdAt: now() });
+      }
       return p.id;
     }
     case "payment.delete": {
       const { id } = d as { id: string };
       find(db.payments, id, "Pagamento");
       db.payments = db.payments.filter((p) => p.id !== id);
+      db.txns = db.txns.filter((t) => t.paymentId !== id);
       return id;
     }
     case "expense.upsert": {

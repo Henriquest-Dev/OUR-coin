@@ -9,6 +9,9 @@ import { addPeriods, annualRate, buildSchedule, interestFor } from "../../shared
 import { formatDate, formatMT, parseMT, today, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { ClientSheet } from "../components/forms.tsx";
+import { Picker } from "../components/Picker.tsx";
+import { WalletMark } from "../components/icons.tsx";
+import { balanceOf, pickWallet } from "../../shared/money.ts";
 import { Avatar, Button, Field, GradeBadge, LinkButton, Money, ProgressBar, Segmented, StateIcon } from "../components/ui.tsx";
 
 const QUICK = [500, 1000, 2000, 5000, 10000, 20000];
@@ -32,6 +35,7 @@ export function NewLoan() {
   const [startDate, setStartDate] = useState(today());
   const [firstDue, setFirstDue] = useState<string | null>(null);
   const [collateral, setCollateral] = useState("");
+  const [walletId, setWalletId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [doneId, setDoneId] = useState<string | null>(null);
 
@@ -44,6 +48,10 @@ export function NewLoan() {
   const interest = principal > 0 ? interestFor(principal, mode, rateNum, installments) : 0;
   const apr = principal > 0 ? annualRate(terms) : 0;
   const client = pf.clientById.get(clientId);
+  const wallets = db.wallets.filter((w) => !w.archived);
+  /** Until the user picks, follow the wallet that can cover the amount. "" = not from any wallet. */
+  const fromWallet = walletId ?? (wallets.length ? (pickWallet(db, principal) ?? [...wallets].sort((a, b) => balanceOf(db, b.id) - balanceOf(db, a.id))[0].id) : "");
+  const fromW = wallets.find((w) => w.id === fromWallet);
 
   const clients = pf.clients
     .filter((c) => !q || `${c.client.name} ${c.client.phone} ${c.client.nickname ?? ""}`.toLowerCase().includes(q.toLowerCase()))
@@ -53,7 +61,7 @@ export function NewLoan() {
   const save = async () => {
     setBusy(true);
     try {
-      const id = await mutate("loan.create", { clientId, ...terms, collateral }, "Empréstimo registado ✓");
+      const id = await mutate("loan.create", { clientId, ...terms, collateral, walletId: fromWallet || undefined }, "Empréstimo registado ✓");
       setDoneId(id ?? null);
     } catch {
       /* toast shown */
@@ -160,10 +168,26 @@ export function NewLoan() {
                   </button>
                 ))}
               </div>
-              <p className={`text-sm font-bold ${principal > k.cash ? "text-coral-dark" : "text-muted"}`}>
-                Caixa disponível: {formatMT(k.cash)}
-                {principal > k.cash ? " — o valor é maior do que o caixa." : ""}
-              </p>
+              {wallets.length > 0 ? (
+                <div className="grid gap-1.5">
+                  <p className="text-sm font-semibold text-muted">De que carteira saiu o dinheiro?</p>
+                  <Picker
+                    value={fromWallet}
+                    onChange={setWalletId}
+                    title="De que carteira saiu?"
+                    options={[
+                      ...wallets.map((w) => ({ value: w.id, label: w.name, hint: formatMT(balanceOf(db, w.id)), icon: <WalletMark wallet={w} size={28} /> })),
+                      { value: "", label: "Não tirar de nenhuma carteira", hint: "Só registar o empréstimo" },
+                    ]}
+                  />
+                  {fromW && principal > balanceOf(db, fromW.id) && <p className="text-sm font-bold text-coral-dark">Saldo em {fromW.name}: {formatMT(balanceOf(db, fromW.id))}. Fica negativo.</p>}
+                </div>
+              ) : (
+                <p className={`text-sm font-bold ${principal > k.cash ? "text-coral-dark" : "text-muted"}`}>
+                  Caixa disponível: {formatMT(k.cash)}
+                  {principal > k.cash ? " — o valor é maior do que o caixa." : ""}
+                </p>
+              )}
             </section>
           )}
 
@@ -230,6 +254,7 @@ export function NewLoan() {
                     <Money cents={principal + interest} className="font-bold" />
                   </div>
                 </div>
+                <p className="mt-3 text-sm font-semibold text-muted">{fromW ? `Sai da carteira ${fromW.name} como despesa.` : "Não sai de nenhuma carteira."}</p>
                 <ul className="mt-4 divide-y divide-line">
                   {schedule.map((i) => (
                     <li key={i.n} className="flex justify-between py-2 font-bold">

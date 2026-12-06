@@ -292,3 +292,12 @@ export function explainGap(db: Db, walletId: string, actual: Cents, day: ISODate
   }
   return { gap, hints: hints.slice(0, 4) };
 }
+
+/** the wallet a loan payment surely went into, from how it was paid: only when exactly one wallet matches */
+export function walletForMethod(db: Db, method: string): string | undefined {
+  const kinds: Record<string, string[]> = { dinheiro: ["dinheiro"], mpesa: ["mpesa"], emola: ["emola"], mkesh: ["mkesh"], banco: ["banco"] };
+  const want = kinds[method];
+  if (!want) return undefined;
+  const live = db.wallets.filter((w) => !w.archived && want.includes(w.kind));
+  return live.length === 1 ? live[0].id : undefined;
+}
