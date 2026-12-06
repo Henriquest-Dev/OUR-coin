@@ -12,6 +12,7 @@ import { ProviderMark } from "./icons.tsx";
 import { MoneyInput, parseSigned } from "./money.tsx";
 import { useQuick } from "./forms.tsx";
 import { Check, ChevronDown, X } from "./fa.tsx";
+import { enablePush, pushActive, pushSupport } from "../lib/pwa.ts";
 
 const COMMON = ["dinheiro", "mpesa", "emola", "mkesh"];
 const pick = (id: string) => PROVIDERS.find((p) => p.id === id)!;
@@ -123,15 +124,29 @@ export function FirstWallets() {
   );
 }
 
+/** turns the evening nudge on: it arrives as a notification, so this phone must allow them */
+export function useNudge() {
+  const { mutate, toast } = useData();
+  return async (on: boolean, time = "20:00") => {
+    if (on && !(await pushActive().catch(() => false))) {
+      const r = await enablePush().catch(() => "indisponivel" as const);
+      if (r === "negado") return toast("O telefone não deixou mostrar notificações. Permite nas definições do navegador e tenta outra vez.", "erro");
+      if (r === "indisponivel") return toast(pushSupport() === "instalar" ? "Para receber o lembrete, instala primeiro a app no ecrã principal (Partilhar → Adicionar ao ecrã principal)." : "Este telefone não recebe notificações da app.", "erro");
+    }
+    await mutate("settings.update", { dailyNudge: on ? time : "" }, on ? `Lembrete às ${time} ligado ✓` : "Lembrete à noite desligado").catch(() => {});
+  };
+}
+
 /** Three steps on the home page until they are done (or closed). */
 export function StepsCard() {
   const { db, mutate } = useData();
   const quick = useQuick();
+  const nudge = useNudge();
   if (db.settings.stepsHidden) return null;
   const steps = [
     { done: db.wallets.some((w) => !w.archived), label: "Carteiras com o que tens hoje", run: () => quick.open("wallet") },
     { done: db.txns.some((t) => t.kind === "despesa"), label: "Regista o teu primeiro gasto", run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }) },
-    { done: !!db.settings.dailyNudge, label: "Lembrete à noite para não te esqueceres", run: () => void mutate("settings.update", { dailyNudge: "20:00" }, "Lembrete às 20:00 ligado ✓").catch(() => {}) },
+    { done: !!db.settings.dailyNudge, label: "Lembrete à noite para não te esqueceres", run: () => void nudge(true) },
   ];
   const left = steps.filter((s) => !s.done).length;
   if (!left) return null;

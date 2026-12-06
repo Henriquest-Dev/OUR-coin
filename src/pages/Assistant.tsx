@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
+import { quickParse } from "../../shared/quickParse.ts";
+import { useQuick } from "../components/forms.tsx";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, ArrowUp, BarChart3, Banknote, Bus, CalendarClock, Check, Copy, HandCoins, History, MessageCircle, Mic, Phone, Plus, RotateCcw, Send, Square, Sun, Tags, Trash2, X } from "../components/fa.tsx";
 import { AiAvatar, AiFace } from "../components/AiFace.tsx";
@@ -359,7 +361,15 @@ function AutoRun({ id, run }: { id: string; run: () => Promise<unknown> }) {
 }
 
 export function Assistant() {
-  const { db, pf, aiEnabled, voice, mutate } = useData();
+  const { db, pf, aiEnabled, voice, mutate, offline } = useData();
+  const quick = useQuick();
+  /** the assistant cannot answer: a simple record still goes in, through the form filled in */
+  const byForm = (text: string) => {
+    const q = quickParse(db, text);
+    if (!q) return false;
+    quick.open("txn", { txnPreset: { ...q, heard: text } });
+    return true;
+  };
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const [chatId, setChatId] = useState(() => ls.get(CURRENT_KEY) ?? newId());
@@ -543,6 +553,14 @@ export function Assistant() {
     }
     if (dictating) dict.cancel();
     setError(null);
+    if (offline || !navigator.onLine) {
+      if (byForm(text)) {
+        setInput("");
+        return;
+      }
+      setError({ text: "Sem rede, o assistente não consegue responder. Para registar, escreve assim: gastei 60 de chapa do M-Pesa." });
+      return;
+    }
     const next = nextTurn(base, text);
     setMsgs(next);
     setInput("");
@@ -945,6 +963,16 @@ export function Assistant() {
           <div className="flex flex-wrap items-center gap-3 rounded-[20px] bg-coral-soft p-3 text-coral-dark">
             <AlertCircle className="size-5 shrink-0" />
             <span className="min-w-0 flex-1 basis-52 font-semibold">{error.text}</span>
+            {error.retry && quickParse(db, error.retry) && (
+              <Button
+                small
+                onClick={() => {
+                  if (byForm(error.retry!)) setError(null);
+                }}
+              >
+                Registar sem o assistente
+              </Button>
+            )}
             {error.retry && (
               <Button small tone="white" onClick={() => void ask(error.retry!)}>
                 <RotateCcw className="size-4" /> Tentar outra vez

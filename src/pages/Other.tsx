@@ -19,7 +19,7 @@ import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, Sheet, StateIcon, Toggle } from "../components/ui.tsx";
 import { bigText, pinLock } from "../lib/prefs.ts";
-import { enablePush, pushActive } from "../lib/pwa.ts";
+import { useNudge } from "../components/FirstSteps.tsx";
 import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, useLending, usePanel } from "../components/Layout.tsx";
 import { ask } from "../components/Confirm.tsx";
 
@@ -133,11 +133,8 @@ function AppWaySection() {
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
   const save = (v: Parameters<typeof mutate<"settings.update">>[1], ok: string) => void mutate("settings.update", v, ok).catch(() => {});
-  const nudgeOn = async (on: boolean) => {
-    // the nudge arrives as a notification: ask for permission on this phone first
-    if (on && !(await pushActive().catch(() => false))) await enablePush().catch(() => {});
-    save({ dailyNudge: on ? s.dailyNudge || "20:00" : "" }, on ? "Lembrete à noite ligado ✓" : "Lembrete à noite desligado");
-  };
+  const nudge = useNudge();
+  const nudgeOn = (on: boolean) => nudge(on, s.dailyNudge || "20:00");
   const Row = ({ title, sub, right }: { title: string; sub: string; right: ReactNode }) => (
     <div className="flex items-center gap-4 py-3">
       <div className="min-w-0 flex-1">
