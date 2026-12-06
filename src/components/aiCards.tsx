@@ -15,7 +15,7 @@ import { useData } from "../lib/store.tsx";
 import { Button } from "./ui.tsx";
 import { CatIcon, ProviderMark, WalletMark } from "./icons.tsx";
 import { Picker } from "./Picker.tsx";
-import { iconKey } from "../../shared/icons.ts";
+import { iconOf } from "../../shared/icons.ts";
 import { PROVIDERS, provider as providerById } from "../../shared/providers.ts";
 
 type Input = Record<string, unknown>;
@@ -338,7 +338,7 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
     const nm = f.newCategory.trim();
     if (!nm) return undefined;
     const existing = db.categories.find((c) => c.kind === kind && c.name.toLowerCase() === nm.toLowerCase());
-    return existing?.id ?? (await mutate("category.upsert", { name: nm, kind, icon: iconKey(undefined, nm, kind) }));
+    return existing?.id ?? (await mutate("category.upsert", { name: nm, kind, icon: iconOf(undefined, nm, kind) }));
   };
   const catLabel = () => (f.categoryId === NEW ? f.newCategory.trim() : db.categories.find((c) => c.id === f.categoryId)?.name);
 
@@ -741,7 +741,7 @@ function CategoriesCard({ input: i, state, mark, auto, runKey }: { input: Input;
     setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   };
   const valid = items.filter((x) => x.name.trim());
-  const withIcon = (c: (typeof items)[number]) => ({ ...c, icon: iconKey(c.icon, c.name, c.kind) });
+  const withIcon = (c: (typeof items)[number]) => ({ ...c, icon: iconOf(c.icon, c.name, c.kind) });
 
   return (
     <Shell

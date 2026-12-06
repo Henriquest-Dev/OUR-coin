@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { iconKey } from "../shared/icons.ts";
+import { iconOf } from "../shared/icons.ts";
 import type { Db } from "../shared/types.ts";
 import { buildPortfolio, evaluateLoan } from "../shared/finance.ts";
 import { addDays, addMonths, formatMT, normalizePhone, today } from "../shared/format.ts";
@@ -146,7 +146,7 @@ const schemas = {
     name: text(40).min(1, "nome obrigatório"),
     kind: z.enum(["despesa", "receita"]).default("despesa"),
     budget: z.number().int().min(0).max(1e13).optional().transform((v) => v || undefined),
-    icon: z.string().max(24).optional(),
+    icon: z.string().max(48).optional(),
   }),
   "category.delete": z.object({ id }),
   "person.upsert": z.object({
@@ -471,7 +471,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
         }
       } else if (!db.wallets.length) for (const w of DEFAULT_WALLETS) db.wallets.push({ ...w, id: newId(), initialBalance: 0, createdAt: now() });
       if (!db.categories.length) for (const c of DEFAULT_CATEGORIES) db.categories.push({ ...c, id: newId(), createdAt: now() });
-      for (const c of db.categories) c.icon = iconKey(c.icon, c.name, c.kind);
+      for (const c of db.categories) c.icon = iconOf(c.icon, c.name, c.kind);
       return;
     }
     case "wallet.upsert": {
@@ -508,7 +508,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
     }
     case "category.upsert": {
       const v = d as unknown as z.output<(typeof schemas)["category.upsert"]>;
-      v.icon = iconKey(v.icon, v.name, v.kind);
+      v.icon = iconOf(v.icon, v.name, v.kind);
       const same = db.categories.find((c) => c.id !== v.id && c.kind === v.kind && c.name.toLowerCase() === v.name.toLowerCase());
       if (same) {
         if (v.id) throw new HttpError(400, `Já existe o campo “${v.name}”.`);

@@ -2,6 +2,7 @@
  * Icons for expense fields, stored as short keys (never emoji). Older data may still hold an
  * emoji: iconKey() turns it into the matching key, or guesses one from the field's name.
  */
+import { bankIcon, pickIcon } from "./iconBank.ts";
 export const ICON_KEYS = [
   "cart", "utensils", "home", "bolt", "water", "bus", "car", "fuel", "phone", "wifi", "tv",
   "health", "pill", "book", "school", "baby", "family", "heart", "church", "party", "gift",
@@ -59,4 +60,22 @@ export function iconKey(icon: string | undefined, name = "", kind: "despesa" | "
   const n = norm(name);
   for (const [re, k] of BY_NAME) if (re.test(n)) return k;
   return kind === "receita" ? "coins" : "box";
+}
+
+/** a field's icon value as stored: one of the short keys above, or a bank icon ("fa:…", "fab:…") */
+export type IconId = IconKey | `fa:${string}` | `fab:${string}`;
+
+/**
+ * The icon to show for a field: the one the person chose; else a clear match for the name from
+ * the short list ("Renda" → home) or from the bank of ~1900 icons ("Skate" → a skater); else a box.
+ * The plain defaults (box, coins) count as "not chosen", so an older "Skate" field shows a skater too.
+ */
+export function iconOf(icon: string | undefined, name = "", kind: "despesa" | "receita" = "despesa"): IconId {
+  if (bankIcon(icon)) return icon as IconId;
+  const fallback: IconKey = kind === "receita" ? "coins" : "box";
+  const key = icon ? iconKey(icon, "", kind) : undefined;
+  if (key && key !== "box" && key !== "coins") return key;
+  const byName = iconKey(undefined, name, kind);
+  if (byName !== fallback) return byName;
+  return (pickIcon(name) as IconId | undefined) ?? key ?? fallback;
 }

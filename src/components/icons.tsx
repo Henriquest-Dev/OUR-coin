@@ -6,7 +6,8 @@ import {
   UtensilsCrossed, Wallet as WalletLucide, Wifi, Wrench, Zap, type LucideIcon,
 } from "./fa.tsx";
 import type { Category, Wallet } from "../../shared/types.ts";
-import { ICON_KEYS, iconKey, type IconKey } from "../../shared/icons.ts";
+import { ICON_KEYS, iconOf, type IconId, type IconKey } from "../../shared/icons.ts";
+import { useIconPath } from "../lib/iconPaths.ts";
 import { walletProvider, type Provider } from "../../shared/providers.ts";
 
 export const ICONS: Record<IconKey, LucideIcon> = {
@@ -19,10 +20,29 @@ export const ICONS: Record<IconKey, LucideIcon> = {
 };
 export { ICON_KEYS };
 
-/** Icon of an expense field (also reads older emoji values). */
-export function CatIcon({ category, className = "size-5" }: { category?: Pick<Category, "icon" | "name" | "kind"> | null; className?: string }) {
-  const Icon = category ? ICONS[iconKey(category.icon, category.name, category.kind)] : Package;
+/** A bank icon ("fa:skateboard"), drawn the same way as the app's own icons. */
+function BankGlyph({ id, className }: { id: string; className?: string }) {
+  const p = useIconPath(id);
+  const [w, h, d] = p ?? [512, 512, ""];
+  const side = Math.max(w, h) / 0.84;
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox={`${(w - side) / 2} ${(h - side) / 2} ${side} ${side}`} width={24} height={24} fill="currentColor" className={className} aria-hidden focusable="false">
+      {d && <path d={d} />}
+    </svg>
+  );
+}
+
+/** Any field icon by its stored value: a short key or a bank icon. */
+export function IconById({ id, className = "size-5" }: { id: IconId | string; className?: string }) {
+  if (id.includes(":")) return <BankGlyph id={id} className={className} />;
+  const Icon = ICONS[id as IconKey] ?? Package;
   return <Icon className={className} strokeWidth={2.1} aria-hidden />;
+}
+
+/** Icon of an expense field: the one chosen, or picked from its name (also reads older emoji values). */
+export function CatIcon({ category, className = "size-5" }: { category?: Pick<Category, "icon" | "name" | "kind"> | null; className?: string }) {
+  if (!category) return <Package className={className} aria-hidden />;
+  return <IconById id={iconOf(category.icon, category.name, category.kind)} className={className} />;
 }
 
 const KIND_ICON: Record<string, LucideIcon> = { dinheiro: Hand, empresa: Building2, poupanca: PiggyBank, banco: Landmark, outro: WalletLucide };

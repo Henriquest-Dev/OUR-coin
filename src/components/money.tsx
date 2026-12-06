@@ -2,6 +2,7 @@
  * Personal finance forms (movement, wallet, expense field, fixed bill, income, person) and
  * small shared pieces (wallet picker, movement row).
  */
+import { motion } from "motion/react";
 import { DateField } from "./DateField.tsx";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash2 } from "./fa.tsx";
@@ -12,8 +13,9 @@ import { balanceOf, compensatingAdjust, runningBalance, txnDelta, walletViews } 
 import { useData } from "../lib/store.tsx";
 import { Button, Field, Segmented, Sheet } from "./ui.tsx";
 import { Picker } from "./Picker.tsx";
-import { CatIcon, ICONS, ICON_KEYS, ProviderMark, WalletMark } from "./icons.tsx";
-import { iconKey, type IconKey } from "../../shared/icons.ts";
+import { CatIcon, IconById, ProviderMark, WalletMark } from "./icons.tsx";
+import { IconPicker } from "./IconPicker.tsx";
+import { iconOf } from "../../shared/icons.ts";
 import { PROVIDERS, provider as providerById, searchProviders, walletProvider, type Provider } from "../../shared/providers.ts";
 import { ask } from "./Confirm.tsx";
 
@@ -434,8 +436,11 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
   const { mutate } = useData();
   const [name, setName] = useState(category?.name ?? "");
   const [kind, setKind] = useState<CategoryKind>(category?.kind ?? initialKind);
-  const [icon, setIcon] = useState<IconKey>(category ? iconKey(category.icon, category.name, category.kind) : initialKind === "receita" ? "coins" : "box");
-  const [touched, setTouched] = useState(!!category);
+  const [icon, setIcon] = useState<string>(category ? iconOf(category.icon, category.name, category.kind) : initialKind === "receita" ? "coins" : "box");
+  // chosen by hand (or an existing field): the name no longer changes it
+  const [touched, setTouched] = useState(!!category && !!category.icon && category.icon !== "box" && category.icon !== "coins");
+  const [picking, setPicking] = useState(false);
+  const [manual, setManual] = useState(false);
   const [budget, setBudget] = useState(toInput(category?.budget ?? 0));
   const { busy, run } = useSubmit();
   const b = budget.trim() ? parseMT(budget) : 0;
@@ -464,36 +469,52 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
-                if (!touched) setIcon(iconKey(undefined, e.target.value, kind));
+                if (!touched) setIcon(iconOf(undefined, e.target.value, kind));
               }}
               placeholder="Ex.: Mercearia, Escola dos filhos, Igreja"
               required
             />
           )}</Field>
-        <Field label="Ícone">
-          {() => (
-            <div className="flex flex-wrap gap-1.5">
-              {ICON_KEYS.map((k) => {
-                const I = ICONS[k];
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-label={k}
-                    aria-pressed={icon === k}
-                    onClick={() => {
-                      setIcon(k);
-                      setTouched(true);
-                    }}
-                    className={`grid size-10 place-items-center rounded-full ${icon === k ? "bg-forest text-lime" : "bg-[#f0eee8] text-forest"}`}
-                  >
-                    <I className="size-[18px]" strokeWidth={2.1} />
-                  </button>
-                );
-              })}
+        <div className="grid gap-3">
+          <div className="flex items-center gap-3">
+            <motion.span key={icon} initial={{ scale: 0.6, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 420, damping: 18 }} className="grid size-14 shrink-0 place-items-center rounded-full bg-forest text-lime">
+              <IconById id={icon} className="size-6" />
+            </motion.span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Ícone</p>
+              <p className="text-sm text-muted">{manual ? "Escolhido por ti" : touched ? "O ícone desta categoria" : name.trim() ? "Escolhido pelo nome — muda sozinho enquanto escreves" : "Escreve o nome e o ícone aparece sozinho"}</p>
             </div>
+            <Button small tone="white" onClick={() => setPicking((x) => !x)} aria-expanded={picking}>
+              {picking ? "Fechar" : "Trocar"}
+            </Button>
+          </div>
+          {picking && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} className="overflow-hidden">
+              <IconPicker
+                value={icon}
+                name={name}
+                onPick={(id) => {
+                  setIcon(id);
+                  setTouched(true);
+                  setManual(true);
+                }}
+              />
+              {touched && (
+                <button
+                  type="button"
+                  className="mt-2 text-sm font-semibold text-muted underline"
+                  onClick={() => {
+                    setTouched(false);
+                    setManual(false);
+                    setIcon(iconOf(undefined, name, kind));
+                  }}
+                >
+                  Voltar ao ícone automático
+                </button>
+              )}
+            </motion.div>
           )}
-        </Field>
+        </div>
         {kind === "despesa" && (
           <Field label="Limite por mês" hint="Opcional — avisa quando estiver perto" error={b === null ? "Valor inválido" : undefined}>
             {(id) => <MoneyInput id={id} value={budget} onChange={setBudget} />}
