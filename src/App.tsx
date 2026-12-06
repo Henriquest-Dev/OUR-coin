@@ -23,6 +23,7 @@ import { Billing } from "./pages/Billing.tsx";
 import { PinGate } from "./components/PinLock.tsx";
 import { ConfirmHost } from "./components/Confirm.tsx";
 import { ExpensesPage, IncomePage, PeoplePage, PersonDetail, PersonalHome, WalletsPage } from "./pages/Personal.tsx";
+import { HistoryPage } from "./pages/History.tsx";
 import { ShopCash, ShopCustomerPage, ShopCustomers, ShopHome, ShopProducts, ShopReports } from "./pages/Shop.tsx";
 
 function Loading({ error, retry }: { error?: string; retry: () => void }) {
@@ -82,6 +83,7 @@ export default function App() {
                   <Route path="despesas" element={<ExpensesPage />} />
                   <Route path="rendimentos" element={<IncomePage />} />
                   <Route path="pessoas" element={<PeoplePage />} />
+                  <Route path="historico" element={<HistoryPage />} />
                   <Route path="pessoas/:id" element={<PersonDetail />} />
                   <Route path="cobrancas" element={<Home />} />
                   <Route path="clientes" element={<Clients />} />

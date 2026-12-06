@@ -17,6 +17,17 @@ export interface Quick {
   categoryId?: string;
   /** the words left once amount, wallet and verbs are taken out ("pão e leite") */
   note?: string;
+  /** "com taxa de 10", "taxa 15", "cobraram 10 de taxa" */
+  fee?: Cents;
+}
+
+/** a fee said in the sentence, and the sentence without it (so its number is not read as the amount) */
+function takeFee(text: string): { fee?: Cents; rest: string } {
+  const re = /(?:com\s+)?(?:uma\s+)?taxa\s*(?:de\s*)?(\d+(?:[.,]\d{1,2})?)\s*(?:mt|meticais)?|(?:cobraram|tiraram|descontaram)\s*(\d+(?:[.,]\d{1,2})?)\s*(?:mt|meticais)?\s*(?:de\s+)?taxa/i;
+  const m = re.exec(text);
+  if (!m) return { rest: text };
+  const n = Number((m[1] ?? m[2]).replace(",", "."));
+  return { fee: n > 0 ? Math.round(n * 100) : undefined, rest: (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length)).trim() };
 }
 
 const norm = (s: string) =>
@@ -108,7 +119,8 @@ function sureWallet(db: Db, amount: Cents, categoryId?: string): string | undefi
   return able.length === 1 ? able[0].id : undefined;
 }
 
-export function quickParse(db: Db, text: string): Quick | null {
+export function quickParse(db: Db, input: string): Quick | null {
+  const { fee, rest: text } = takeFee(input);
   const t = norm(text);
   if (!t || ASK.test(text.toLowerCase()) || /\b(quanto|qual|como)\b/.test(t)) return null;
   const amt = readAmount(text);
@@ -127,7 +139,7 @@ export function quickParse(db: Db, text: string): Quick | null {
   if (!kind && guessCategory(db, "despesa", t)) kind = "despesa";
   if (!kind) return null;
 
-  const q: Quick = { kind, amount: amt.cents };
+  const q: Quick = { kind, amount: amt.cents, ...(fee ? { fee } : {}) };
   if (kind === "transferencia") {
     q.walletId = wallets[0].id;
     q.toWalletId = wallets[1].id;

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
+import { History } from "./fa.tsx";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, UsersRound, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
@@ -19,6 +20,7 @@ const PERSONAL: NavItem[] = [
   { to: "/", label: "Início", icon: Home, end: true },
   { to: "/carteiras", label: "Carteiras", icon: Wallet },
   { to: "/despesas", label: "Despesas", icon: Receipt },
+  { to: "/historico", label: "Histórico", icon: History },
   { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
   { to: "/pessoas", label: "Pessoas", icon: Contact },
 ];

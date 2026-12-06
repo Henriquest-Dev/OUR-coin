@@ -1,5 +1,5 @@
 /* OurCoin service worker: opens offline (app shell), keeps built assets cached, handles reminder notifications. */
-const CACHE = "ourcoin-v8";
+const CACHE = "ourcoin-v9";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
 // the whole built app goes on the phone at install, so it opens with no network at all

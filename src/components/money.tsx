@@ -6,10 +6,10 @@ import { motion } from "motion/react";
 import { DateField } from "./DateField.tsx";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash2 } from "./fa.tsx";
-import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
+import type { Category, Cents, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
 import { INCOME_KINDS, WALLET_KINDS } from "../../shared/types.ts";
-import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
-import { balanceOf, compensatingAdjust, runningBalance, txnDelta, walletViews } from "../../shared/money.ts";
+import { addDays, formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
+import { balanceOf, compensatingAdjust, feeOf, runningBalance, txnDelta, walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, Segmented, Sheet } from "./ui.tsx";
 import { Picker } from "./Picker.tsx";
@@ -171,8 +171,56 @@ export interface TxnPreset {
   amount?: number;
   note?: string;
   date?: string;
+  fee?: number;
   /** the sentence this was read from ("gastei 60 de internet"): shown so the person checks it */
   heard?: string;
+}
+
+/**
+ * The wallet's fee (M-Pesa, e-Mola, bank). Hidden behind "Houve taxa?" until needed. It comes off
+ * the same wallet as the money, so the balance in the app matches the balance on the phone.
+ */
+export function FeeField({ value, onChange, amount, kind, walletName }: { value: string; onChange: (v: string) => void; amount: Cents | null; kind: TxnKind; walletName?: string }) {
+  const [open, setOpen] = useState(!!value.trim());
+  const fee = value.trim() ? parseMT(value) : 0;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="justify-self-start rounded-full border-2 border-dashed border-line-strong px-4 py-2 text-sm font-semibold text-muted hover:border-forest hover:text-ink">
+        + Houve taxa? (M-Pesa, e-Mola, banco)
+      </button>
+    );
+  const from = walletName ? `de ${walletName}` : "da carteira";
+  const into = walletName ? `em ${walletName}` : "na carteira";
+  const hint =
+    fee === null
+      ? undefined
+      : !amount
+        ? "A taxa sai da mesma carteira que o dinheiro."
+        : kind === "receita"
+          ? `Fica ${into}: ${formatMT(amount - (fee ?? 0))} (${formatMT(amount)} − taxa ${formatMT(fee ?? 0)})`
+          : `Sai ${from}: ${formatMT(amount + (fee ?? 0))} no total (${formatMT(amount)} + taxa ${formatMT(fee ?? 0)})`;
+  return (
+    <Field label="Taxa da transação" hint={hint} error={fee === null ? "Valor inválido" : fee && amount && kind === "receita" && fee >= amount ? "A taxa não pode ser maior do que o valor" : undefined}>
+      {(id) => (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <MoneyInput id={id} value={value} onChange={onChange} />
+          </div>
+          <button
+            type="button"
+            aria-label="Sem taxa"
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+            className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#f0eee8] text-muted"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+      )}
+    </Field>
+  );
 }
 
 export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; onClose: () => void; txn?: Txn; preset?: TxnPreset }) {
@@ -186,15 +234,18 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
   const [personId, setPerson] = useState(txn?.personId ?? preset.personId ?? "");
   const [date, setDate] = useState(txn?.date ?? preset.date ?? today());
   const [note, setNote] = useState(txn?.note ?? preset.note ?? "");
+  const [fee, setFee] = useState(txn?.fee ? toInput(txn.fee) : preset.fee ? toInput(preset.fee) : "");
   const { busy, run } = useSubmit();
   const cents = parseMT(amount);
+  const feeCents = fee.trim() ? parseMT(fee) : 0;
   const cat = db.categories.find((c) => c.id === categoryId);
   // paying more than the wallet holds is almost always the wrong wallet
   const short = (() => {
     if (kind === "receita" || !cents || !walletId) return null;
     const v = walletViews(db, "").find((x) => x.wallet.id === walletId);
-    const before = v ? v.balance + (txn && txn.walletId === walletId && txn.kind !== "receita" ? txn.amount : 0) : 0;
-    return v && before < cents ? { name: v.wallet.name, balance: before } : null;
+    // the balance before this movement (when editing, this movement's own effect is put back)
+    const before = v ? v.balance - (txn ? txnDelta(txn, walletId) : 0) : 0;
+    return v && before < cents + (feeCents ?? 0) ? { name: v.wallet.name, balance: before } : null;
   })();
   const switchKind = (k: TxnKind) => {
     setKind(k);
@@ -202,11 +253,11 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!cents || !walletId) return;
+    if (!cents || !walletId || feeCents === null) return;
     void run(async () => {
       await mutate(
         "txn.upsert",
-        { id: txn?.id, kind, amount: cents, walletId, toWalletId: kind === "transferencia" ? toWalletId : "", categoryId: kind === "transferencia" ? "" : categoryId, personId, date, note },
+        { id: txn?.id, kind, amount: cents, walletId, toWalletId: kind === "transferencia" ? toWalletId : "", categoryId: kind === "transferencia" ? "" : categoryId, personId, date, note, fee: feeCents },
         txn ? "Movimento atualizado ✓" : kind === "despesa" ? "Despesa registada ✓" : kind === "receita" ? "Receita registada ✓" : "Transferência feita ✓",
       );
       onClose();
@@ -268,7 +319,20 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
           </Field>
           {kind === "transferencia" && <Field label="Para">{(id) => <WalletSelect id={id} value={toWalletId} onChange={setTo} exclude={walletId} />}</Field>}
         </div>
+        <FeeField value={fee} onChange={setFee} amount={cents} kind={kind} walletName={db.wallets.find((w) => w.id === walletId)?.name} />
         {kind !== "transferencia" && <Field label={kind === "despesa" ? "Em quê?" : "De onde veio?"}>{() => <CategoryChips kind={kind} value={categoryId} onChange={setCat} />}</Field>}
+        <Field label={kind === "despesa" ? "Descrição — para onde foi o dinheiro?" : kind === "receita" ? "Justificação — de onde veio e porquê?" : "Nota (opcional)"} hint={kind === "transferencia" ? undefined : "Opcional, mas ajuda a lembrar daqui a uns meses"}>
+          {(id) => (
+            <textarea
+              id={id}
+              className="field min-h-[4.5rem] resize-y"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={300}
+              placeholder={kind === "despesa" ? "Ex.: chapa para o trabalho; pão e leite; renda de dezembro ao Sr. Jó" : kind === "receita" ? "Ex.: comissão da venda do carro; pagamento do biscato de pintura" : "Ex.: para pagar a renda"}
+            />
+          )}
+        </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
           {kind !== "transferencia" ? (
@@ -277,8 +341,7 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
             <span />
           )}
         </div>
-        <Field label="Nota (opcional)">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: chapa para o trabalho, pão, renda" />}</Field>
-        <Button type="submit" block disabled={busy || !cents || !walletId || (kind === "transferencia" && !toWalletId)}>
+        <Button type="submit" block disabled={busy || !cents || !walletId || feeCents === null || (kind === "receita" && !!feeCents && feeCents >= cents) || (kind === "transferencia" && !toWalletId)}>
           <Check className="size-5" strokeWidth={3} /> {busy ? "A guardar…" : "Guardar"}
         </Button>
         {txn && (
@@ -606,6 +669,7 @@ export function IncomeSheet({ open, onClose, income, kind: initialKind = "salari
   const [walletId, setWalletId] = useState(income?.walletId ?? "");
   const [personId, setPerson] = useState(income?.personId ?? "");
   const [active, setActive] = useState(income?.active ?? true);
+  const [notes, setNotes] = useState(income?.notes ?? "");
   const { busy, run } = useSubmit();
   const cents = amount.trim() ? parseMT(amount) : 0;
   const d = day ? Math.round(Number(day)) : undefined;
@@ -613,7 +677,7 @@ export function IncomeSheet({ open, onClose, income, kind: initialKind = "salari
     e.preventDefault();
     if (cents === null) return;
     void run(async () => {
-      await mutate("income.upsert", { id: income?.id, name: name.trim() || INCOME_KINDS[kind], kind, amount: cents, day: d, walletId, personId, active }, income ? "Rendimento atualizado ✓" : "Rendimento criado ✓");
+      await mutate("income.upsert", { id: income?.id, name: name.trim() || INCOME_KINDS[kind], kind, amount: cents, day: d, walletId, personId, notes, active }, income ? "Rendimento atualizado ✓" : "Rendimento criado ✓");
       onClose();
     });
   };
@@ -647,6 +711,18 @@ export function IncomeSheet({ open, onClose, income, kind: initialKind = "salari
           <Field label="Entra na carteira">{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} label="Na altura" />}</Field>
           <Field label="Quem paga">{(id) => <PersonSelect id={id} value={personId} onChange={setPerson} />}</Field>
         </div>
+        <Field label="Justificação — de onde vem e para quê" hint="Escrito por ti e guardado com o rendimento">
+          {(id) => (
+            <textarea
+              id={id}
+              className="field min-h-[4.5rem] resize-y"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              maxLength={500}
+              placeholder={kind === "comissao" ? "Ex.: comissões das vendas de terrenos; metade vai para a poupança" : kind === "renda" ? "Ex.: renda da casa da Matola, paga pelo inquilino João" : kind === "negocio" ? "Ex.: lucro da barraca; serve para repor o stock" : "Ex.: de onde vem este dinheiro e para que serve"}
+            />
+          )}
+        </Field>
         <label className="flex items-center gap-3 font-semibold">
           <input type="checkbox" className="size-5 accent-[var(--color-leaf)]" checked={active} onChange={(e) => setActive(e.target.checked)} /> Ativo
         </label>
@@ -670,14 +746,18 @@ export function SettleSheet({ open, onClose, bill, income }: { open: boolean; on
   const [amount, setAmount] = useState(toInput(item.amount));
   const [walletId, setWalletId] = useState(item.walletId ?? "");
   const [date, setDate] = useState(today());
+  const [note, setNote] = useState("");
+  const [fee, setFee] = useState("");
+  const { db } = useData();
   const { busy, run } = useSubmit();
   const cents = parseMT(amount);
+  const feeCents = fee.trim() ? parseMT(fee) : 0;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!cents || !walletId) return;
+    if (!cents || !walletId || feeCents === null) return;
     void run(async () => {
-      if (bill) await mutate("bill.pay", { id: bill.id, amount: cents, walletId, date }, `${bill.name} paga ✓`);
-      else await mutate("income.receive", { id: income!.id, amount: cents, walletId, date }, `${income!.name} recebido ✓`);
+      if (bill) await mutate("bill.pay", { id: bill.id, amount: cents, walletId, date, note, fee: feeCents }, `${bill.name} paga ✓`);
+      else await mutate("income.receive", { id: income!.id, amount: cents, walletId, date, note, fee: feeCents }, `${income!.name} recebido ✓`);
       onClose();
     });
   };
@@ -686,8 +766,12 @@ export function SettleSheet({ open, onClose, bill, income }: { open: boolean; on
       <form onSubmit={submit} className="grid gap-4">
         <Field label={bill ? "Valor pago" : "Valor recebido"}>{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} autoFocus={!item.amount} />}</Field>
         <Field label={bill ? "Pago com" : "Entrou em"}>{(id) => <WalletSelect id={id} value={walletId} onChange={setWalletId} />}</Field>
+        <FeeField value={fee} onChange={setFee} amount={cents} kind={bill ? "despesa" : "receita"} walletName={db.wallets.find((w) => w.id === walletId)?.name} />
         <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
-        <Button type="submit" block disabled={busy || !cents || !walletId}>
+        <Field label={bill ? "Descrição (opcional)" : "Justificação (opcional)"}>
+          {(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder={bill ? `Ex.: ${bill.name} de ${new Date().toLocaleString("pt-MZ", { month: "long" })}` : "Ex.: comissão das vendas da semana"} />}
+        </Field>
+        <Button type="submit" block disabled={busy || !cents || !walletId || feeCents === null}>
           <Check className="size-5" strokeWidth={3} /> {busy ? "A guardar…" : bill ? "Confirmar pagamento" : "Confirmar"}
         </Button>
       </form>
@@ -768,6 +852,7 @@ export function TxnRow({ t, onClick, showDate = true, after }: { t: Txn; onClick
             {t.kind === "despesa" ? "−" : t.kind === "receita" ? "+" : ""}
             {formatMT(t.amount)}
           </span>
+          {feeOf(t) > 0 && <span className="block text-xs text-coral-dark tabular-nums">taxa {formatMT(feeOf(t))}</span>}
           {after !== undefined && <span className={`block text-xs tabular-nums ${after < 0 ? "text-coral-dark" : "text-muted"}`}>fica {formatMT(after)}</span>}
         </span>
       </button>
@@ -775,8 +860,21 @@ export function TxnRow({ t, onClick, showDate = true, after }: { t: Txn; onClick
   );
 }
 
+function DayTotal({ txns }: { txns: Txn[] }) {
+  const own = txns.filter((t) => !t.adjust);
+  const out = own.reduce((s, t) => s + (t.kind === "despesa" ? t.amount : 0) + feeOf(t), 0);
+  const inn = own.reduce((s, t) => s + (t.kind === "receita" ? t.amount : 0), 0);
+  return (
+    <span className="normal-case tabular-nums">
+      {out > 0 && <span>gastou {formatMT(out)}</span>}
+      {out > 0 && inn > 0 && " · "}
+      {inn > 0 && <span className="text-leaf-dark">entrou {formatMT(inn)}</span>}
+    </span>
+  );
+}
+
 /** Movements grouped by day, newest first. */
-export function TxnList({ txns, onPick, empty, walletId }: { txns: Txn[]; onPick: (t: Txn) => void; empty?: ReactNode; walletId?: string }) {
+export function TxnList({ txns, onPick, empty, walletId, dayTotals }: { txns: Txn[]; onPick: (t: Txn) => void; empty?: ReactNode; walletId?: string; dayTotals?: boolean }) {
   const { db } = useData();
   // one wallet: show what was left after each movement, like a bank statement
   const after = useMemo(() => (walletId ? runningBalance(db, walletId) : undefined), [db, walletId]);
@@ -795,7 +893,10 @@ export function TxnList({ txns, onPick, empty, walletId }: { txns: Txn[]; onPick
     <div className="space-y-4">
       {groups.map(([d, ts]) => (
         <section key={d}>
-          <p className="mb-1.5 px-1 text-xs font-semibold tracking-wide text-muted uppercase">{d === today() ? "Hoje" : formatDate(d, { weekday: "long", day: "numeric", month: "long" })}</p>
+          <p className="mb-1.5 flex items-baseline justify-between gap-2 px-1 text-xs font-semibold tracking-wide text-muted uppercase">
+            <span>{d === today() ? "Hoje" : d === addDays(today(), -1) ? "Ontem" : formatDate(d, { weekday: "long", day: "numeric", month: "long" })}</span>
+            {dayTotals && <DayTotal txns={ts} />}
+          </p>
           <ul className="card divide-y divide-line overflow-hidden">
             {ts.map((t) => (
               <TxnRow key={t.id} t={t} onClick={() => onPick(t)} showDate={false} after={after?.get(t.id)} />

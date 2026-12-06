@@ -68,3 +68,15 @@ describe("quick sentences", () => {
     expect(quickParse(db, "gastei 99999 na renda")?.walletId).toBeUndefined(); // nobody has it: the form asks
   });
 });
+
+describe("fees in a sentence", () => {
+  it("reads the fee apart from the amount", async () => {
+    const { quickParse } = await import("./quickParse.ts");
+    const { emptyDb } = await import("./types.ts");
+    const db = emptyDb();
+    db.wallets.push({ id: "m", name: "M-Pesa", kind: "mpesa", provider: "mpesa", initialBalance: 500000, createdAt: "2026-01-01" });
+    expect(quickParse(db, "enviei 1000 pelo mpesa com taxa de 10")).toMatchObject({ kind: "despesa", amount: 100000, fee: 1000, walletId: "m" });
+    expect(quickParse(db, "paguei 2 mil de renda no mpesa, cobraram 25 de taxa")).toMatchObject({ amount: 200000, fee: 2500 });
+    expect(quickParse(db, "gastei 60 de chapa")?.fee).toBeUndefined();
+  });
+});

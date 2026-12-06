@@ -12,12 +12,23 @@ export interface WalletView {
   outMonth: Cents;
 }
 
-/** Effect of one movement on one wallet. */
+/** the wallet's fee on a movement (0 when none) */
+export const feeOf = (t: Txn): Cents => (t.fee && t.fee > 0 ? t.fee : 0);
+
+/**
+ * Effect of one movement on one wallet. The fee always comes off the wallet of `walletId`:
+ * spending 1 000 with a 10 fee takes 1 010; receiving 1 000 with a 10 fee leaves 990; passing
+ * 1 000 to another wallet with a 10 fee takes 1 010 here and puts 1 000 there.
+ */
 export function txnDelta(t: Txn, walletId: string): Cents {
-  if (t.kind === "receita") return t.walletId === walletId ? t.amount : 0;
-  if (t.kind === "despesa") return t.walletId === walletId ? -t.amount : 0;
-  return (t.toWalletId === walletId ? t.amount : 0) - (t.walletId === walletId ? t.amount : 0);
+  const fee = t.walletId === walletId ? feeOf(t) : 0;
+  if (t.kind === "receita") return t.walletId === walletId ? t.amount - fee : 0;
+  if (t.kind === "despesa") return t.walletId === walletId ? -t.amount - fee : 0;
+  return (t.toWalletId === walletId ? t.amount : 0) - (t.walletId === walletId ? t.amount + fee : 0);
 }
+
+/** the "Taxas" line in the month's spending (fees are not a category the person made) */
+export const FEES_CATEGORY: Category = { id: "__taxas", name: "Taxas", kind: "despesa", icon: "fa:percent", createdAt: "" };
 
 export function walletViews(db: Db, month: string): WalletView[] {
   return db.wallets.map((w) => {
@@ -100,6 +111,12 @@ export function monthMoney(db: Db, month: string, today?: ISODate): MonthMoney {
       .sort((a, b) => b.amount - a.amount);
   };
   const expenses = sum("despesa");
+  // fees of every movement of the month (spending, income and transfers) are spending too
+  const fees = txs.reduce((s, t) => s + feeOf(t), 0);
+  if (fees) {
+    expenses.push({ category: FEES_CATEGORY, amount: fees, budget: undefined, used: undefined });
+    expenses.sort((a, b) => b.amount - a.amount);
+  }
   const incomes = sum("receita");
   // a wallet opened this month with money in it ("pus 110 no e-Mola") is money that came in
   const opening = db.wallets.filter((w) => w.initialBalance > 0 && monthOf(w.createdAt.slice(0, 10)) === month).reduce((s, w) => s + w.initialBalance, 0);
@@ -190,7 +207,7 @@ export function dailySpend(db: Db, end: ISODate, days = 30): { date: ISODate; in
   for (let i = days - 1; i >= 0; i--) {
     const date = addDays(end, -i);
     const txs = db.txns.filter((t) => t.date === date);
-    out.push({ date, in: txs.filter((t) => t.kind === "receita").reduce((s, t) => s + t.amount, 0), out: txs.filter((t) => t.kind === "despesa").reduce((s, t) => s + t.amount, 0) });
+    out.push({ date, in: txs.filter((t) => t.kind === "receita").reduce((s, t) => s + t.amount, 0), out: txs.filter((t) => t.kind === "despesa").reduce((s, t) => s + t.amount, 0) + txs.reduce((s, t) => s + feeOf(t), 0) });
   }
   return out;
 }
@@ -213,7 +230,8 @@ export function weekSummary(db: Db, day: ISODate): { title: string; body: string
   const from = addDays(day, -6);
   const out = db.txns.filter((t) => t.kind === "despesa" && !t.adjust && t.date >= from && t.date <= day);
   const inn = db.txns.filter((t) => t.kind === "receita" && !t.adjust && t.date >= from && t.date <= day).reduce((s, t) => s + t.amount, 0);
-  const spent = out.reduce((s, t) => s + t.amount, 0);
+  const fees = db.txns.filter((t) => !t.adjust && t.date >= from && t.date <= day).reduce((s, t) => s + feeOf(t), 0);
+  const spent = out.reduce((s, t) => s + t.amount, 0) + fees;
   if (!out.length) return { title: "O teu domingo", body: inn ? `Esta semana entraram ${formatMT(inn)} e não registaste gastos. Esqueceste algum?` : "Esta semana não registaste nada. Toca para pôr os gastos em dia.", spent };
   const by = new Map<string, Cents>();
   for (const t of out) by.set(t.categoryId ?? "", (by.get(t.categoryId ?? "") ?? 0) + t.amount);

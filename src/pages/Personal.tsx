@@ -358,8 +358,8 @@ export function PersonalHome() {
           <section>
             <SectionTitle
               action={
-                <Link to="/carteiras" className="text-sm font-semibold text-muted hover:text-ink">
-                  Ver todos
+                <Link to="/historico" className="text-sm font-semibold text-muted hover:text-ink">
+                  Ver histórico
                 </Link>
               }
             >
@@ -727,7 +727,7 @@ export function ExpensesPage() {
               {mm.expenses.length === 0 && <li className="p-5 text-muted">Nada registado.</li>}
               {mm.expenses.map((e) => (
                 <li key={e.category?.id ?? "sem"} className="px-4 py-3">
-                  <button type="button" className="w-full text-left" onClick={() => e.category && quick.open("category", { category: e.category })}>
+                  <button type="button" className="w-full text-left" onClick={() => e.category && e.category.id !== "__taxas" && quick.open("category", { category: e.category })}>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2 font-semibold">
                         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
@@ -747,8 +747,17 @@ export function ExpensesPage() {
             </ul>
           </section>
           <section>
-            <SectionTitle>Despesas do mês</SectionTitle>
+            <SectionTitle
+              action={
+                <Link to="/historico?tipo=despesa&periodo=tudo" className="text-sm font-semibold text-muted hover:text-ink">
+                  Histórico completo
+                </Link>
+              }
+            >
+              Despesas do mês, dia a dia
+            </SectionTitle>
             <TxnList
+              dayTotals
               txns={db.txns.filter((t) => t.kind === "despesa" && monthOf(t.date) === month)}
               onPick={(t) => quick.open("txn", { txn: t })}
               empty={<p className="card p-6 text-center text-muted">Sem despesas neste mês.</p>}
@@ -849,8 +858,9 @@ export function IncomePage() {
   const { db, pf } = useData();
   const quick = useQuick();
   const month = monthOf(pf.today);
+  const [shown, setShown] = useState(month);
   const views = incomesOfMonth(db, month, pf.today);
-  const received = db.txns.filter((t) => t.kind === "receita" && monthOf(t.date) === month);
+  const received = db.txns.filter((t) => t.kind === "receita" && !t.adjust && monthOf(t.date) === shown);
   const add = (k: IncomeKind) => quick.open("income", { incomeKind: k });
   return (
     <div className="space-y-6">
@@ -899,6 +909,13 @@ export function IncomePage() {
                   {inc.day ? `Dia ${inc.day} de cada mês` : "Sem dia certo"}
                   {inc.walletId ? ` · entra em ${db.wallets.find((w) => w.id === inc.walletId)?.name}` : ""}
                 </p>
+                {inc.notes ? (
+                  <p className="mt-2 rounded-2xl bg-bg px-3 py-2 text-sm whitespace-pre-line">{inc.notes}</p>
+                ) : (
+                  <button type="button" onClick={() => quick.open("income", { income: inc })} className="mt-2 text-sm font-semibold text-muted underline">
+                    + Escrever a justificação
+                  </button>
+                )}
                 <div className="mt-4 flex items-center justify-between gap-2">
                   <span className={`chip ${v?.received ? "bg-leaf-soft text-leaf-dark" : v?.state === "atrasado" ? "bg-coral-soft text-coral-dark" : "bg-[#f0eee8] text-muted"}`}>
                     {v?.received ? `Recebido ${formatMT(v.received)} este mês` : v?.due ? `Previsto ${formatDate(v.due)}` : "Ainda nada este mês"}
@@ -915,8 +932,11 @@ export function IncomePage() {
         </section>
       )}
       <section>
-        <SectionTitle>Receitas de {formatMonth(month).toLowerCase()}</SectionTitle>
-        <TxnList txns={received} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">Ainda sem receitas este mês.</p>} />
+        <SectionTitle>Receitas de {formatMonth(shown).toLowerCase()}</SectionTitle>
+        <div className="mb-3">
+          <MonthPicker month={shown} setMonth={setShown} max={month} />
+        </div>
+        <TxnList txns={received} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">{shown === month ? "Ainda sem receitas este mês." : "Sem receitas neste mês."}</p>} />
       </section>
     </div>
   );

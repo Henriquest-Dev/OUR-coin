@@ -258,6 +258,8 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
       newCategory: "",
       personId: personOk(i.person_id),
       note: str(i.note),
+      fee: mtText(Math.max(0, Math.round(Number(i.fee_mt) * 100) || 0)),
+      notes: str(i.notes).slice(0, 500),
       date: name === "propose_reminder" ? remDate : txDate,
       name: str(i.name).slice(0, 80),
       day: String(dayOf(i.day) ?? (name === "propose_fixed_bill" ? 1 : "")),
@@ -275,7 +277,7 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
     setChanged(true);
     setF((x) => ({ ...x, [k]: v }));
   };
-  const txt = (k: "amount" | "note" | "name" | "day" | "phone" | "relation" | "title" | "message" | "newCategory" | "date" | "time") => ({
+  const txt = (k: "amount" | "note" | "name" | "day" | "phone" | "relation" | "title" | "message" | "newCategory" | "date" | "time" | "fee" | "notes") => ({
     value: f[k],
     onChange: (e: { target: { value: string } }) => set(k, e.target.value),
   });
@@ -373,8 +375,11 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
             </F>
             <F label={kind === "receita" ? "Entra em" : "Sai de"}>{walletSelect("walletId")}</F>
             {kind === "transferencia" ? <F label="Para">{walletSelect("toWalletId", { exclude: f.walletId })}</F> : <F label="Em quê?">{categorySelect(catKind)}</F>}
+            <F label="Taxa (MT)">
+              <input className={box} {...txt("fee")} inputMode="decimal" placeholder="Sem taxa" />
+            </F>
             <F label="Descrição" wide>
-              <input className={box} {...txt("note")} placeholder="Opcional" maxLength={200} />
+              <input className={box} {...txt("note")} placeholder="Para onde foi / de onde veio" maxLength={200} />
             </F>
             <F label="Pessoa" wide>
               <Picker
@@ -401,6 +406,7 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
                 categoryId,
                 personId: f.personId || undefined,
                 note: f.note || undefined,
+                fee: parseMT(f.fee || "0") || undefined,
               },
               kind === "receita" ? "Receita registada" : kind === "transferencia" ? "Transferência feita" : "Despesa registada",
             );
@@ -555,11 +561,14 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
             <F label="Entra na carteira" wide>
               {walletSelect("walletId", { none: "Na altura" })}
             </F>
+            <F label="Justificação" wide>
+              <input className={box} {...txt("notes")} placeholder="De onde vem e para quê" maxLength={500} />
+            </F>
           </div>
         }
         onConfirm={() =>
           run(
-            () => mutate("income.upsert", { name: nm, kind: k, amount: cents, day, walletId: f.walletId || undefined, active: true }, "Rendimento guardado"),
+            () => mutate("income.upsert", { name: nm, kind: k, amount: cents, day, walletId: f.walletId || undefined, notes: f.notes || undefined, active: true }, "Rendimento guardado"),
             `${INCOME_KINDS[k]} ${nm} guardado.`,
           )
         }

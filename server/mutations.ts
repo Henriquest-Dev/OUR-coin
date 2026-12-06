@@ -169,7 +169,14 @@ const schemas = {
     notes: opt(300),
   }),
   "bill.delete": z.object({ id }),
-  "bill.pay": z.object({ id, date: date.optional(), amount: cents.optional(), walletId: id.optional() }),
+  "bill.pay": z.object({
+    id,
+    date: date.optional(),
+    amount: cents.optional(),
+    walletId: id.optional(),
+    note: opt(300),
+    fee: z.number().int().min(0).max(1e13).optional().transform((v) => v || undefined),
+  }),
   "income.upsert": z.object({
     id: id.optional(),
     name: text(60).min(1, "nome obrigatório"),
@@ -178,10 +185,18 @@ const schemas = {
     day: z.number().int().min(1).max(31).optional(),
     walletId: optId,
     personId: optId,
+    notes: opt(500),
     active: z.boolean().default(true),
   }),
   "income.delete": z.object({ id }),
-  "income.receive": z.object({ id, date: date.optional(), amount: cents.optional(), walletId: id.optional() }),
+  "income.receive": z.object({
+    id,
+    date: date.optional(),
+    amount: cents.optional(),
+    walletId: id.optional(),
+    note: opt(300),
+    fee: z.number().int().min(0).max(1e13).optional().transform((v) => v || undefined),
+  }),
   "txn.upsert": z
     .object({
       id: id.optional(),
@@ -193,6 +208,7 @@ const schemas = {
       categoryId: optId,
       personId: optId,
       note: opt(300),
+      fee: z.number().int().min(0).max(1e13).optional().transform((v) => v || undefined),
     })
     .refine((t) => t.kind !== "transferencia" || (t.toWalletId && t.toWalletId !== t.walletId), { message: "escolha a carteira de destino" }),
   "txn.delete": z.object({ id }),
@@ -572,12 +588,12 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       return id;
     }
     case "bill.pay": {
-      const v = d as { id: string; date?: string; amount?: number; walletId?: string };
+      const v = d as { id: string; date?: string; amount?: number; walletId?: string; note?: string; fee?: number };
       const b = find(db.bills, v.id, "Despesa fixa");
       const walletId = v.walletId ?? b.walletId ?? db.wallets.find((w) => !w.archived)?.id;
       if (!walletId) throw new HttpError(400, "Crie primeiro uma carteira.");
       find(db.wallets, walletId, "Carteira");
-      const t = { id: newId(), kind: "despesa" as const, date: v.date ?? today(), amount: v.amount ?? b.amount, walletId, categoryId: b.categoryId, personId: b.personId, billId: b.id, note: b.name, createdAt: now() };
+      const t = { id: newId(), kind: "despesa" as const, date: v.date ?? today(), amount: v.amount ?? b.amount, walletId, categoryId: b.categoryId, personId: b.personId, billId: b.id, note: v.note?.trim() || b.name, fee: v.fee, createdAt: now() };
       db.txns.push(t);
       return t.id;
     }
@@ -586,7 +602,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       checkRefs(db, v);
       if (v.id) {
         const i = find(db.incomes, v.id, "Rendimento");
-        Object.assign(i, { day: undefined, walletId: undefined, personId: undefined }, v, { id: i.id, createdAt: i.createdAt });
+        Object.assign(i, { day: undefined, walletId: undefined, personId: undefined, notes: undefined }, v, { id: i.id, createdAt: i.createdAt });
         return i.id;
       }
       const i = { ...v, id: newId(), createdAt: now() };
@@ -601,7 +617,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       return id;
     }
     case "income.receive": {
-      const v = d as { id: string; date?: string; amount?: number; walletId?: string };
+      const v = d as { id: string; date?: string; amount?: number; walletId?: string; note?: string; fee?: number };
       const i = find(db.incomes, v.id, "Rendimento");
       const amount = v.amount ?? i.amount;
       if (!amount) throw new HttpError(400, "Indique o valor recebido.");
@@ -609,7 +625,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       if (!walletId) throw new HttpError(400, "Crie primeiro uma carteira.");
       find(db.wallets, walletId, "Carteira");
       const cat = db.categories.find((c) => c.kind === "receita" && c.name === (i.kind === "salario" ? "Salário" : i.kind === "comissao" ? "Comissões" : i.kind === "negocio" ? "Negócio" : ""));
-      const t = { id: newId(), kind: "receita" as const, date: v.date ?? today(), amount, walletId, categoryId: cat?.id, personId: i.personId, incomeId: i.id, note: i.name, createdAt: now() };
+      const t = { id: newId(), kind: "receita" as const, date: v.date ?? today(), amount, walletId, categoryId: cat?.id, personId: i.personId, incomeId: i.id, note: v.note?.trim() || i.name, fee: v.fee, createdAt: now() };
       db.txns.push(t);
       return t.id;
     }
@@ -621,7 +637,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       const clean = { ...v, toWalletId: v.kind === "transferencia" ? v.toWalletId : undefined, categoryId: v.kind === "transferencia" ? undefined : v.categoryId };
       if (v.id) {
         const t = find(db.txns, v.id, "Movimento");
-        Object.assign(t, { categoryId: undefined, personId: undefined, note: undefined, toWalletId: undefined }, clean, { id: t.id, createdAt: t.createdAt, billId: t.billId, incomeId: t.incomeId });
+        Object.assign(t, { categoryId: undefined, personId: undefined, note: undefined, toWalletId: undefined, fee: undefined }, clean, { id: t.id, createdAt: t.createdAt, billId: t.billId, incomeId: t.incomeId });
         return t.id;
       }
       const t = { ...clean, id: newId(), createdAt: now() };

@@ -57,7 +57,7 @@ export function buildSnapshot(db: Db): string {
       .map((c) => ({ id: c.id, nome: c.name, limite_mensal: c.budget ? mt(c.budget) : null, gasto_mes: mt(mm.expenses.find((e) => e.category?.id === c.id)?.amount ?? 0) })),
     campos_de_receita: db.categories.filter((c) => c.kind === "receita").map((c) => ({ id: c.id, nome: c.name })),
     despesas_fixas: billsOfMonth(db, month, pf.today).map((b) => ({ id: b.bill.id, nome: b.bill.name, valor: mt(b.bill.amount), dia: b.bill.day, vence: b.due, estado: b.state, carteira: b.bill.walletId ? walletName.get(b.bill.walletId) : null })),
-    rendimentos: incomesOfMonth(db, month, pf.today).map((i) => ({ id: i.income.id, nome: i.income.name, tipo: INCOME_KINDS[i.income.kind], valor_esperado: mt(i.income.amount), dia: i.income.day ?? null, recebido_mes: mt(i.received), estado: i.state })),
+    rendimentos: incomesOfMonth(db, month, pf.today).map((i) => ({ id: i.income.id, nome: i.income.name, justificacao: i.income.notes ?? null, tipo: INCOME_KINDS[i.income.kind], valor_esperado: mt(i.income.amount), dia: i.income.day ?? null, recebido_mes: mt(i.received), estado: i.state })),
     pessoas: db.people.map((p) => {
       const t = personTotals(db, p.id);
       return { id: p.id, nome: p.name, telefone: p.phone ?? null, relacao: p.relation ?? null, total_recebido_dela: mt(t.received), total_dado_a_ela: mt(t.given) };
@@ -74,6 +74,7 @@ export function buildSnapshot(db: Db): string {
         campo: t.categoryId ? catName.get(t.categoryId) : undefined,
         pessoa: t.personId ? personName.get(t.personId) : undefined,
         nota: t.note,
+        taxa: t.fee ? mt(t.fee) : undefined,
       })),
     lembretes_abertos: db.reminders.filter((r) => !r.doneAt).slice(0, 60).map((r) => ({ titulo: r.title, data: r.date, hora: r.time ?? null, repete: REPEATS[r.repeat] })),
   };
@@ -201,7 +202,8 @@ O que fazes:
   • Se não for claro se entra ou sai, pergunta numa frase curta antes de fazer.
   • Só quando a pessoa diz quanto TEM numa carteira ("o meu M-Pesa tem X", "corrige o saldo") → calcula a diferença para o saldo atual e propõe uma receita (se faltar) ou despesa (se sobrar) com a nota "Acerto de saldo". Nos outros casos a nota é curta e descreve o que a pessoa disse (ex.: "Depósito", "Chapa"), ou fica vazia.
   • "transferi/passei/mandei de uma carteira para outra" → kind "transferencia".
-  • Escolhe a carteira e o campo mais prováveis pelos nomes. Se a pessoa NÃO disse de onde saiu o dinheiro, usa uma carteira que TEM saldo suficiente (vê "saldo" no bloco <dados>; de preferência a que recebeu dinheiro mais recentemente) — nunca uma carteira vazia ou com menos do que o valor. Diz sempre na resposta de onde saiu: "saiu do e-Mola". As contas têm de bater certo: saldo novo = saldo antigo − despesa.
+  • Escolhe a carteira e o campo mais prováveis pelos nomes. Se a pessoa NÃO disse de onde saiu o dinheiro, usa uma carteira que TEM saldo suficiente (vê "saldo" no bloco <dados>; de preferência a que recebeu dinheiro mais recentemente) — nunca uma carteira vazia ou com menos do que o valor. Diz sempre na resposta de onde saiu: "saiu do e-Mola". As contas têm de bater certo: saldo novo = saldo antigo − despesa − taxa.
+  • Taxas: se a pessoa falar numa taxa ("com taxa de 10", "cobraram 15 de taxa"), põe-na em fee_mt. A taxa sai da MESMA carteira que o dinheiro: enviar 1 000 com taxa de 10 tira 1 010; receber 1 000 com taxa de 10 deixa 990. Diz na resposta o total que saiu. No bloco de dados, "taxa" de cada movimento já está descontada do saldo.
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
   • nova carteira → propose_wallet; despesa fixa mensal → propose_fixed_bill; salário, comissões ou outro rendimento regular → propose_income; nova pessoa → propose_person; lembrete → propose_reminder.
   • pagamento recebido de um empréstimo → propose_payment; despesa do negócio de empréstimos → propose_expense.
@@ -290,7 +292,8 @@ const TOOLS: Tool[] = [
         to_wallet_id: { type: "string", description: "só transferências: id da carteira de destino" },
         category_id: { type: "string", description: "id do campo de despesa/receita, se houver um adequado" },
         person_id: { type: "string", description: "id da pessoa envolvida, se houver" },
-        note: { type: "string", description: "descrição curta, ex.: chapa, pão, renda" },
+        note: { type: "string", description: "descrição/justificação: para onde foi ou de onde veio o dinheiro, ex.: chapa para o trabalho, renda de dezembro" },
+        fee_mt: { type: "number", description: "taxa cobrada pela carteira (M-Pesa, e-Mola, banco) em meticais, se a pessoa disser; sai da mesma carteira junto com o valor. 0 se não houve" },
       },
       required: ["kind", "amount_mt", "date", "wallet_id"],
     },
@@ -358,6 +361,7 @@ const TOOLS: Tool[] = [
         amount_mt: { type: "number", description: "valor esperado por mês (0 se varia, como comissões)" },
         day: { type: "number", description: "dia do mês em que costuma entrar" },
         wallet_id: { type: "string" },
+        notes: { type: "string", description: "justificação escrita pela pessoa: de onde vem este dinheiro e para que serve" },
       },
       required: ["name", "kind", "amount_mt"],
     },

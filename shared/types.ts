@@ -167,6 +167,8 @@ export interface Income {
   day?: number;
   walletId?: string;
   personId?: string;
+  /** why this money comes in / what it is for, in the person's own words */
+  notes?: string;
   active: boolean;
   createdAt: string;
 }
@@ -187,6 +189,11 @@ export interface Txn {
   billId?: string;
   incomeId?: string;
   note?: string;
+  /**
+   * fee charged by the wallet (M-Pesa, e-Mola, bank) for this movement. It leaves the wallet the
+   * money came from (or arrived in) together with the amount, and counts as spending ("Taxas").
+   */
+  fee?: Cents;
   /** a balance correction the owner typed on the wallet ("Acerto de saldo"); not income or spending */
   adjust?: boolean;
   createdAt: string;
