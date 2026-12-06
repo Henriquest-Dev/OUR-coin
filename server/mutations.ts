@@ -2,11 +2,13 @@ import { z } from "zod";
 import { iconKey } from "../shared/icons.ts";
 import type { Db } from "../shared/types.ts";
 import { buildPortfolio, evaluateLoan } from "../shared/finance.ts";
-import { addDays, addMonths, normalizePhone, today } from "../shared/format.ts";
+import { addDays, addMonths, formatMT, normalizePhone, today } from "../shared/format.ts";
 import { HttpError } from "./storage.ts";
-import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from "../shared/types.ts";
+import { DEFAULT_CATEGORIES, DEFAULT_WALLETS, emptyShop } from "../shared/types.ts";
 import { balanceOf, compensatingAdjust } from "../shared/money.ts";
 import { provider } from "../shared/providers.ts";
+import { customerView, itemsTotal, shopOf, tillExpected } from "../shared/shop.ts";
+import type { Product, SaleItem, Sale, ShopCustomer, ShopMove, ShopPay } from "../shared/types.ts";
 
 function checkRefs(db: Db, v: { categoryId?: string; walletId?: string; personId?: string }) {
   if (v.categoryId && !db.categories.some((c) => c.id === v.categoryId)) throw new HttpError(404, "Campo de despesa não encontrado");
@@ -28,6 +30,7 @@ const phone = z
   .refine((v) => v.length >= 9 && v.length <= 15, "telefone inválido");
 
 const optId = id.optional().or(z.literal("").transform(() => undefined));
+const shopPay = z.enum(["dinheiro", "mpesa", "emola", "mkesh", "banco", "cartao"]);
 const method = z.enum(["dinheiro", "mpesa", "emola", "mkesh", "banco", "outro"]);
 const frequency = z.enum(["diaria", "semanal", "quinzenal", "mensal"]);
 const interestMode = z.enum(["periodo", "total"]);
@@ -48,6 +51,7 @@ const schemas = {
     stepsHidden: z.boolean().optional(),
     dailyNudge: z.union([z.literal(""), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)]).optional(),
     weeklySummary: z.boolean().optional(),
+    panel2: z.enum(["emprestimos", "negocio", ""]).optional(),
   }),
   "collector.upsert": z.object({
     id: id.optional(),
@@ -193,6 +197,54 @@ const schemas = {
     .refine((t) => t.kind !== "transferencia" || (t.toWalletId && t.toWalletId !== t.walletId), { message: "escolha a carteira de destino" }),
   "txn.delete": z.object({ id }),
   "db.import": z.object({ db: z.record(z.string(), z.unknown()) }),
+
+  /* ── Negócio (shop) ── */
+  "shop.settings": z.object({ name: text(80) }),
+  "shop.customer.upsert": z.object({
+    id: id.optional(),
+    name: text(80).min(1, "nome obrigatório"),
+    phone: z.union([z.literal(""), phone]).optional().transform((v) => v || undefined),
+    tags: z.array(text(24).min(1)).max(6).optional(),
+    notes: opt(1000),
+    birthday: z.union([z.literal(""), z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "aniversário inválido")]).optional().transform((v) => v || undefined),
+    creditLimit: z.number().int().min(0).max(1e13).optional().transform((v) => v || undefined),
+  }),
+  "shop.customer.delete": z.object({ id }),
+  "shop.product.upsert": z.object({
+    id: id.optional(),
+    name: text(80).min(1, "nome obrigatório"),
+    price: z.number().int().min(0).max(1e13),
+    cost: z.number().int().min(0).max(1e13).optional(),
+    stock: z.number().min(-1e7).max(1e7).optional(),
+    lowAt: z.number().min(0).max(1e7).optional(),
+    unit: opt(16),
+    category: opt(40),
+  }),
+  "shop.product.delete": z.object({ id }),
+  /** stock in (bought, with what it cost) or out (lost, spoiled): qty negative */
+  "shop.stock": z.object({ productId: id, qty: z.number().min(-1e6).max(1e6).refine((v) => v !== 0, "quantidade obrigatória"), cost: z.number().int().min(0).max(1e13).optional(), method: shopPay.default("dinheiro"), date: date.optional(), note: opt(200) }),
+  "shop.sale": z.object({
+    customerId: optId,
+    items: z
+      .array(z.object({ productId: optId, name: text(80).min(1), qty: z.number().positive().max(1e6), price: z.number().int().min(0).max(1e13) }))
+      .min(1, "junte pelo menos um produto")
+      .max(100),
+    discount: z.number().int().min(0).max(1e13).default(0),
+    paid: z.number().int().min(0).max(1e13),
+    method: shopPay.default("dinheiro"),
+    date: date.optional(),
+    note: opt(300),
+  }),
+  "shop.sale.delete": z.object({ id }),
+  "shop.payment": z.object({ customerId: id, amount: cents, method: shopPay.default("dinheiro"), date: date.optional(), note: opt(200) }),
+  "shop.payment.delete": z.object({ id }),
+  "shop.move.upsert": z.object({ id: id.optional(), kind: z.enum(["entrada", "saida"]), amount: cents, method: shopPay.default("dinheiro"), reason: text(60).min(1, "diga o motivo"), date: date.optional(), note: opt(200) }),
+  "shop.move.delete": z.object({ id }),
+  "shop.task.upsert": z.object({ id: id.optional(), title: text(160).min(1, "escreva a tarefa"), due: date, customerId: optId }),
+  "shop.task.done": z.object({ id, done: z.boolean() }),
+  "shop.task.delete": z.object({ id }),
+  /** end of the day: what was counted in the till */
+  "shop.close": z.object({ date: date.optional(), counted: z.number().int().min(0).max(1e13) }),
 } as const;
 
 export type MutationOp = keyof typeof schemas;
@@ -584,6 +636,191 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       db.txns = db.txns.filter((x) => x.id !== id && x.id !== pair?.id);
       return id;
     }
+    case "shop.settings": {
+      const sh = shopOf(db);
+      db.shop = { ...sh, name: (d as { name: string }).name };
+      return;
+    }
+    case "shop.customer.upsert": {
+      const v = d as Omit<ShopCustomer, "createdAt"> & { id?: string };
+      const sh = (db.shop = shopOf(db));
+      const same = sh.customers.find((c) => c.id !== v.id && !c.archived && v.phone && c.phone === v.phone);
+      if (same) throw new HttpError(400, `Já existe um cliente com este telefone: ${same.name}.`);
+      if (v.id) {
+        const c = find(sh.customers, v.id, "Cliente");
+        Object.assign(c, { phone: undefined, tags: undefined, notes: undefined, birthday: undefined, creditLimit: undefined }, v, { id: c.id, createdAt: c.createdAt });
+        return c.id;
+      }
+      const c = { ...v, id: newId(), createdAt: now() };
+      sh.customers.push(c);
+      return c.id;
+    }
+    case "shop.customer.delete": {
+      const { id } = d as { id: string };
+      const sh = (db.shop = shopOf(db));
+      const c = find(sh.customers, id, "Cliente");
+      const v = customerView(sh, c);
+      if (v.owes) throw new HttpError(400, `${c.name} ainda deve ${formatMT(v.owes)}. Registe o pagamento antes de apagar.`);
+      // with history: hidden, so past sales and payments still add up
+      if (sh.sales.some((s) => s.customerId === id) || sh.payments.some((p) => p.customerId === id)) c.archived = true;
+      else sh.customers = sh.customers.filter((x) => x.id !== id);
+      sh.tasks = sh.tasks.filter((t) => t.customerId !== id || !!t.doneAt);
+      return id;
+    }
+    case "shop.product.upsert": {
+      const v = d as Omit<Product, "createdAt"> & { id?: string };
+      const sh = (db.shop = shopOf(db));
+      if (v.id) {
+        const p = find(sh.products, v.id, "Produto");
+        Object.assign(p, { cost: undefined, stock: undefined, lowAt: undefined, unit: undefined, category: undefined }, v, { id: p.id, createdAt: p.createdAt, archived: p.archived });
+        return p.id;
+      }
+      const p = { ...v, id: newId(), createdAt: now() };
+      sh.products.push(p);
+      return p.id;
+    }
+    case "shop.product.delete": {
+      const { id } = d as { id: string };
+      const sh = (db.shop = shopOf(db));
+      const p = find(sh.products, id, "Produto");
+      if (sh.sales.some((s) => s.items.some((i) => i.productId === id)) || sh.moves.some((m) => m.productId === id)) p.archived = true;
+      else sh.products = sh.products.filter((x) => x.id !== id);
+      return id;
+    }
+    case "shop.stock": {
+      const v = d as { productId: string; qty: number; cost?: number; method: ShopPay; date?: string; note?: string };
+      const sh = (db.shop = shopOf(db));
+      const p = find(sh.products, v.productId, "Produto");
+      p.stock = (p.stock ?? 0) + v.qty;
+      // bought with money: it leaves the till, and the unit cost is updated
+      if (v.qty > 0 && v.cost) p.cost = Math.round(v.cost / v.qty);
+      const m: ShopMove = {
+        id: newId(),
+        date: v.date ?? today(),
+        kind: "saida",
+        amount: v.qty > 0 ? (v.cost ?? 0) : 0,
+        method: v.method,
+        reason: v.qty > 0 ? `Compra: ${p.name}` : `Perda: ${p.name}`,
+        productId: p.id,
+        qty: v.qty,
+        note: v.note,
+        createdAt: now(),
+      };
+      sh.moves.push(m);
+      return m.id;
+    }
+    case "shop.sale": {
+      const v = d as { customerId?: string; items: { productId?: string; name: string; qty: number; price: number }[]; discount: number; paid: number; method: ShopPay; date?: string; note?: string };
+      const sh = (db.shop = shopOf(db));
+      if (v.customerId) {
+        const c = find(sh.customers, v.customerId, "Cliente");
+        if (c.archived) throw new HttpError(400, "Este cliente foi removido.");
+      }
+      const items: SaleItem[] = v.items.map((i) => {
+        const p = i.productId ? find(sh.products, i.productId, "Produto") : undefined;
+        return { productId: p?.id, name: i.name, qty: i.qty, price: i.price, cost: p?.cost };
+      });
+      const gross = itemsTotal(items);
+      if (v.discount > gross) throw new HttpError(400, "O desconto é maior do que a venda.");
+      const total = gross - v.discount;
+      if (v.paid > total) throw new HttpError(400, `Pago a mais: a venda é de ${formatMT(total)}. Registe só o valor da venda.`);
+      if (v.paid < total && !v.customerId) throw new HttpError(400, "Para vender fiado, escolha o cliente.");
+      for (const i of items) {
+        const p = i.productId ? sh.products.find((x) => x.id === i.productId) : undefined;
+        if (p && p.stock !== undefined) p.stock -= i.qty;
+      }
+      const s: Sale = { id: newId(), date: v.date ?? today(), customerId: v.customerId, items, discount: v.discount, total, paid: v.paid, method: v.method, note: v.note, createdAt: now() };
+      sh.sales.push(s);
+      return s.id;
+    }
+    case "shop.sale.delete": {
+      const { id } = d as { id: string };
+      const sh = (db.shop = shopOf(db));
+      const s = find(sh.sales, id, "Venda");
+      // the goods go back on the shelf
+      for (const i of s.items) {
+        const p = i.productId ? sh.products.find((x) => x.id === i.productId) : undefined;
+        if (p && p.stock !== undefined) p.stock += i.qty;
+      }
+      sh.sales = sh.sales.filter((x) => x.id !== id);
+      return id;
+    }
+    case "shop.payment": {
+      const v = d as { customerId: string; amount: number; method: ShopPay; date?: string; note?: string };
+      const sh = (db.shop = shopOf(db));
+      const c = find(sh.customers, v.customerId, "Cliente");
+      const owes = customerView(sh, c).owes;
+      if (!owes) throw new HttpError(400, `${c.name} não tem nada em aberto.`);
+      if (v.amount > owes) throw new HttpError(400, `${c.name} só deve ${formatMT(owes)}.`);
+      const p = { id: newId(), date: v.date ?? today(), customerId: c.id, amount: v.amount, method: v.method, note: v.note, createdAt: now() };
+      sh.payments.push(p);
+      return p.id;
+    }
+    case "shop.payment.delete": {
+      const { id } = d as { id: string };
+      const sh = (db.shop = shopOf(db));
+      find(sh.payments, id, "Pagamento");
+      sh.payments = sh.payments.filter((x) => x.id !== id);
+      return id;
+    }
+    case "shop.move.upsert": {
+      const v = d as { id?: string; kind: "entrada" | "saida"; amount: number; method: ShopPay; reason: string; date?: string; note?: string };
+      const sh = (db.shop = shopOf(db));
+      if (v.id) {
+        const m = find(sh.moves, v.id, "Movimento");
+        if (m.productId) throw new HttpError(400, "Este movimento é de mercadoria: apague-o e registe outra vez.");
+        Object.assign(m, { note: undefined }, v, { id: m.id, date: v.date ?? m.date, createdAt: m.createdAt });
+        return m.id;
+      }
+      const m: ShopMove = { ...v, id: newId(), date: v.date ?? today(), createdAt: now() };
+      sh.moves.push(m);
+      return m.id;
+    }
+    case "shop.move.delete": {
+      const { id } = d as { id: string };
+      const sh = (db.shop = shopOf(db));
+      const m = find(sh.moves, id, "Movimento");
+      // stock that came in (or was lost) with it goes back
+      const p = m.productId ? sh.products.find((x) => x.id === m.productId) : undefined;
+      if (p && m.qty) p.stock = (p.stock ?? 0) - m.qty;
+      sh.moves = sh.moves.filter((x) => x.id !== id);
+      return id;
+    }
+    case "shop.task.upsert": {
+      const v = d as { id?: string; title: string; due: string; customerId?: string };
+      const sh = (db.shop = shopOf(db));
+      if (v.customerId) find(sh.customers, v.customerId, "Cliente");
+      if (v.id) {
+        const t = find(sh.tasks, v.id, "Tarefa");
+        Object.assign(t, { customerId: undefined }, v, { id: t.id, createdAt: t.createdAt, doneAt: t.doneAt });
+        return t.id;
+      }
+      const t = { ...v, id: newId(), createdAt: now() };
+      sh.tasks.push(t);
+      return t.id;
+    }
+    case "shop.task.done": {
+      const v = d as { id: string; done: boolean };
+      const sh = (db.shop = shopOf(db));
+      const t = find(sh.tasks, v.id, "Tarefa");
+      t.doneAt = v.done ? now() : undefined;
+      return t.id;
+    }
+    case "shop.task.delete": {
+      const { id } = d as { id: string };
+      const sh = (db.shop = shopOf(db));
+      find(sh.tasks, id, "Tarefa");
+      sh.tasks = sh.tasks.filter((x) => x.id !== id);
+      return id;
+    }
+    case "shop.close": {
+      const v = d as { date?: string; counted: number };
+      const sh = (db.shop = shopOf(db));
+      const day = v.date ?? today();
+      const c = { date: day, counted: v.counted, expected: tillExpected(db, day), at: now() };
+      sh.closings = [...sh.closings.filter((x) => x.date !== day), c].sort((a, b) => a.date.localeCompare(b.date)).slice(-400);
+      return;
+    }
     case "db.import": {
       const incoming = (d as unknown as { db: Partial<Db> }).db;
       const lists = ["clients", "loans", "payments", "expenses", "cash", "collectors"] as const;
@@ -594,6 +831,14 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       const into = db as unknown as Record<string, unknown>;
       for (const k of [...lists, ...extra]) if (Object.hasOwn(src, k)) into[k] = src[k];
       if (typeof src.settings === "object" && src.settings !== null && !Array.isArray(src.settings)) into.settings = src.settings;
+      // the shop: only its known lists
+      const shop = emptyShop();
+      if (typeof src.shop === "object" && src.shop !== null && !Array.isArray(src.shop)) {
+        const sh = src.shop as Record<string, unknown>;
+        if (typeof sh.name === "string") shop.name = sh.name.slice(0, 80);
+        for (const k of ["customers", "products", "sales", "payments", "moves", "tasks", "closings"] as const) if (Array.isArray(sh[k])) (shop as unknown as Record<string, unknown>)[k] = sh[k];
+      }
+      db.shop = shop;
       db.version = 1;
       for (const k of extra) if (!Array.isArray(incoming[k])) (db as unknown as Record<string, unknown[]>)[k] = [];
       buildPortfolio(db); // throws on malformed records

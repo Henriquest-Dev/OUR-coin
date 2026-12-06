@@ -11,6 +11,8 @@ import { useData } from "../lib/store.tsx";
 import { Button, Field, LinkButton, Segmented, Sheet, StateIcon } from "./ui.tsx";
 import { DocButton, ReminderSheet, WhatsAppSheet, type ReminderPreset } from "./whatsapp.tsx";
 import { receiptDoc } from "../lib/docs.ts";
+import { CloseDaySheet, ProductSheet, SaleSheet, ShopCustomerSheet, ShopMoveSheet, ShopPaySheet, ShopTaskSheet, StockSheet } from "./shopForms.tsx";
+import type { Product, ShopCustomer, ShopMove, ShopTask } from "../../shared/types.ts";
 import { BillSheet, CategorySheet, IncomeSheet, PersonSheet, SettleSheet, TxnSheet, WalletSheet, type TxnPreset } from "./money.tsx";
 
 /* ───────── shared bits ───────── */
@@ -358,7 +360,9 @@ export function CollectorSheet({ open, onClose, collector }: { open: boolean; on
 
 /* ───────── global quick actions (FAB, keyboard, AI cards) ───────── */
 
-type QuickKind = "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp" | "txn" | "wallet" | "category" | "bill" | "income" | "person" | "settle";
+type QuickKind =
+  | "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp" | "txn" | "wallet" | "category" | "bill" | "income" | "person" | "settle"
+  | "sale" | "shopCustomer" | "shopPay" | "shopMove" | "product" | "stock" | "shopTask" | "closeDay";
 interface QuickOpts {
   loanId?: string;
   amount?: number;
@@ -375,6 +379,15 @@ interface QuickOpts {
   income?: Income;
   incomeKind?: IncomeKind;
   person?: Person;
+  /* Negócio */
+  customerId?: string;
+  shopCustomer?: ShopCustomer;
+  product?: Product;
+  productId?: string;
+  move?: ShopMove;
+  moveKind?: "entrada" | "saida";
+  task?: ShopTask;
+  day?: string;
 }
 interface QuickCtx {
   open: (k: QuickKind, opts?: QuickOpts) => void;
@@ -401,6 +414,14 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       {state?.kind === "income" && <IncomeSheet key={state.n} open onClose={close} income={state.income} kind={state.incomeKind} />}
       {state?.kind === "person" && <PersonSheet key={state.n} open onClose={close} person={state.person} />}
       {state?.kind === "settle" && <SettleSheet key={state.n} open onClose={close} bill={state.bill} income={state.income} />}
+      {state?.kind === "sale" && <SaleSheet key={state.n} open onClose={close} customerId={state.customerId} />}
+      {state?.kind === "shopCustomer" && <ShopCustomerSheet key={state.n} open onClose={close} customer={state.shopCustomer} />}
+      {state?.kind === "shopPay" && <ShopPaySheet key={state.n} open onClose={close} customerId={state.customerId} />}
+      {state?.kind === "shopMove" && <ShopMoveSheet key={state.n} open onClose={close} kind={state.moveKind} move={state.move} />}
+      {state?.kind === "product" && <ProductSheet key={state.n} open onClose={close} product={state.product} />}
+      {state?.kind === "stock" && <StockSheet key={state.n} open onClose={close} productId={state.productId} />}
+      {state?.kind === "shopTask" && <ShopTaskSheet key={state.n} open onClose={close} customerId={state.customerId} task={state.task} />}
+      {state?.kind === "closeDay" && <CloseDaySheet key={state.n} open onClose={close} day={state.day ?? today()} />}
       {state?.kind === "whatsapp" && <WhatsAppSheet key={state.n} open onClose={close} phone={state.phone} text={state.text} clientId={state.clientId} />}
     </Quick.Provider>
   );

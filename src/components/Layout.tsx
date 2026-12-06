@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, UserPlus, Users, UsersRound, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, UsersRound, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
-import { isLendingPath } from "../../shared/lending.ts";
+import { isLendingPath, isShopPath } from "../../shared/lending.ts";
 import { useQuick } from "./forms.tsx";
 import { offline } from "../lib/offline.ts";
 import { auth, pendingAi, waitAi } from "../lib/api.ts";
@@ -30,6 +30,13 @@ const LENDING: NavItem[] = [
   { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
   { to: "/equipa", label: "Equipa", icon: UsersRound },
 ];
+const SHOP: NavItem[] = [
+  { to: "/negocio", label: "Painel", icon: Store, end: true },
+  { to: "/negocio/clientes", label: "Clientes", icon: Users },
+  { to: "/negocio/produtos", label: "Produtos", icon: Package },
+  { to: "/negocio/caixa", label: "Caixa", icon: HandCoins },
+  { to: "/negocio/relatorios", label: "Relatórios", icon: BarChart3 },
+];
 const SHARED: NavItem[] = [
   { to: "/lembretes", label: "Lembretes", icon: Bell },
   { to: "/assistente", label: "Assistente", icon: AssistantIcon, ai: true },
@@ -37,38 +44,56 @@ const SHARED: NavItem[] = [
 const NAV_GROUPS: { title: string; items: NavItem[]; panel?: Panel }[] = [
   { title: "Finanças", items: PERSONAL, panel: "pessoal" },
   { title: "Empréstimos", items: LENDING, panel: "emprestimos" },
+  { title: "Negócio", items: SHOP, panel: "negocio" },
   { title: "Geral", items: SHARED },
 ];
-export type Panel = "pessoal" | "emprestimos";
+export type Panel = "pessoal" | "emprestimos" | "negocio";
+export type SecondPanel = "emprestimos" | "negocio";
 
-/** Which panel the person is in: Empréstimos for the lending pages, Finanças for the rest. */
+export const PANEL_INFO: Record<SecondPanel, { label: string; home: string }> = {
+  emprestimos: { label: "Empréstimos", home: "/cobrancas" },
+  negocio: { label: "Negócio", home: "/negocio" },
+};
+
+/** Which panel the person is in, from the page they are on. */
 export function usePanel(): { panel: Panel } {
   const loc = useLocation();
-  return { panel: isLendingPath(loc.pathname) ? "emprestimos" : "pessoal" };
+  return { panel: isShopPath(loc.pathname) ? "negocio" : isLendingPath(loc.pathname) ? "emprestimos" : "pessoal" };
 }
 
-/** the lending panel shows for people who lend: turned on in Definições, or already has loans or clients */
-export function useLending(): boolean {
+/**
+ * The second panel next to Finanças, chosen in Definições (Empréstimos or Negócio). Before that
+ * choice existed, people who lend got Empréstimos: they keep it until they swap.
+ */
+export function useSecondPanel(): SecondPanel | null {
   const { db } = useData();
-  return !!db.settings.lending || db.loans.length > 0 || db.clients.length > 0;
+  const p = db.settings.panel2;
+  if (p !== undefined) return p || null;
+  return db.settings.lending || db.loans.length > 0 || db.clients.length > 0 ? "emprestimos" : null;
 }
 
-/** Finanças | Empréstimos switch: one tap changes panel. */
+/** the lending panel is the second panel */
+export const useLending = (): boolean => useSecondPanel() === "emprestimos";
+
+/** Finanças | (Empréstimos or Negócio) switch: one tap changes panel. */
 export function PanelSwitch({ className = "" }: { className?: string }) {
   const { panel } = usePanel();
   const nav = useNavigate();
-  const lending = useLending();
-  if (!lending && panel === "pessoal") return null;
+  const chosen = useSecondPanel();
+  // on a page of the other panel (an old link), that one shows so the switch stays truthful
+  const second: SecondPanel | null = panel === "pessoal" ? chosen : panel;
+  if (!second) return null;
   return (
     <div role="tablist" aria-label="Painel" className={`grid grid-cols-2 rounded-full bg-[#ebe9e2] p-1 text-sm font-semibold ${className}`}>
       {(
         [
           ["pessoal", "Finanças", "/"],
-          ["emprestimos", "Empréstimos", "/cobrancas"],
+          [second, PANEL_INFO[second].label, PANEL_INFO[second].home],
         ] as const
       ).map(([k, label, to]) => (
-        <button key={k} type="button" role="tab" aria-selected={panel === k} onClick={() => panel !== k && nav(to)} className={`rounded-full px-3 py-2 transition ${panel === k ? "bg-forest text-white shadow-sm" : "text-muted hover:text-ink"}`}>
-          {label}
+        <button key={k} type="button" role="tab" aria-selected={panel === k} onClick={() => panel !== k && nav(to)} className="relative rounded-full px-3 py-2">
+          {panel === k && <motion.span layoutId={`panel-pill-${className.includes("mb-4") ? "side" : "top"}`} className="absolute inset-0 rounded-full bg-forest shadow-sm" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}
+          <span className={`relative transition-colors ${panel === k ? "text-white" : "text-muted hover:text-ink"}`}>{label}</span>
         </button>
       ))}
     </div>
@@ -77,7 +102,7 @@ export function PanelSwitch({ className = "" }: { className?: string }) {
 
 const SETTINGS: NavItem = { to: "/definicoes", label: "Definições", icon: Settings };
 const BILLING: NavItem = { to: "/assinatura", label: "Assinatura", icon: Zap };
-const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHARED, BILLING, SETTINGS];
+const NAV: NavItem[] = [...PERSONAL, ...LENDING, ...SHOP, ...SHARED, BILLING, SETTINGS];
 
 export function logout() {
   // the copy of the data kept for offline use does not stay on a phone someone signed out of
@@ -112,13 +137,28 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
         { label: "Movimento de caixa", sub: "Pôr ou tirar dinheiro do negócio", icon: <Wallet />, run: () => quick.open("cash") },
       ],
     },
+    {
+      title: "Negócio",
+      items: [
+        { label: "Nova venda", sub: "Produtos, a pronto ou fiado", icon: <ShoppingCart />, run: () => quick.open("sale") },
+        { label: "Recebi fiado", sub: "Um cliente pagou o que devia", icon: <HandCoins />, run: () => quick.open("shopPay") },
+        { label: "Saiu dinheiro da caixa", sub: "Renda, transporte, salários…", icon: <ArrowUpRight />, run: () => quick.open("shopMove", { moveKind: "saida" }) },
+        { label: "Entrou dinheiro na caixa", sub: "Troco, um reforço…", icon: <ArrowDownLeft />, run: () => quick.open("shopMove", { moveKind: "entrada" }) },
+        { label: "Chegou mercadoria", sub: "Repor o stock", icon: <Package />, run: () => quick.open("stock") },
+        { label: "Novo cliente", sub: "Telefone, etiquetas, notas", icon: <UserPlus />, run: () => quick.open("shopCustomer") },
+        { label: "Novo produto", sub: "Preço, custo e stock", icon: <Store />, run: () => quick.open("product") },
+        { label: "Tarefa", sub: "Ligar, entregar, cobrar…", icon: <CalendarClock />, run: () => quick.open("shopTask") },
+      ],
+    },
   ];
-  const lending = useLending();
-  const groups = panel === "emprestimos" ? [all[1], all[0]] : lending ? all : [all[0]];
-  if (panel === "emprestimos") {
-    groups[0].items[0].lime = true;
-    groups[1].items[0].lime = false;
-  }
+  const second = useSecondPanel();
+  const mine = all[0];
+  const lend = all[1];
+  const shop = all[2];
+  const extra = panel === "emprestimos" ? lend : panel === "negocio" ? shop : second === "emprestimos" ? lend : second === "negocio" ? shop : null;
+  const groups = panel === "pessoal" ? (extra ? [mine, extra] : [mine]) : [extra!, mine];
+  for (const g of groups) for (const it of g.items) it.lime = false;
+  groups[0].items[0].lime = true;
   return (
     <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]" onClick={onClose} />
@@ -264,7 +304,7 @@ export function Layout() {
         </div>
         <PanelSwitch className="mb-4" />
         <nav aria-label="Principal" className="-mx-1 flex flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-          {[{ title: "", items: panel === "emprestimos" ? LENDING : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [BILLING, SETTINGS] }].map((g, gi) => (
+          {[{ title: "", items: panel === "emprestimos" ? LENDING : panel === "negocio" ? SHOP : PERSONAL }, { title: "", items: SHARED }, { title: "end", items: [BILLING, SETTINGS] }].map((g, gi) => (
             <div key={gi} className={g.title === "end" ? "mt-auto" : gi ? "mt-3 border-t border-line pt-3" : ""}>
               {g.items.map((n) => (
                 <NavLink
@@ -308,6 +348,11 @@ export function Layout() {
             <>
               <Tab to="/cobrancas" icon={LayoutDashboard} label="Painel" />
               <Tab to="/clientes" icon={Users} label="Clientes" />
+            </>
+          ) : panel === "negocio" ? (
+            <>
+              <Tab to="/negocio" icon={Store} label="Negócio" end />
+              <Tab to="/negocio/clientes" icon={Users} label="Clientes" />
             </>
           ) : (
             <>
@@ -366,4 +411,4 @@ function Tab({ to, icon: Icon, label, end, badge = 0 }: { to: string; icon: type
   );
 }
 
-export { NAV, NAV_GROUPS, SETTINGS, BILLING, LENDING };
+export { NAV, NAV_GROUPS, SETTINGS, BILLING, LENDING, SHOP };

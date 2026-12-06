@@ -274,6 +274,8 @@ export interface Settings {
   rateWarningAnnualPercent: number;
   /** "Também empresto dinheiro": shows the lending panel (it also shows once there are loans or clients) */
   lending?: boolean;
+  /** the panel next to Finanças: lending, the shop, or none ("" ); absent = decided by `lending` and data */
+  panel2?: "emprestimos" | "negocio" | "";
   /** "Primeiros passos" card closed by the owner */
   stepsHidden?: boolean;
   /** evening nudge "Gastaste alguma coisa hoje?", HH:MM; absent = off */
@@ -281,6 +283,118 @@ export interface Settings {
   /** Sunday summary in simple words */
   weeklySummary?: boolean;
 }
+
+/* ───────── Negócio: shop / small business (CRM, sales, fiado, stock, cash) ───────── */
+
+export type ShopPay = "dinheiro" | "mpesa" | "emola" | "mkesh" | "banco" | "cartao";
+export const SHOP_PAY: Record<ShopPay, string> = { dinheiro: "Dinheiro", mpesa: "M-Pesa", emola: "e-Mola", mkesh: "mKesh", banco: "Banco / POS", cartao: "Cartão" };
+
+export interface ShopCustomer {
+  id: string;
+  name: string;
+  phone?: string;
+  /** "VIP", "Revendedor", "Vizinho"… */
+  tags?: string[];
+  notes?: string;
+  /** MM-DD, for a birthday message */
+  birthday?: string;
+  /** most this customer may owe on fiado; absent = no limit */
+  creditLimit?: Cents;
+  /** removed but kept for the history of sales and payments */
+  archived?: boolean;
+  createdAt: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  price: Cents;
+  /** what it costs the shop, for profit */
+  cost?: Cents;
+  /** units in the shop; absent = stock not counted */
+  stock?: number;
+  /** warn when stock is at or below this */
+  lowAt?: number;
+  unit?: string;
+  category?: string;
+  archived?: boolean;
+  createdAt: string;
+}
+
+export interface SaleItem {
+  productId?: string;
+  name: string;
+  qty: number;
+  /** unit price charged */
+  price: Cents;
+  /** unit cost at the time (profit stays right if the cost changes later) */
+  cost?: Cents;
+}
+
+export interface Sale {
+  id: string;
+  date: ISODate;
+  customerId?: string;
+  items: SaleItem[];
+  discount: Cents;
+  /** items − discount */
+  total: Cents;
+  /** paid at the counter; total − paid stays on the customer's fiado */
+  paid: Cents;
+  method: ShopPay;
+  note?: string;
+  createdAt: string;
+}
+
+/** a customer paying off fiado */
+export interface ShopPayment {
+  id: string;
+  date: ISODate;
+  customerId: string;
+  amount: Cents;
+  method: ShopPay;
+  note?: string;
+  createdAt: string;
+}
+
+/** money into or out of the shop that is not a sale: rent, stock bought, owner took some… */
+export interface ShopMove {
+  id: string;
+  date: ISODate;
+  kind: "entrada" | "saida";
+  amount: Cents;
+  method: ShopPay;
+  reason: string;
+  /** stock bought: product and units added */
+  productId?: string;
+  qty?: number;
+  note?: string;
+  createdAt: string;
+}
+
+/** follow-up: "Ligar à Dona Ana sobre a encomenda" */
+export interface ShopTask {
+  id: string;
+  title: string;
+  due: ISODate;
+  customerId?: string;
+  doneAt?: string;
+  createdAt: string;
+}
+
+export interface Shop {
+  name: string;
+  customers: ShopCustomer[];
+  products: Product[];
+  sales: Sale[];
+  payments: ShopPayment[];
+  moves: ShopMove[];
+  tasks: ShopTask[];
+  /** money counted in the till when the day was closed: date → cents */
+  closings: { date: ISODate; counted: Cents; expected: Cents; at: string }[];
+}
+
+export const emptyShop = (): Shop => ({ name: "", customers: [], products: [], sales: [], payments: [], moves: [], tasks: [], closings: [] });
 
 export interface Db {
   version: 1;
@@ -298,6 +412,8 @@ export interface Db {
   bills: FixedBill[];
   incomes: Income[];
   txns: Txn[];
+  /** Negócio panel (shop CRM); older data may not have it */
+  shop: Shop;
   updatedAt: string;
 }
 
@@ -330,6 +446,7 @@ export function emptyDb(): Db {
     bills: [],
     incomes: [],
     txns: [],
+    shop: emptyShop(),
     updatedAt: new Date().toISOString(),
   };
 }

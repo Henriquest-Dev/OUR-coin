@@ -10,6 +10,7 @@ import { addDays, monthOf, today } from "../shared/format.ts";
 import type { AccountStore, AiJob } from "./storage.ts";
 import { INCOME_KINDS, REPEATS, WALLET_KINDS } from "../shared/types.ts";
 import { billsOfMonth, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews } from "../shared/money.ts";
+import { shopOf, shopReport, shopSummary } from "../shared/shop.ts";
 
 /** Defaults — all overridable with environment variables (see README). */
 export const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
@@ -77,9 +78,29 @@ export function buildSnapshot(db: Db): string {
     lembretes_abertos: db.reminders.filter((r) => !r.doneAt).slice(0, 60).map((r) => ({ titulo: r.title, data: r.date, hora: r.time ?? null, repete: REPEATS[r.repeat] })),
   };
 
+  const shop = shopOf(db);
+  const hasShop = shop.sales.length + shop.customers.length + shop.products.length > 0 || db.settings.panel2 === "negocio";
+  const ss = hasShop ? shopSummary(db, pf.today) : null;
+  const sr = hasShop ? shopReport(db, pf.today, 30) : null;
+  const loja = ss &&
+    sr && {
+      nota: "Painel Negócio (loja/pequeno negócio): vendas, fiado dos clientes da loja, stock e caixa. É separado das finanças pessoais e dos empréstimos. Para registar vendas ou fiado, diz à pessoa para usar o botão + → Negócio.",
+      nome: shop.name || null,
+      hoje: { vendas: mt(ss.todaySales), numero_de_vendas: ss.todayCount, lucro: mt(ss.todayProfit), caixa_liquida: mt(ss.todayCash.net) },
+      mes: { vendas: mt(ss.monthSales), lucro: mt(ss.monthProfit) },
+      ultimos_30_dias: { vendas: mt(sr.total), lucro: mt(sr.profit), venda_media: mt(sr.average), mais_vendidos: sr.products.slice(0, 8).map((p) => ({ nome: p.name, quantidade: p.qty, total: mt(p.total) })), melhores_clientes: sr.customers.slice(0, 8).map((c) => ({ nome: c.customer!.name, total: mt(c.total) })) },
+      fiado_por_receber: mt(ss.fiado),
+      clientes_que_devem: ss.debtors.slice(0, 30).map((v) => ({ nome: v.customer.name, deve: mt(v.owes), desde: v.owingSince ?? null })),
+      stock_a_acabar: ss.low.map((p) => ({ nome: p.name, fica: p.stock })),
+      tarefas_de_hoje: ss.tasks.map((t) => t.title),
+      clientes: shop.customers.length,
+      produtos: shop.products.filter((p) => !p.archived).length,
+    };
+
   const snapshot = {
     hoje: pf.today,
     financas_pessoais: personal,
+    ...(loja ? { negocio_loja: loja } : {}),
     nota_emprestimos: "Os campos abaixo são da parte de empréstimos e cobranças (dinheiro emprestado a clientes), um painel separado das finanças pessoais.",
     negocio: db.settings.businessName,
     dono: { nome: db.settings.ownerName, whatsapp: db.settings.ownerPhone || null },

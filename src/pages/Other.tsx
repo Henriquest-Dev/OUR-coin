@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound, Zap } from "../components/fa.tsx";
+import { ArrowLeftRight, Bell, CheckCircle2, HandCoins, Store, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound, Zap } from "../components/fa.tsx";
 import { normalizePhone } from "../../shared/format.ts";
 import { dailyReportMessage } from "../../shared/messages.ts";
 import { dueReminders } from "../../shared/reminders.ts";
@@ -20,7 +20,7 @@ import { CollectorSheet } from "../components/forms.tsx";
 import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, Sheet, StateIcon, Toggle } from "../components/ui.tsx";
 import { bigText, pinLock } from "../lib/prefs.ts";
 import { useNudge } from "../components/FirstSteps.tsx";
-import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, useLending, usePanel } from "../components/Layout.tsx";
+import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, useLending, usePanel, useSecondPanel, type SecondPanel } from "../components/Layout.tsx";
 import { ask } from "../components/Confirm.tsx";
 
 /* ───────── Equipa ───────── */
@@ -121,12 +121,99 @@ export function Team() {
 
 /* ───────── Definições ───────── */
 
-/** how the app behaves for this person: lending panel, evening nudge, Sunday summary, text size, PIN */
+const PANELS: Record<SecondPanel, { title: string; sub: string; icon: typeof Store }> = {
+  negocio: { title: "Negócio", sub: "Vendas, fiado, clientes, stock e caixa da loja", icon: Store },
+  emprestimos: { title: "Empréstimos", sub: "Clientes, empréstimos, cobranças e cobradores", icon: HandCoins },
+};
+
+function PanelTile({ k, active, onClick }: { k: SecondPanel; active: boolean; onClick?: () => void }) {
+  const P = PANELS[k];
+  return (
+    <motion.button
+      layoutId={`panel-tile-${k}`}
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
+      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+      className={`flex w-full items-center gap-3 rounded-[22px] p-3 text-left ${active ? "bg-forest text-white shadow-[0_10px_30px_-12px_rgb(15_26_21/0.6)]" : "border-2 border-dashed border-line-strong bg-white text-ink enabled:hover:border-forest"}`}
+    >
+      <span className={`grid size-11 shrink-0 place-items-center rounded-full ${active ? "bg-lime text-forest" : "bg-[#f0eee8] text-forest"}`}>
+        <P.icon className="size-5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-bold">{P.title}</span>
+        <span className={`block text-xs ${active ? "text-white/70" : "text-muted"}`}>{P.sub}</span>
+      </span>
+    </motion.button>
+  );
+}
+
+/**
+ * The second panel next to Finanças: Empréstimos or Negócio. Only one is in the menu at a time so
+ * the app stays simple; "Trocar" swaps them (the tiles fly into each other's place). Nothing is
+ * deleted: the panel put away keeps all its data and comes back as it was.
+ */
+function PanelChoice() {
+  const { db, mutate } = useData();
+  const nav = useNavigate();
+  const current = useSecondPanel();
+  const [turn, setTurn] = useState(0);
+  const other: SecondPanel = current === "negocio" ? "emprestimos" : "negocio";
+  const put = (p: SecondPanel | "", ok: string) => void mutate("settings.update", { panel2: p }, ok).catch(() => {});
+  const swap = () => {
+    setTurn((t) => t + 1);
+    put(other, `Agora tens o painel ${PANELS[other].title} ✓`);
+  };
+  const keeps = current === "emprestimos" ? db.loans.length + db.clients.length > 0 : current === "negocio" ? !!db.shop?.sales.length || !!db.shop?.customers.length : false;
+  return (
+    <section className="card p-5">
+      <SectionTitle>O teu segundo painel</SectionTitle>
+      <p className="mt-1 mb-4 text-sm text-muted">Ao lado de Finanças podes ter um painel para o teu trabalho. Só um fica no menu; trocas quando quiseres.</p>
+      {current ? (
+        <div className="grid items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
+          <div>
+            <p className="mb-1.5 px-1 text-xs font-bold tracking-wide text-muted uppercase">No menu</p>
+            <PanelTile k={current} active onClick={() => nav(current === "negocio" ? "/negocio" : "/cobrancas")} />
+          </div>
+          <motion.button
+            type="button"
+            onClick={swap}
+            aria-label={`Trocar para ${PANELS[other].title}`}
+            animate={{ rotate: turn * 180 }}
+            whileTap={{ scale: 0.9 }}
+            transition={{ type: "spring", stiffness: 300, damping: 18 }}
+            className="mx-auto mt-5 grid size-12 place-items-center rounded-full bg-lime text-forest shadow-sm sm:mt-5"
+          >
+            <ArrowLeftRight className="size-5 rotate-90 sm:rotate-0" />
+          </motion.button>
+          <div>
+            <p className="mb-1.5 px-1 text-xs font-bold tracking-wide text-muted uppercase">Guardado</p>
+            <PanelTile k={other} active={false} onClick={swap} />
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(["negocio", "emprestimos"] as const).map((k) => (
+            <PanelTile key={k} k={k} active={false} onClick={() => put(k, `Painel ${PANELS[k].title} à vista ✓`)} />
+          ))}
+        </div>
+      )}
+      {current && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <p className="text-muted">{keeps ? "Ao trocar, nada se apaga: os dados ficam guardados e voltam quando trocares outra vez." : "Ao trocar, nada se apaga."}</p>
+          <button type="button" onClick={() => put("", "Ficas só com Finanças")} className="font-semibold text-muted underline hover:text-ink">
+            Só quero Finanças
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** how the app behaves for this person: evening nudge, Sunday summary, text size, PIN */
 function AppWaySection() {
   const { db, mutate } = useData();
   const s = db.settings;
-  const lending = useLending();
-  const hasLoans = db.loans.length > 0 || db.clients.length > 0;
   const [big, setBig] = useState(bigText.get());
   const [pinOn, setPinOn] = useState(pinLock.on());
   const [pinSheet, setPinSheet] = useState(false);
@@ -161,11 +248,6 @@ function AppWaySection() {
           }
         />
         <Row title="Resumo de domingo" sub="Quanto gastaste na semana e em quê, em palavras simples" right={<Toggle on={!!s.weeklySummary} onChange={(v) => save({ weeklySummary: v }, v ? "Resumo de domingo ligado ✓" : "Resumo de domingo desligado")} label="Resumo de domingo" />} />
-        <Row
-          title="Também empresto dinheiro"
-          sub={hasLoans ? "Já tens empréstimos ou clientes, por isso o painel fica sempre à vista" : "Mostra o painel de empréstimos, clientes e cobranças"}
-          right={<Toggle on={lending} onChange={(v) => !hasLoans && save({ lending: v }, v ? "Painel de empréstimos à vista ✓" : "Painel de empréstimos escondido")} label="Também empresto dinheiro" />}
-        />
         <Row
           title="Letras maiores"
           sub="Só neste telefone"
@@ -265,6 +347,7 @@ export function SettingsPage() {
         <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
       </section>
+      <PanelChoice />
       <AppWaySection />
       <WhatsAppSection />
       <InstallCard />
@@ -457,6 +540,8 @@ function PlanBanner() {
 
 export function More() {
   const { panel } = usePanel();
+  const second = useSecondPanel();
+  const groups = NAV_GROUPS.filter((g) => !g.panel || g.panel === "pessoal" || g.panel === second || g.panel === panel);
   return (
     <div className="space-y-4">
       <h1 className="text-3xl font-bold">Mais</h1>
@@ -464,7 +549,7 @@ export function More() {
       <PlanBanner />
       <InstallCard compact />
       <PanelSwitch />
-      {[...[...NAV_GROUPS].sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)), { title: "Conta", items: [BILLING, SETTINGS] }].map((g) => (
+      {[...[...groups].sort((a, b) => Number(b.panel === panel) - Number(a.panel === panel)), { title: "Conta", items: [BILLING, SETTINGS] }].map((g) => (
         <section key={g.title}>
           <p className="mb-2 px-1 text-xs font-bold tracking-wider text-muted uppercase">{g.title}</p>
           <ul className="card divide-y divide-line overflow-hidden">
