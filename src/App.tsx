@@ -14,7 +14,7 @@ import { ClientDetail, Clients } from "./pages/Clients.tsx";
 import { LoanDetail, Loans } from "./pages/Loans.tsx";
 import { NewLoan } from "./pages/NewLoan.tsx";
 import { Cash, Reports } from "./pages/Money.tsx";
-import { More, SettingsPage, Team } from "./pages/Other.tsx";
+import { More, SettingsPage } from "./pages/Other.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { Onboarding, introSeen } from "./pages/Onboarding.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
@@ -100,7 +100,6 @@ export default function App() {
                   <Route path="lembretes" element={<Reminders />} />
                   <Route path="caixa" element={<Cash />} />
                   <Route path="relatorios" element={<Reports />} />
-                  <Route path="equipa" element={<Team />} />
                   <Route path="assistente" element={<Assistant />} />
                   <Route path="definicoes" element={<SettingsPage />} />
                   <Route path="mais" element={<More />} />

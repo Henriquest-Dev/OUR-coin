@@ -135,7 +135,7 @@ export function Home() {
                 <span className="grid size-7 place-items-center rounded-full bg-white/12">
                   <ArrowDownLeft className="size-4 text-lime" />
                 </span>
-                Caixa disponível
+                A receber
                 <button type="button" onClick={toggleHidden} className="text-white/70 hover:text-white" aria-label={hidden ? "Mostrar valores" : "Esconder valores"}>
                   {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
@@ -145,7 +145,7 @@ export function Home() {
               </span>
             </div>
             <p className="mt-3 text-[2.6rem] leading-none font-bold tracking-tight">
-              <BigMoney cents={k.cash} hidden={hidden} />
+              <BigMoney cents={k.receivable} hidden={hidden} />
             </p>
             {growth !== null && (
               <p className="mt-3 flex items-center gap-2 text-sm text-white/70">
@@ -153,13 +153,13 @@ export function Home() {
                   {growth >= 0 ? <TrendingUp className="size-3.5" /> : <TrendingDown className="size-3.5" />} {growth >= 0 ? "+" : ""}
                   {growth}%
                 </span>
-                vs mês passado (mesmos dias)
+                recebido vs mês passado (mesmos dias)
               </p>
             )}
             <div className="mt-5 grid grid-cols-3 gap-2 rounded-[20px] bg-white/[0.07] p-3 text-sm">
               {[
                 ["Na rua", k.capitalOnStreet],
-                ["A receber", k.receivable],
+                ["Recebido", k.receivedMonth],
                 ["Lucro do mês", k.profitMonth],
               ].map(([label, v]) => (
                 <div key={label as string}>

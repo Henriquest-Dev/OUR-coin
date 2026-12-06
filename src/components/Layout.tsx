@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { History } from "./fa.tsx";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, UsersRound, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
@@ -24,15 +24,6 @@ const PERSONAL: NavItem[] = [
   { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
   { to: "/cobrancas", label: "Empréstimos", icon: HandCoins },
   { to: "/pessoas", label: "Pessoas", icon: Contact },
-];
-/** the lending pages: one "Empréstimos" entry in Finanças opens them, with these tabs on top */
-const LENDING: NavItem[] = [
-  { to: "/cobrancas", label: "Painel", icon: LayoutDashboard },
-  { to: "/clientes", label: "Clientes", icon: Users },
-  { to: "/emprestimos", label: "Empréstimos", icon: BookOpen },
-  { to: "/caixa", label: "Caixa", icon: Banknote },
-  { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
-  { to: "/equipa", label: "Equipa", icon: UsersRound },
 ];
 const SHOP: NavItem[] = [
   { to: "/negocio", label: "Painel", icon: Store, end: true },
@@ -86,28 +77,9 @@ export function PanelSwitch({ className = "" }: { className?: string }) {
   );
 }
 
-/** chips on top of every lending page, so lending lives inside Finanças without crowding its menu */
-function LendingTabs() {
-  return (
-    <nav aria-label="Empréstimos" className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:px-0">
-      {LENDING.map((n) => (
-        <NavLink
-          key={n.to}
-          to={n.to}
-          end={n.to === "/emprestimos"}
-          className={({ isActive }) => `flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition ${isActive ? "bg-forest text-white" : "bg-white text-muted shadow-sm hover:text-ink"}`}
-        >
-          <n.icon className="size-4" strokeWidth={2.2} />
-          {n.label}
-        </NavLink>
-      ))}
-    </nav>
-  );
-}
-
 const SETTINGS: NavItem = { to: "/definicoes", label: "Definições", icon: Settings };
 const BILLING: NavItem = { to: "/assinatura", label: "Assinatura", icon: Zap };
-const NAV: NavItem[] = [...PERSONAL, ...LENDING.slice(1), ...SHOP, ...SHARED, BILLING, SETTINGS];
+const NAV: NavItem[] = [...PERSONAL, ...SHOP, ...SHARED, BILLING, SETTINGS];
 
 export function logout() {
   // the copy of the data kept for offline use does not stay on a phone someone signed out of
@@ -122,6 +94,7 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
   const { panel, lendingPage } = usePanel();
   const { db } = useData();
   const hasLoans = db.loans.length > 0;
+  const lends = hasLoans || db.clients.length > 0;
   const all: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
     {
       title: "O meu dinheiro",
@@ -139,9 +112,11 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
     {
       title: "Empréstimos",
       items: [
-        { label: "Novo cliente", sub: "Ficha completa", icon: <UserPlus />, run: () => quick.open("client") },
-        { label: "Despesa dos empréstimos", sub: "Transporte, crédito, salários…", icon: <Receipt />, run: () => quick.open("expense") },
-        { label: "Movimento de caixa", sub: "Pôr ou tirar dinheiro dos empréstimos", icon: <Wallet />, run: () => quick.open("cash") },
+        { label: "Novo cliente", sub: "Para lhe emprestar dinheiro", icon: <UserPlus />, run: () => quick.open("client") },
+        { label: "Ver clientes", sub: "Quem deve, quem está em atraso", icon: <Users />, run: () => nav("/clientes") },
+        { label: "Ver empréstimos", sub: "Todos, com prazos e pagamentos", icon: <BookOpen />, run: () => nav("/emprestimos") },
+        { label: "Caixa dos empréstimos", sub: "Pôr ou tirar dinheiro", icon: <Wallet />, run: () => quick.open("cash") },
+        { label: "Relatórios dos empréstimos", sub: "Lucro, atrasos, recebido", icon: <BarChart3 />, run: () => nav("/relatorios") },
       ],
     },
     {
@@ -159,7 +134,7 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
     },
   ];
   const [mine, lend, shop] = all;
-  const groups = panel === "negocio" ? [shop, mine] : lendingPage ? [mine, lend] : [mine];
+  const groups = panel === "negocio" ? [shop, mine] : lends || lendingPage ? [mine, lend] : [mine];
   for (const g of groups) for (const it of g.items) it.lime = false;
   groups[0].items[0].lime = true;
   return (
@@ -342,12 +317,7 @@ export function Layout() {
 
       <main id="main" className="mx-auto max-w-6xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-36 lg:px-8 lg:pt-8 lg:pb-12">
         <NetBar />
-        {lendingPage && !loc.pathname.startsWith("/emprestimos/novo") && (
-          <>
-            <PanelSwitch className="mb-3 lg:hidden" />
-            <LendingTabs />
-          </>
-        )}
+        {lendingPage && !loc.pathname.startsWith("/emprestimos/novo") && <PanelSwitch className="mb-3 lg:hidden" />}
         <DropPage key={loc.pathname} id={loc.pathname}>
           <Outlet />
         </DropPage>
@@ -418,4 +388,4 @@ function Tab({ to, icon: Icon, label, end, badge = 0 }: { to: string; icon: type
   );
 }
 
-export { NAV, NAV_GROUPS, SETTINGS, BILLING, LENDING, SHOP };
+export { NAV, NAV_GROUPS, SETTINGS, BILLING, SHOP };

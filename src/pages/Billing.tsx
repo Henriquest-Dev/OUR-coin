@@ -11,7 +11,7 @@ import { Sheet, Toggle } from "../components/ui.tsx";
  */
 
 const PRICE = 250;
-const INCLUDED = ["Carteiras", "Assistente", "Voz", "Lembretes", "WhatsApp", "Empréstimos", "Relatórios", "Equipa"];
+const INCLUDED = ["Carteiras", "Assistente", "Voz", "Lembretes", "WhatsApp", "Empréstimos", "Relatórios"];
 const FAQ = [
   { q: "Quando começo a pagar?", a: "Ainda não. Os pagamentos estão a ser preparados. Até lá tens todas as funções, sem custo." },
   { q: "Como vou pagar?", a: "Por M-Pesa, e-Mola ou cartão, aqui na app. Avisamos antes de qualquer cobrança." },

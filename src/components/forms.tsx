@@ -211,7 +211,7 @@ export function ClientSheet({ open, onClose, client, onSaved }: { open: boolean;
         <Field label="Onde trabalha">{(id) => <input id={id} className="field" value={f.workplace} onChange={set("workplace")} placeholder="Opcional" />}</Field>
         <Field label="Fiador — nome">{(id) => <input id={id} className="field" value={f.guarantorName} onChange={set("guarantorName")} placeholder="Opcional" />}</Field>
         <Field label="Fiador — telefone">{(id) => <input id={id} className="field" value={f.guarantorPhone} onChange={set("guarantorPhone")} inputMode="tel" placeholder="Opcional" />}</Field>
-        <Field label="Cobrador responsável">
+        {db.collectors.some((c) => c.active || c.id === f.collectorId) && <Field label="Cobrador responsável">
           {(id) => (
             <Picker
               id={id}
@@ -221,7 +221,7 @@ export function ClientSheet({ open, onClose, client, onSaved }: { open: boolean;
               options={[{ value: "", label: "Eu mesmo" }, ...db.collectors.filter((c) => c.active || c.id === f.collectorId).map((c) => ({ value: c.id, label: c.name }))]}
             />
           )}
-        </Field>
+        </Field>}
         <Field label="Notas">{(id) => <input id={id} className="field" value={f.notes} onChange={set("notes")} placeholder="Opcional" />}</Field>
         <div className="sm:col-span-2">
           <Button type="submit" block disabled={busy}>
