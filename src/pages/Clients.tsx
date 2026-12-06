@@ -120,7 +120,7 @@ export function ClientDetail() {
   const remove = async () => {
     if (!(await ask({ title: `Apagar ${c.client.name}?`, text: "Esta ação não pode ser desfeita.", danger: true, ok: "Apagar" }))) return;
     await mutate("client.delete", { id: c.client.id }, "Cliente apagado");
-    nav("/clientes");
+    nav("/emprestimos");
   };
   const info: [string, string | undefined][] = [
     ["Telefone", formatPhone(c.client.phone)],

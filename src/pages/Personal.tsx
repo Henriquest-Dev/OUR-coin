@@ -479,7 +479,7 @@ export function PersonalHome() {
           )}
 
           {hasLending ? (
-            <Link to="/cobrancas" className="card flex items-center gap-4 p-5 transition hover:bg-white/70">
+            <Link to="/emprestimos" className="card flex items-center gap-4 p-5 transition hover:bg-white/70">
               <span className="grid size-12 shrink-0 place-items-center rounded-full bg-forest text-lime">
                 <HandCoins className="size-6" />
               </span>

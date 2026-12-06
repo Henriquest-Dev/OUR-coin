@@ -15,7 +15,8 @@ import { ask } from "../components/Confirm.tsx";
 type Filter = "abertos" | "atrasado" | "quitado" | "fechados" | "todos";
 
 export function Loans() {
-  const { pf } = useData();
+  const { pf, k } = useData();
+  const quick = useQuick();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const clientId = params.get("cliente");
@@ -40,15 +41,34 @@ export function Loans() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Empréstimos</h1>
           {clientId && <p className="font-bold text-muted">de {pf.clientById.get(clientId)?.client.name}</p>}
         </div>
-        <Button small tone="sky" onClick={() => nav(`/emprestimos/novo${clientId ? `?cliente=${clientId}` : ""}`)}>
-          <Plus className="size-4" strokeWidth={3} /> Novo
-        </Button>
+        <div className="flex gap-2">
+          {pf.loans.some(isOpen) && (
+            <Button small tone="white" onClick={() => quick.open("payment")}>
+              <HandCoins className="size-4" /> Recebi
+            </Button>
+          )}
+          <Button small tone="sky" onClick={() => nav(`/emprestimos/novo${clientId ? `?cliente=${clientId}` : ""}`)}>
+            <Plus className="size-4" strokeWidth={3} /> Emprestar
+          </Button>
+        </div>
       </div>
+      {!clientId && pf.loans.some(isOpen) && (
+        <section className="grid grid-cols-2 gap-2">
+          <div className="rounded-[22px] bg-leaf-soft p-3">
+            <p className="text-xs font-semibold text-muted">A receber</p>
+            <Money cents={k.receivable} className="font-bold text-leaf-dark" />
+          </div>
+          <div className={`rounded-[22px] p-3 ${k.overdue ? "bg-coral-soft" : "bg-white shadow-sm"}`}>
+            <p className="text-xs font-semibold text-muted">Em atraso{k.lateClients ? ` · ${k.lateClients} ${k.lateClients === 1 ? "pessoa" : "pessoas"}` : ""}</p>
+            <Money cents={k.overdue} className="font-bold" />
+          </div>
+        </section>
+      )}
       <div className="tabs">
         {(
           [

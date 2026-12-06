@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { History } from "./fa.tsx";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, BookOpen, Briefcase, CalendarClock, Contact, Home, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, Briefcase, CalendarClock, Contact, Home, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
 import { useData } from "../lib/store.tsx";
@@ -22,7 +22,7 @@ const PERSONAL: NavItem[] = [
   { to: "/despesas", label: "Despesas", icon: Receipt },
   { to: "/historico", label: "Histórico", icon: History },
   { to: "/rendimentos", label: "Salário e comissões", icon: Briefcase },
-  { to: "/cobrancas", label: "Empréstimos", icon: HandCoins },
+  { to: "/emprestimos", label: "Empréstimos", icon: HandCoins },
   { to: "/pessoas", label: "Pessoas", icon: Contact },
 ];
 const SHOP: NavItem[] = [
@@ -91,10 +91,9 @@ export function logout() {
 function ActionMenu({ onClose }: { onClose: () => void }) {
   const quick = useQuick();
   const nav = useNavigate();
-  const { panel, lendingPage } = usePanel();
+  const { panel } = usePanel();
   const { db } = useData();
   const hasLoans = db.loans.length > 0;
-  const lends = hasLoans || db.clients.length > 0;
   const all: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
     {
       title: "O meu dinheiro",
@@ -107,16 +106,6 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
         { label: "Despesa fixa", sub: "Renda, luz, escola…", icon: <CalendarClock />, run: () => quick.open("bill") },
         { label: "Lembrete", sub: "Conta a pagar, cobrança, mensagem", icon: <Bell />, run: () => quick.open("reminder") },
         { label: "Mensagem WhatsApp", sub: "Para qualquer número", icon: <MessageCircle />, run: () => quick.open("whatsapp") },
-      ],
-    },
-    {
-      title: "Empréstimos",
-      items: [
-        { label: "Novo cliente", sub: "Para lhe emprestar dinheiro", icon: <UserPlus />, run: () => quick.open("client") },
-        { label: "Ver clientes", sub: "Quem deve, quem está em atraso", icon: <Users />, run: () => nav("/clientes") },
-        { label: "Ver empréstimos", sub: "Todos, com prazos e pagamentos", icon: <BookOpen />, run: () => nav("/emprestimos") },
-        { label: "Caixa dos empréstimos", sub: "Pôr ou tirar dinheiro", icon: <Wallet />, run: () => quick.open("cash") },
-        { label: "Relatórios dos empréstimos", sub: "Lucro, atrasos, recebido", icon: <BarChart3 />, run: () => nav("/relatorios") },
       ],
     },
     {
@@ -133,8 +122,8 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
       ],
     },
   ];
-  const [mine, lend, shop] = all;
-  const groups = panel === "negocio" ? [shop, mine] : lends || lendingPage ? [mine, lend] : [mine];
+  const [mine, shop] = all;
+  const groups = panel === "negocio" ? [shop, mine] : [mine];
   for (const g of groups) for (const it of g.items) it.lime = false;
   groups[0].items[0].lime = true;
   return (
@@ -289,10 +278,10 @@ export function Layout() {
                   key={n.to}
                   to={n.to}
                   end={n.end}
-                  className={({ isActive }) => `relative flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition-colors ${isActive || (n.to === "/cobrancas" && lendingPage) ? "text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
+                  className={({ isActive }) => `relative flex items-center gap-3 rounded-full px-4 py-2.5 text-[0.92rem] font-semibold transition-colors ${isActive || (n.to === "/emprestimos" && lendingPage) ? "text-white" : "text-muted hover:bg-[#f4f3ee] hover:text-ink"}`}
                 >
                   {({ isActive: active }) => {
-                    const isActive = active || (n.to === "/cobrancas" && lendingPage);
+                    const isActive = active || (n.to === "/emprestimos" && lendingPage);
                     return (
                     <>
                       {isActive && <LiquidPill id="side-drop" className="bg-forest" />}
@@ -317,7 +306,6 @@ export function Layout() {
 
       <main id="main" className="mx-auto max-w-6xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-36 lg:px-8 lg:pt-8 lg:pb-12">
         <NetBar />
-        {lendingPage && !loc.pathname.startsWith("/emprestimos/novo") && <PanelSwitch className="mb-3 lg:hidden" />}
         <DropPage key={loc.pathname} id={loc.pathname}>
           <Outlet />
         </DropPage>
