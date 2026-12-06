@@ -3,7 +3,7 @@
  * income for the month. Pure functions over the Db, shared by the app, the server and the AI.
  */
 import type { Category, Cents, Db, FixedBill, Income, ISODate, Txn, Wallet } from "./types.ts";
-import { addDays, addMonths, monthOf } from "./format.ts";
+import { addDays, addMonths, formatMT, monthOf } from "./format.ts";
 
 export interface WalletView {
   wallet: Wallet;
@@ -206,4 +206,21 @@ export function compensatingAdjust(db: Db, t: Txn): Txn | undefined {
   return db.txns
     .filter((a) => a.adjust && a.walletId === t.walletId && a.kind === want && a.amount === t.amount && a.createdAt >= t.createdAt)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+}
+
+/** the last 7 days in one sentence, for the Sunday summary ("Esta semana gastaste 1 200 MT, metade em Transporte.") */
+export function weekSummary(db: Db, day: ISODate): { title: string; body: string; spent: Cents } {
+  const from = addDays(day, -6);
+  const out = db.txns.filter((t) => t.kind === "despesa" && !t.adjust && t.date >= from && t.date <= day);
+  const inn = db.txns.filter((t) => t.kind === "receita" && !t.adjust && t.date >= from && t.date <= day).reduce((s, t) => s + t.amount, 0);
+  const spent = out.reduce((s, t) => s + t.amount, 0);
+  if (!out.length) return { title: "O teu domingo", body: inn ? `Esta semana entraram ${formatMT(inn)} e não registaste gastos. Esqueceste algum?` : "Esta semana não registaste nada. Toca para pôr os gastos em dia.", spent };
+  const by = new Map<string, Cents>();
+  for (const t of out) by.set(t.categoryId ?? "", (by.get(t.categoryId ?? "") ?? 0) + t.amount);
+  const [topId, top] = [...by.entries()].sort((a, b) => b[1] - a[1])[0];
+  const name = db.categories.find((c) => c.id === topId)?.name ?? "outras coisas";
+  const share = top / spent;
+  const part = share >= 0.95 ? "quase tudo" : share >= 0.6 ? "a maior parte" : share >= 0.45 ? "metade" : share >= 0.3 ? "um terço" : "mais";
+  const body = `Esta semana gastaste ${formatMT(spent)}, ${part} em ${name} (${formatMT(top)}).${inn ? ` Entraram ${formatMT(inn)}.` : ""}`;
+  return { title: "O teu domingo", body, spent };
 }

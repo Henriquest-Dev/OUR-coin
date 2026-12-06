@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { motion } from "motion/react";
 import {
   ArrowDownLeft,
@@ -27,6 +27,8 @@ import { addDays, formatDate, formatMonth, formatMT, formatPhone, initials, mont
 import { billsOfMonth, dailySpend, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews, type BillView, type DueState } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
+import { FirstWallets, StepsCard } from "../components/FirstSteps.tsx";
+import { QuickBox } from "../components/QuickBox.tsx";
 import { TxnList, TxnRow, WalletDot } from "../components/money.tsx";
 import { CatIcon } from "../components/icons.tsx";
 import { PanelSwitch } from "../components/Layout.tsx";
@@ -146,21 +148,31 @@ export function PersonalHome() {
   const owner = db.settings.ownerName;
   const hasLending = db.loans.length > 0 || db.clients.length > 0;
   const openTxn = (t: Txn) => quick.open("txn", { txn: t });
+  // from the evening notification: straight to "Nova despesa"
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const k = params.get("registar");
+    if (k === "despesa" || k === "receita") {
+      quick.open("txn", { txnPreset: { kind: k } });
+      setParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
 
   const actions = [
     {
-      label: "Despesa",
+      label: "Gastei",
       icon: <ArrowUpRight />,
       run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }),
       lime: true,
     },
     {
-      label: "Receita",
+      label: "Recebi",
       icon: <ArrowDownLeft />,
       run: () => quick.open("txn", { txnPreset: { kind: "receita" } }),
     },
     {
-      label: "Transferir",
+      label: "Passar",
       icon: <ArrowLeftRight />,
       run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }),
     },
@@ -170,6 +182,9 @@ export function PersonalHome() {
       run: () => nav("/despesas?tab=fixas"),
     },
   ];
+
+  // first start: ask which wallets and how much, before anything else
+  if (!views.length && !db.wallets.length) return <FirstWallets />;
 
   return (
     <div className="space-y-6">
@@ -249,6 +264,10 @@ export function PersonalHome() {
             )}
           </section>
 
+          <QuickBox />
+
+          <StepsCard />
+
           <section className="grid grid-cols-4 gap-2">
             {actions.map((a) => (
               <button
@@ -316,7 +335,7 @@ export function PersonalHome() {
                     <li key={e.category?.id ?? "sem"}>
                       <div className="mb-1 flex justify-between text-sm">
                         <span className="flex items-center gap-1.5 font-semibold">
-                          <CatIcon category={e.category} className="size-4 text-forest" /> {e.category?.name ?? "Sem campo"}
+                          <CatIcon category={e.category} className="size-4 text-forest" /> {e.category?.name ?? "Sem categoria"}
                         </span>
                         <span className="tabular-nums text-muted">
                           {formatMT(e.amount)}
@@ -643,7 +662,7 @@ export function ExpensesPage() {
   const slices = mm.expenses
     .filter((e) => e.amount > 0)
     .map((e, i) => ({
-      label: e.category?.name ?? "Sem campo",
+      label: e.category?.name ?? "Sem categoria",
       value: e.amount,
       color: palette[i % palette.length],
     }));
@@ -654,7 +673,7 @@ export function ExpensesPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold">Despesas</h1>
         <Button onClick={() => (tab === "fixas" ? quick.open("bill") : tab === "campos" ? quick.open("category") : quick.open("txn", { txnPreset: { kind: "despesa" } }))}>
-          <Plus className="size-5" /> {tab === "fixas" ? "Despesa fixa" : tab === "campos" ? "Novo campo" : "Despesa"}
+          <Plus className="size-5" /> {tab === "fixas" ? "Despesa fixa" : tab === "campos" ? "Nova categoria" : "Despesa"}
         </Button>
       </div>
       <div className="tabs">
@@ -662,7 +681,7 @@ export function ExpensesPage() {
           [
             ["mes", "Este mês"],
             ["fixas", "Fixas"],
-            ["campos", "Campos de despesa"],
+            ["campos", "Categorias"],
           ] as const
         ).map(([k, l]) => (
           <button key={k} type="button" className="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>
@@ -702,7 +721,7 @@ export function ExpensesPage() {
                         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
                           <CatIcon category={e.category} className="size-[18px]" />
                         </span>
-                        <span className="truncate">{e.category?.name ?? "Sem campo"}</span>
+                        <span className="truncate">{e.category?.name ?? "Sem categoria"}</span>
                       </span>
                       <span className="shrink-0 text-right text-sm tabular-nums">
                         <b>{formatMT(e.amount)}</b>

@@ -145,5 +145,6 @@ export const Wifi = make(s.faWifi);
 export const WifiOff = make(s.faPlugCircleXmark);
 export const Wrench = make(s.faWrench);
 export const X = make(s.faXmark);
+export const Delete = make(s.faDeleteLeft);
 export const XCircle = make(s.faCircleXmark);
 export const Zap = make(s.faBolt);

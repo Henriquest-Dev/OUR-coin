@@ -98,7 +98,7 @@ describe.skipIf(!url)("rest storage (gateway function)", () => {
     await call("/mutate", { op: "income.upsert", data: { name: "Salário", kind: "salario", amount: 2000000, day: 25 } }, ta);
     await call("/mutate", { op: "person.upsert", data: { name: "Mana", phone: "84 111 2222" } }, ta);
     const fresh = (await restStorage(execWith(token)).forAccount(accA).readDb()).db;
-    expect(fresh.wallets).toHaveLength(4);
+    expect(fresh.wallets).toHaveLength(1); // wallets are picked on the first screen, signup makes none;
     expect(fresh.wallets.find((x) => x.name === "BCI")).toMatchObject({ initialBalance: 500000, kind: "banco" });
     expect(fresh.categories.find((x) => x.id === cat)?.budget).toBe(100000);
     expect(fresh.txns).toHaveLength(2);

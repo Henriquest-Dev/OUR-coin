@@ -47,10 +47,18 @@ export function usePanel(): { panel: Panel } {
   return { panel: isLendingPath(loc.pathname) ? "emprestimos" : "pessoal" };
 }
 
+/** the lending panel shows for people who lend: turned on in Definições, or already has loans or clients */
+export function useLending(): boolean {
+  const { db } = useData();
+  return !!db.settings.lending || db.loans.length > 0 || db.clients.length > 0;
+}
+
 /** Finanças | Empréstimos switch: one tap changes panel. */
 export function PanelSwitch({ className = "" }: { className?: string }) {
   const { panel } = usePanel();
   const nav = useNavigate();
+  const lending = useLending();
+  if (!lending && panel === "pessoal") return null;
   return (
     <div role="tablist" aria-label="Painel" className={`grid grid-cols-2 rounded-full bg-[#ebe9e2] p-1 text-sm font-semibold ${className}`}>
       {(
@@ -86,9 +94,9 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
     {
       title: "O meu dinheiro",
       items: [
-        { label: "Despesa", sub: "Gastei dinheiro", icon: <ArrowUpRight />, run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }), lime: true },
-        { label: "Receita", sub: "Entrou dinheiro", icon: <ArrowDownLeft />, run: () => quick.open("txn", { txnPreset: { kind: "receita" } }) },
-        { label: "Transferência", sub: "Entre carteiras", icon: <ArrowLeftRight />, run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }) },
+        { label: "Gastei dinheiro", sub: "Despesa: chapa, comida, crédito…", icon: <ArrowUpRight />, run: () => quick.open("txn", { txnPreset: { kind: "despesa" } }), lime: true },
+        { label: "Recebi dinheiro", sub: "Salário, venda, alguém me pagou", icon: <ArrowDownLeft />, run: () => quick.open("txn", { txnPreset: { kind: "receita" } }) },
+        { label: "Passei entre carteiras", sub: "Ex.: do banco para o M-Pesa", icon: <ArrowLeftRight />, run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }) },
         { label: "Despesa fixa", sub: "Renda, luz, escola…", icon: <CalendarClock />, run: () => quick.open("bill") },
         { label: "Lembrete", sub: "Conta a pagar, cobrança, mensagem", icon: <Bell />, run: () => quick.open("reminder") },
         { label: "Mensagem WhatsApp", sub: "Para qualquer número", icon: <MessageCircle />, run: () => quick.open("whatsapp") },
@@ -105,7 +113,8 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
       ],
     },
   ];
-  const groups = panel === "emprestimos" ? [all[1], all[0]] : all;
+  const lending = useLending();
+  const groups = panel === "emprestimos" ? [all[1], all[0]] : lending ? all : [all[0]];
   if (panel === "emprestimos") {
     groups[0].items[0].lime = true;
     groups[1].items[0].lime = false;

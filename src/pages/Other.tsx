@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { motion } from "motion/react";
 import { Bell, CheckCircle2, ChevronRight, FileDown, KeyRound, LogOut, MessageCircle, Pencil, Send, Trash2, UserPlus, UsersRound, Zap } from "../components/fa.tsx";
@@ -17,8 +17,10 @@ import { formatMT, formatPhone, monthOf, waLink } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { CollectorSheet } from "../components/forms.tsx";
-import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, StateIcon } from "../components/ui.tsx";
-import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, usePanel } from "../components/Layout.tsx";
+import { Avatar, Button, Empty, Field, LinkButton, Money, SectionTitle, Segmented, Sheet, StateIcon, Toggle } from "../components/ui.tsx";
+import { bigText, pinLock } from "../lib/prefs.ts";
+import { enablePush, pushActive } from "../lib/pwa.ts";
+import { BILLING, NAV_GROUPS, PanelSwitch, SETTINGS, logout, useLending, usePanel } from "../components/Layout.tsx";
 import { ask } from "../components/Confirm.tsx";
 
 /* ───────── Equipa ───────── */
@@ -119,8 +121,115 @@ export function Team() {
 
 /* ───────── Definições ───────── */
 
+/** how the app behaves for this person: lending panel, evening nudge, Sunday summary, text size, PIN */
+function AppWaySection() {
+  const { db, mutate } = useData();
+  const s = db.settings;
+  const lending = useLending();
+  const hasLoans = db.loans.length > 0 || db.clients.length > 0;
+  const [big, setBig] = useState(bigText.get());
+  const [pinOn, setPinOn] = useState(pinLock.on());
+  const [pinSheet, setPinSheet] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const save = (v: Parameters<typeof mutate<"settings.update">>[1], ok: string) => void mutate("settings.update", v, ok).catch(() => {});
+  const nudgeOn = async (on: boolean) => {
+    // the nudge arrives as a notification: ask for permission on this phone first
+    if (on && !(await pushActive().catch(() => false))) await enablePush().catch(() => {});
+    save({ dailyNudge: on ? s.dailyNudge || "20:00" : "" }, on ? "Lembrete à noite ligado ✓" : "Lembrete à noite desligado");
+  };
+  const Row = ({ title, sub, right }: { title: string; sub: string; right: ReactNode }) => (
+    <div className="flex items-center gap-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{title}</p>
+        <p className="text-sm text-muted">{sub}</p>
+      </div>
+      {right}
+    </div>
+  );
+  return (
+    <section className="card p-5">
+      <SectionTitle>A app à tua maneira</SectionTitle>
+      <div className="divide-y divide-line">
+        <Row
+          title="Lembrete à noite"
+          sub={s.dailyNudge ? `Às ${s.dailyNudge}: “Gastaste alguma coisa hoje?”` : "Uma notificação para não te esqueceres de registar"}
+          right={
+            <div className="flex items-center gap-2">
+              {s.dailyNudge && (
+                <input type="time" aria-label="Hora do lembrete" className="field !w-auto !py-1.5" value={s.dailyNudge} onChange={(e) => e.target.value && save({ dailyNudge: e.target.value }, `Lembrete às ${e.target.value} ✓`)} />
+              )}
+              <Toggle on={!!s.dailyNudge} onChange={(v) => void nudgeOn(v)} label="Lembrete à noite" />
+            </div>
+          }
+        />
+        <Row title="Resumo de domingo" sub="Quanto gastaste na semana e em quê, em palavras simples" right={<Toggle on={!!s.weeklySummary} onChange={(v) => save({ weeklySummary: v }, v ? "Resumo de domingo ligado ✓" : "Resumo de domingo desligado")} label="Resumo de domingo" />} />
+        <Row
+          title="Também empresto dinheiro"
+          sub={hasLoans ? "Já tens empréstimos ou clientes, por isso o painel fica sempre à vista" : "Mostra o painel de empréstimos, clientes e cobranças"}
+          right={<Toggle on={lending} onChange={(v) => !hasLoans && save({ lending: v }, v ? "Painel de empréstimos à vista ✓" : "Painel de empréstimos escondido")} label="Também empresto dinheiro" />}
+        />
+        <Row
+          title="Letras maiores"
+          sub="Só neste telefone"
+          right={
+            <Toggle
+              on={big}
+              onChange={(v) => {
+                bigText.set(v);
+                setBig(v);
+              }}
+              label="Letras maiores"
+            />
+          }
+        />
+        <Row
+          title="Bloquear com PIN"
+          sub="Pede um PIN de 4 números ao abrir a app neste telefone"
+          right={
+            <Toggle
+              on={pinOn}
+              onChange={(v) => {
+                if (v) {
+                  setPin("");
+                  setPin2("");
+                  setPinSheet(true);
+                } else void pinLock.set(null).then(() => setPinOn(false));
+              }}
+              label="Bloquear com PIN"
+            />
+          }
+        />
+      </div>
+      <Sheet open={pinSheet} onClose={() => setPinSheet(false)} title="Escolhe um PIN">
+        {/* not a <form>: this sits inside the settings form */}
+        <div className="grid gap-4">
+          <Field label="PIN (4 números)">{(id) => <input id={id} className="field text-center text-2xl tracking-[0.5em]" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} autoFocus />}</Field>
+          <Field label="Repete o PIN" error={pin2.length === 4 && pin !== pin2 ? "Os PINs não são iguais" : undefined}>
+            {(id) => <input id={id} className="field text-center text-2xl tracking-[0.5em]" inputMode="numeric" autoComplete="off" maxLength={4} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ""))} />}
+          </Field>
+          <p className="text-sm text-muted">Se te esqueceres do PIN, entras outra vez com o teu email e palavra-passe.</p>
+          <Button
+            block
+            disabled={!/^\d{4}$/.test(pin) || pin !== pin2}
+            onClick={() =>
+              void pinLock.set(pin).then(() => {
+                setPinOn(true);
+                setPinSheet(false);
+              })
+            }
+          >
+            Ligar o PIN
+          </Button>
+        </div>
+      </Sheet>
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const { db, mutate, aiEnabled } = useData();
+  const lending = useLending();
   const s = db.settings;
   const [f, setF] = useState({
     businessName: s.businessName,
@@ -159,8 +268,10 @@ export function SettingsPage() {
         <Field label="Nome do negócio (opcional)">{(id) => <input id={id} className="field" value={f.businessName} onChange={set("businessName")} />}</Field>
         <Field label="O teu nome">{(id) => <input id={id} className="field" value={f.ownerName} onChange={set("ownerName")} />}</Field>
       </section>
+      <AppWaySection />
       <WhatsAppSection />
       <InstallCard />
+      {lending && (
       <section className="card grid gap-4 p-5">
         <SectionTitle>Valores por defeito nos empréstimos novos</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -202,6 +313,7 @@ export function SettingsPage() {
           {(id) => <input id={id} className="field sm:max-w-xs" value={f.rateWarningAnnualPercent} onChange={set("rateWarningAnnualPercent")} inputMode="decimal" />}
         </Field>
       </section>
+      )}
       <section className="card p-5">
         <SectionTitle
           action={<span className={`chip ${aiEnabled ? "bg-leaf-soft text-leaf-dark" : "bg-coral-soft text-coral-dark"}`}>{aiEnabled ? "Ligado" : "Indisponível"}</span>}

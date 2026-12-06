@@ -81,8 +81,8 @@ function doneTitle(t: string) {
     [/^Criar despesa fixa\?$/, "Despesa fixa criada"],
     [/^Adicionar pessoa\?$/, "Pessoa adicionada"],
     [/^Criar lembrete\?$/, "Lembrete criado"],
-    [/^Criar campo\?$/, "Campo criado"],
-    [/^Criar (\d+) campos\?$/, "$1 campos criados"],
+    [/^Criar categoria\?$/, "Categoria criada"],
+    [/^Criar (\d+) categorias\?$/, "$1 categorias criadas"],
     [/^Registar (.+)\?$/, "Registado: $1"],
   ];
   for (const [re, out] of map) if (re.test(t)) return t.replace(re, out);
@@ -318,18 +318,18 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
     <>
       <Picker
         variant={variant}
-        title={kind === "receita" ? "Campo de receita" : "Campo de despesa"}
+        title={kind === "receita" ? "De onde veio?" : "Em quê?"}
         value={f.categoryId === NEW ? "" : f.categoryId}
-        placeholder={f.categoryId === NEW ? f.newCategory || "Novo campo" : "Sem campo"}
+        placeholder={f.categoryId === NEW ? f.newCategory || "Nova categoria" : "Sem categoria"}
         onChange={(v) => set("categoryId", v)}
         disabled={!!state}
         options={[
-          { value: "", label: "Sem campo" },
+          { value: "", label: "Sem categoria" },
           ...db.categories.filter((c) => c.kind === kind).map((c) => ({ value: c.id, label: c.name, icon: <CatIcon category={c} />, hint: c.budget ? `Limite ${formatMT(c.budget, { compact: true })} por mês` : undefined })),
         ]}
-        create={{ label: "Novo campo", onPick: () => (set("categoryId", NEW), setEditing(true)) }}
+        create={{ label: "Nova categoria", onPick: () => (set("categoryId", NEW), setEditing(true)) }}
       />
-      {f.categoryId === NEW && editing && <input className={box} {...txt("newCategory")} placeholder="Nome do novo campo" autoFocus maxLength={40} />}
+      {f.categoryId === NEW && editing && <input className={box} {...txt("newCategory")} placeholder="Nome da nova categoria" autoFocus maxLength={40} />}
     </>
   );
   /** creates the field the person wrote, if any, and returns its id */
@@ -372,7 +372,7 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
               <DateField variant="box" max={today()} value={f.date} onChange={(v) => set("date", v)} />
             </F>
             <F label={kind === "receita" ? "Entra em" : "Sai de"}>{walletSelect("walletId")}</F>
-            {kind === "transferencia" ? <F label="Para">{walletSelect("toWalletId", { exclude: f.walletId })}</F> : <F label="Campo">{categorySelect(catKind)}</F>}
+            {kind === "transferencia" ? <F label="Para">{walletSelect("toWalletId", { exclude: f.walletId })}</F> : <F label="Em quê?">{categorySelect(catKind)}</F>}
             <F label="Descrição" wide>
               <input className={box} {...txt("note")} placeholder="Opcional" maxLength={200} />
             </F>
@@ -430,7 +430,7 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
                 {walletSelect("toWalletId", { variant: "pill", exclude: f.walletId })}
               </>
             ) : f.categoryId === NEW ? (
-              <span className="rounded-full bg-white px-2.5 py-1 font-semibold">{catLabel() || "Novo campo"}</span>
+              <span className="rounded-full bg-white px-2.5 py-1 font-semibold">{catLabel() || "Nova categoria"}</span>
             ) : (
               categorySelect(catKind, "pill")
             )}
@@ -505,7 +505,7 @@ export function PersonalToolCard({ name, input: i, state, mark, auto, runKey }: 
             <F label="Dia do mês">
               <input className={box} {...txt("day")} inputMode="numeric" maxLength={2} />
             </F>
-            <F label="Campo">{categorySelect("despesa")}</F>
+            <F label="Em quê?">{categorySelect("despesa")}</F>
             <F label="Paga com">{walletSelect("walletId", { none: "Na altura" })}</F>
           </div>
         }
@@ -747,7 +747,7 @@ function CategoriesCard({ input: i, state, mark, auto, runKey }: { input: Input;
     <Shell
       tone="lime"
       icon={<Tags />}
-      title={valid.length === 1 ? "Criar campo?" : `Criar ${valid.length} campos?`}
+      title={valid.length === 1 ? "Criar categoria?" : `Criar ${valid.length} categorias?`}
       state={state}
       editing={editing}
       setEditing={setEditing}
@@ -761,7 +761,7 @@ function CategoriesCard({ input: i, state, mark, auto, runKey }: { input: Input;
           ? async () => {
               for (const id of created.current) await mutate("category.delete", { id }).catch(() => {});
               created.current = [];
-              mark("Desfeito pelo dono: os campos criados foram apagados.");
+              mark("Desfeito pelo dono: as categorias criadas foram apagadas.");
             }
           : undefined
       }
@@ -773,7 +773,7 @@ function CategoriesCard({ input: i, state, mark, auto, runKey }: { input: Input;
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-forest">
                   <CatIcon category={withIcon(c)} className="size-4" />
                 </span>
-                <input className={`${box} min-w-0 flex-1`} value={c.name} onChange={(e) => upd(c.key, { name: e.target.value.slice(0, 40), icon: undefined })} aria-label="Nome do campo" />
+                <input className={`${box} min-w-0 flex-1`} value={c.name} onChange={(e) => upd(c.key, { name: e.target.value.slice(0, 40), icon: undefined })} aria-label="Nome da categoria" />
                 <input className={`${box} w-24`} value={c.budget} onChange={(e) => upd(c.key, { budget: e.target.value })} inputMode="decimal" placeholder="Limite" aria-label="Limite por mês" />
                 <button
                   type="button"
@@ -797,7 +797,7 @@ function CategoriesCard({ input: i, state, mark, auto, runKey }: { input: Input;
             }}
             className="flex items-center justify-center gap-1.5 rounded-full border-2 border-dashed border-forest/25 py-2 text-sm font-semibold text-forest"
           >
-            <Plus className="size-4" /> Mais um campo
+            <Plus className="size-4" /> Mais uma categoria
           </button>
         </div>
       }

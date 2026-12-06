@@ -19,8 +19,9 @@ vi.mock("web-push", async (orig) => {
 });
 
 const { fileStorage, updateDb } = await import("./storage.ts");
-const { addSub, hasSubs, pushRound, vapidKeys } = await import("./push.ts");
+const { addSub, habitAlerts, hasSubs, pushRound, vapidKeys } = await import("./push.ts");
 const { applyMutation } = await import("./mutations.ts");
+const { emptyDb } = await import("../shared/types.ts");
 
 const dir = await mkdtemp(join(tmpdir(), "oc-push-"));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -73,5 +74,50 @@ describe("phone alerts", () => {
     const store = await fileStorage(dir);
     const a = await vapidKeys(store, SECRET);
     expect((await vapidKeys(store, SECRET)).publicKey).toBe(a.publicKey);
+  });
+});
+
+describe("habit alerts", () => {
+  const base = () => {
+    const db = emptyDb();
+    applyMutation(db, "setup.personal", { wallets: [{ provider: "emola", balance: 11_000 }] });
+    return db;
+  };
+  it("evening nudge only when nothing was recorded today, within 2 hours of its time", () => {
+    const db = base();
+    expect(habitAlerts(db, "2026-12-09", "20:10")).toEqual([]); // off
+    applyMutation(db, "settings.update", { dailyNudge: "20:00" });
+    expect(habitAlerts(db, "2026-12-09", "19:59")).toEqual([]);
+    expect(habitAlerts(db, "2026-12-09", "20:05")).toMatchObject([{ key: "nudge@2026-12-09", payload: { title: "Gastaste alguma coisa hoje?", url: "/?registar=despesa" } }]);
+    expect(habitAlerts(db, "2026-12-09", "22:30")).toEqual([]);
+    applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-12-09", amount: 6_000, walletId: db.wallets[0].id });
+    expect(habitAlerts(db, "2026-12-09", "20:05")).toEqual([{ key: "nudge@2026-12-09" }]); // already recorded: nothing sent
+    applyMutation(db, "settings.update", { dailyNudge: "" });
+    expect(db.settings.dailyNudge).toBeUndefined();
+  });
+  it("Sunday summary in simple words", () => {
+    const db = base();
+    applyMutation(db, "settings.update", { weeklySummary: true });
+    const cats = Object.fromEntries(db.categories.map((c) => [c.name, c.id]));
+    const w = db.wallets[0].id;
+    applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-12-08", amount: 60_000, walletId: w, categoryId: cats["Transporte"] });
+    applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-12-10", amount: 60_000, walletId: w, categoryId: cats["Alimentação"] });
+    applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-11-30", amount: 99_900, walletId: w }); // last week: not counted
+    expect(habitAlerts(db, "2026-12-12", "18:30")).toEqual([]); // Saturday
+    const [a] = habitAlerts(db, "2026-12-13", "18:30");
+    expect(a.key).toBe("week@2026-12-13");
+    expect(a.payload?.body).toMatch(/^Esta semana gastaste 1\s200 MT, metade em (Transporte|Alimentação) \(600 MT\)\.$/);
+  });
+  it("first start makes only the wallets the person chose, with what they have", () => {
+    const db = emptyDb();
+    applyMutation(db, "setup.personal", { wallets: [] });
+    expect(db.wallets).toHaveLength(0);
+    expect(db.categories.length).toBeGreaterThan(5);
+    applyMutation(db, "setup.personal", { wallets: [{ provider: "emola", balance: 11_000 }, { provider: "bci", balance: 0 }, { provider: "emola", balance: 5 }] });
+    expect(db.wallets.map((w) => [w.name, w.kind, w.initialBalance])).toEqual([
+      ["e-Mola", "emola", 11_000],
+      ["BCI", "banco", 0],
+    ]);
+    expect(() => applyMutation(db, "setup.personal", { wallets: [{ provider: "nada", balance: 0 }] })).toThrow(/desconhecida/);
   });
 });

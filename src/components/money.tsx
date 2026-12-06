@@ -21,7 +21,7 @@ import { ask } from "./Confirm.tsx";
 
 const toInput = (c: number) => (c ? (c / 100).toString().replace(".", ",") : "");
 
-function MoneyInput({ id, value, onChange, autoFocus, allowNegative }: { id: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; allowNegative?: boolean }) {
+export function MoneyInput({ id, value, onChange, autoFocus, allowNegative }: { id: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; allowNegative?: boolean }) {
   return (
     <div className="relative">
       <input
@@ -40,7 +40,7 @@ function MoneyInput({ id, value, onChange, autoFocus, allowNegative }: { id: str
 }
 
 /** "-1 500,50" → -150050; empty → 0; invalid → null */
-function parseSigned(v: string): number | null {
+export function parseSigned(v: string): number | null {
   const t = v.trim();
   if (!t) return 0;
   const neg = t.startsWith("-");
@@ -136,7 +136,7 @@ function CategoryChips({ kind, value, onChange }: { kind: CategoryKind; value: s
             className="w-36 rounded-full bg-white px-3 py-1.5 text-sm outline-none"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Nome do campo"
+            placeholder="Nome da categoria"
             autoFocus
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -145,13 +145,13 @@ function CategoryChips({ kind, value, onChange }: { kind: CategoryKind; value: s
               }
             }}
           />
-          <button type="button" onClick={() => void add()} className="grid size-8 place-items-center rounded-full bg-forest text-white" aria-label="Criar campo">
+          <button type="button" onClick={() => void add()} className="grid size-8 place-items-center rounded-full bg-forest text-white" aria-label="Criar categoria">
             <Check className="size-4" />
           </button>
         </span>
       ) : (
         <button type="button" onClick={() => setAdding(true)} className="rounded-full border-2 border-dashed border-line-strong px-3 py-1.5 text-sm font-semibold text-muted hover:text-ink">
-          + Novo campo
+          + Outra
         </button>
       )}
     </div>
@@ -169,6 +169,8 @@ export interface TxnPreset {
   amount?: number;
   note?: string;
   date?: string;
+  /** the sentence this was read from ("gastei 60 de internet"): shown so the person checks it */
+  heard?: string;
 }
 
 export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; onClose: () => void; txn?: Txn; preset?: TxnPreset }) {
@@ -234,14 +236,19 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
     );
   }
   return (
-    <Sheet open={open} onClose={onClose} title={txn ? "Editar movimento" : kind === "despesa" ? "Nova despesa" : kind === "receita" ? "Nova receita" : "Transferir entre carteiras"}>
+    <Sheet open={open} onClose={onClose} title={txn ? "Editar movimento" : kind === "despesa" ? "Gastei dinheiro" : kind === "receita" ? "Recebi dinheiro" : "Passar entre carteiras"}>
       <form onSubmit={submit} className="grid gap-4">
+        {preset.heard && !txn && (
+          <p className="rounded-2xl bg-leaf-soft px-4 py-3 text-sm text-leaf-dark">
+            <b>Percebi assim:</b> “{preset.heard}”. Confirma{walletId ? "" : " de onde saiu o dinheiro"} e toca em Guardar.
+          </p>
+        )}
         <div className="tabs" role="radiogroup" aria-label="Tipo">
           {(
             [
-              ["despesa", "Despesa"],
-              ["receita", "Receita"],
-              ["transferencia", "Transferência"],
+              ["despesa", "Gastei"],
+              ["receita", "Recebi"],
+              ["transferencia", "Passei"],
             ] as const
           ).map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={kind === k} className="tab" onClick={() => switchKind(k)}>
@@ -259,7 +266,7 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
           </Field>
           {kind === "transferencia" && <Field label="Para">{(id) => <WalletSelect id={id} value={toWalletId} onChange={setTo} exclude={walletId} />}</Field>}
         </div>
-        {kind !== "transferencia" && <Field label={kind === "despesa" ? "Campo de despesa" : "Tipo de receita"}>{() => <CategoryChips kind={kind} value={categoryId} onChange={setCat} />}</Field>}
+        {kind !== "transferencia" && <Field label={kind === "despesa" ? "Em quê?" : "De onde veio?"}>{() => <CategoryChips kind={kind} value={categoryId} onChange={setCat} />}</Field>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Data">{(id) => <DateField id={id} value={date} onChange={(v) => setDate(v)} required />}</Field>
           {kind !== "transferencia" ? (
@@ -268,7 +275,7 @@ export function TxnSheet({ open, onClose, txn, preset = {} }: { open: boolean; o
             <span />
           )}
         </div>
-        <Field label="Descrição">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Opcional — ex.: chapa, pão, renda" />}</Field>
+        <Field label="Nota (opcional)">{(id) => <input id={id} className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: chapa para o trabalho, pão, renda" />}</Field>
         <Button type="submit" block disabled={busy || !cents || !walletId || (kind === "transferencia" && !toWalletId)}>
           <Check className="size-5" strokeWidth={3} /> {busy ? "A guardar…" : "Guardar"}
         </Button>
@@ -435,7 +442,7 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      await mutate("category.upsert", { id: category?.id, name: name.trim(), kind, icon, budget: kind === "despesa" ? (b ?? 0) : 0 }, category ? "Campo atualizado ✓" : "Campo criado ✓");
+      await mutate("category.upsert", { id: category?.id, name: name.trim(), kind, icon, budget: kind === "despesa" ? (b ?? 0) : 0 }, category ? "Categoria atualizada ✓" : "Categoria criada ✓");
       onClose();
     });
   };
@@ -443,11 +450,11 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
     category &&
     void ask({ title: `Apagar o campo ${category.name}?`, text: "Os movimentos ficam, mas sem campo.", danger: true, ok: "Apagar" }).then((ok) => void (ok &&
     run(async () => {
-      await mutate("category.delete", { id: category.id }, "Campo apagado");
+      await mutate("category.delete", { id: category.id }, "Categoria apagada");
       onClose();
     })));
   return (
-    <Sheet open={open} onClose={onClose} title={category ? "Editar campo" : kind === "despesa" ? "Novo campo de despesa" : "Novo tipo de receita"}>
+    <Sheet open={open} onClose={onClose} title={category ? "Editar categoria" : kind === "despesa" ? "Nova categoria de gasto" : "Novo tipo de entrada"}>
       <form onSubmit={submit} className="grid gap-4">
         {!category && <Segmented label="Tipo" value={kind} onChange={setKind} options={[{ value: "despesa", label: "Despesa" }, { value: "receita", label: "Receita" }]} />}
         <Field label="Nome">{(id) => (
@@ -497,7 +504,7 @@ export function CategorySheet({ open, onClose, category, kind: initialKind = "de
         </Button>
         {category && (
           <Button tone="ghost" block onClick={remove} className="!text-coral-dark">
-            <Trash2 className="size-4" /> Apagar campo
+            <Trash2 className="size-4" /> Apagar categoria
           </Button>
         )}
       </form>
@@ -546,7 +553,7 @@ export function BillSheet({ open, onClose, bill }: { open: boolean; onClose: () 
           <Field label="Valor por mês">{(id) => <MoneyInput id={id} value={f.amount} onChange={(v) => set("amount", v)} />}</Field>
           <Field label="Dia">{(id) => <input id={id} className="field" inputMode="numeric" value={f.day} onChange={(e) => set("day", e.target.value.replace(/\D/g, "").slice(0, 2))} required />}</Field>
         </div>
-        <Field label="Campo de despesa">{() => <CategoryChips kind="despesa" value={f.categoryId} onChange={(v) => set("categoryId", v)} />}</Field>
+        <Field label="Em quê?">{() => <CategoryChips kind="despesa" value={f.categoryId} onChange={(v) => set("categoryId", v)} />}</Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Paga com">{(id) => <WalletSelect id={id} value={f.walletId} onChange={(v) => set("walletId", v)} label="Na altura" />}</Field>
           <Field label="Paga a">{(id) => <PersonSelect id={id} value={f.personId} onChange={(v) => set("personId", v)} />}</Field>

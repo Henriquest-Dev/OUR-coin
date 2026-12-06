@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import { buildPortfolio, kpis, mission } from "../shared/finance.ts";
 import { normalizePhone, today } from "../shared/format.ts";
+import { weekSummary } from "../shared/money.ts";
 import { dueReminders, nowTime, reminderPhone, reminderRecipient, reminderText } from "../shared/reminders.ts";
 import { decryptSecret, encryptSecret } from "./auth.ts";
 import { HttpError, type Storage } from "./storage.ts";
@@ -138,12 +139,43 @@ export async function pushRound(store: Storage, secret: string, subject: string,
       const { db } = await store.forAccount(a.id).readDb();
       const log = await readList<string>(store, a.id, SENT, secret);
       const fresh = dueReminders(db, day, time).filter((r) => !log.includes(`${r.id}@${r.date}`));
-      if (!fresh.length) continue;
+      const habits = habitAlerts(db, day, time).filter((h) => !log.includes(h.key));
+      if (!fresh.length && !habits.length) continue;
       for (const r of fresh.slice(0, 5)) if (await sendToAccount(store, a.id, reminderPayload(db, r, day), secret, subject)) sent++;
-      await writeList(store, a.id, SENT, [...log, ...fresh.map((r) => `${r.id}@${r.date}`)].slice(-300), secret);
+      for (const h of habits) if (h.payload && (await sendToAccount(store, a.id, h.payload, secret, subject))) sent++;
+      await writeList(store, a.id, SENT, [...log, ...fresh.map((r) => `${r.id}@${r.date}`), ...habits.map((h) => h.key)].slice(-300), secret);
     } catch (e) {
       console.error("push round failed for an account", e);
     }
   }
   return { accounts, sent };
+}
+
+/**
+ * The evening nudge ("Gastaste alguma coisa hoje?", only when nothing was recorded today) and the
+ * Sunday summary. Each is sent once per day, within 2 hours of its time; `payload` absent = nothing
+ * to say today, but the key is still logged so it is not looked at again.
+ */
+export function habitAlerts(db: Parameters<typeof weekSummary>[0], day: string, time: string): { key: string; payload?: PushPayload }[] {
+  const out: { key: string; payload?: PushPayload }[] = [];
+  const within = (at: string) => {
+    const [h, m] = at.split(":").map(Number);
+    const [nh, nm] = time.split(":").map(Number);
+    const d = nh * 60 + nm - (h * 60 + m);
+    return d >= 0 && d < 120;
+  };
+  const nudge = db.settings.dailyNudge;
+  if (nudge && within(nudge)) {
+    const any = db.txns.some((t) => t.date === day && !t.adjust);
+    out.push({
+      key: `nudge@${day}`,
+      payload: any ? undefined : { title: "Gastaste alguma coisa hoje?", body: "Toca para registar em segundos. Se não gastaste nada, ignora.", tag: "nudge", url: "/?registar=despesa" },
+    });
+  }
+  // Sunday, from 18:00
+  if (db.settings.weeklySummary && new Date(`${day}T12:00:00Z`).getUTCDay() === 0 && within("18:00")) {
+    const w = weekSummary(db, day);
+    out.push({ key: `week@${day}`, payload: { title: w.title, body: w.body, tag: "week", url: "/despesas" } });
+  }
+  return out;
 }

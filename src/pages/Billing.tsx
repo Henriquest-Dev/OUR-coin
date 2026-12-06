@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Bell, Check, ChevronRight, CreditCard, FileText, History, MessageCircle, Plus, Receipt, Sparkles, X, Zap } from "../components/fa.tsx";
 import { BrandMark } from "../components/brand.tsx";
-import { Sheet } from "../components/ui.tsx";
+import { Sheet, Toggle } from "../components/ui.tsx";
 
 /*
  * A minha assinatura: clean fintech layout (one plan card, a few actions, a settings list).
@@ -25,14 +25,6 @@ const METHODS = [
 ];
 
 const rise = (i: number) => ({ initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.04 * i, type: "spring" as const, stiffness: 320, damping: 30 } });
-
-function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`relative h-8 w-[3.3rem] shrink-0 rounded-full transition-colors duration-300 ${on ? "bg-leaf" : "bg-[#e3e1da]"}`}>
-      <motion.span className="absolute top-1 left-1 size-6 rounded-full bg-white shadow" animate={{ x: on ? 21 : 0 }} transition={{ type: "spring", stiffness: 600, damping: 32 }} />
-    </button>
-  );
-}
 
 function Row({ icon, label, right, onClick }: { icon: ReactNode; label: string; right?: ReactNode; onClick?: () => void }) {
   const inner = (

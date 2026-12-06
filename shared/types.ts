@@ -272,6 +272,14 @@ export interface Settings {
   suggestedLateFeePercent: number;
   /** annual rate above which the app shows a legal caution */
   rateWarningAnnualPercent: number;
+  /** "Também empresto dinheiro": shows the lending panel (it also shows once there are loans or clients) */
+  lending?: boolean;
+  /** "Primeiros passos" card closed by the owner */
+  stepsHidden?: boolean;
+  /** evening nudge "Gastaste alguma coisa hoje?", HH:MM; absent = off */
+  dailyNudge?: string;
+  /** Sunday summary in simple words */
+  weeklySummary?: boolean;
 }
 
 export interface Db {

@@ -6,6 +6,7 @@ import { addDays, addMonths, normalizePhone, today } from "../shared/format.ts";
 import { HttpError } from "./storage.ts";
 import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from "../shared/types.ts";
 import { balanceOf, compensatingAdjust } from "../shared/money.ts";
+import { provider } from "../shared/providers.ts";
 
 function checkRefs(db: Db, v: { categoryId?: string; walletId?: string; personId?: string }) {
   if (v.categoryId && !db.categories.some((c) => c.id === v.categoryId)) throw new HttpError(404, "Campo de despesa não encontrado");
@@ -43,6 +44,10 @@ const schemas = {
     defaultInstallments: z.number().int().min(1).max(365).optional(),
     suggestedLateFeePercent: z.number().min(0).max(100).optional(),
     rateWarningAnnualPercent: z.number().min(0).max(100000).optional(),
+    lending: z.boolean().optional(),
+    stepsHidden: z.boolean().optional(),
+    dailyNudge: z.union([z.literal(""), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)]).optional(),
+    weeklySummary: z.boolean().optional(),
   }),
   "collector.upsert": z.object({
     id: id.optional(),
@@ -116,7 +121,10 @@ const schemas = {
   "reminder.reopen": z.object({ id }),
   "reminder.delete": z.object({ id }),
   /* personal finance */
-  "setup.personal": z.object({}).default({}),
+  /** first start: the usual expense fields, plus the wallets the person said they use (none given = the usual three) */
+  "setup.personal": z
+    .object({ wallets: z.array(z.object({ provider: z.string().max(24), balance: z.number().int().min(-1e13).max(1e13).default(0) })).max(20).optional() })
+    .default({}),
   "wallet.upsert": z.object({
     id: id.optional(),
     name: text(40).min(1, "nome obrigatório"),
@@ -235,7 +243,9 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
 
   switch (op as MutationOp) {
     case "settings.update": {
-      db.settings = { ...db.settings, ...(d as Partial<Db["settings"]>) };
+      const v = { ...(d as Partial<Db["settings"]>) };
+      if (v.dailyNudge === "") v.dailyNudge = undefined;
+      db.settings = { ...db.settings, ...v };
       return;
     }
     case "collector.upsert": {
@@ -399,7 +409,15 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       return id;
     }
     case "setup.personal": {
-      if (!db.wallets.length) for (const w of DEFAULT_WALLETS) db.wallets.push({ ...w, id: newId(), initialBalance: 0, createdAt: now() });
+      const v = d as { wallets?: { provider: string; balance: number }[] };
+      if (v.wallets) {
+        for (const w of v.wallets) {
+          const p = provider(w.provider);
+          if (!p) throw new HttpError(400, `Carteira desconhecida: ${w.provider}`);
+          if (db.wallets.some((x) => !x.archived && x.provider === p.id)) continue; // already there
+          db.wallets.push({ name: p.name, kind: p.kind, color: p.color, provider: p.id, id: newId(), initialBalance: w.balance, createdAt: now() });
+        }
+      } else if (!db.wallets.length) for (const w of DEFAULT_WALLETS) db.wallets.push({ ...w, id: newId(), initialBalance: 0, createdAt: now() });
       if (!db.categories.length) for (const c of DEFAULT_CATEGORIES) db.categories.push({ ...c, id: newId(), createdAt: now() });
       for (const c of db.categories) c.icon = iconKey(c.icon, c.name, c.kind);
       return;

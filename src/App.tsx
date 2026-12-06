@@ -19,6 +19,7 @@ import { Onboarding, introSeen } from "./pages/Onboarding.tsx";
 import { Assistant } from "./pages/Assistant.tsx";
 import { Reminders } from "./pages/Reminders.tsx";
 import { Billing } from "./pages/Billing.tsx";
+import { PinGate } from "./components/PinLock.tsx";
 import { ConfirmHost } from "./components/Confirm.tsx";
 import { ExpensesPage, IncomePage, PeoplePage, PersonDetail, PersonalHome, WalletsPage } from "./pages/Personal.tsx";
 
@@ -62,6 +63,7 @@ export default function App() {
       ) : !authed ? (
         <AuthPage onDone={() => setAuthed(true)} />
       ) : (
+        <PinGate>
         <DataProvider fallback={(s) => <Loading {...s} />}>
           <BrowserRouter>
             <QuickActionsProvider>
@@ -94,6 +96,7 @@ export default function App() {
             </QuickActionsProvider>
           </BrowserRouter>
         </DataProvider>
+        </PinGate>
       )}
       <ConfirmHost />
     </MotionConfig>

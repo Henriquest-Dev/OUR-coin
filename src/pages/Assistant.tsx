@@ -663,6 +663,11 @@ export function Assistant() {
     if (params.get("resumo") && aiEnabled) {
       setParams({}, { replace: true });
       void ask("Faz o resumo do dia de hoje para mim.");
+    } else if (params.get("q") && aiEnabled) {
+      // written on the home screen
+      const q = params.get("q")!.slice(0, 2000);
+      setParams({}, { replace: true });
+      void ask(q);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
