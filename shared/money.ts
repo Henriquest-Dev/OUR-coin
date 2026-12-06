@@ -224,3 +224,53 @@ export function weekSummary(db: Db, day: ISODate): { title: string; body: string
   const body = `Esta semana gastaste ${formatMT(spent)}, ${part} em ${name} (${formatMT(top)}).${inn ? ` Entraram ${formatMT(inn)}.` : ""}`;
   return { title: "O teu domingo", body, spent };
 }
+
+/** balance of the wallet right after each of its movements, like a bank statement (id → cents) */
+export function runningBalance(db: Db, walletId: string): Map<string, Cents> {
+  const w = db.wallets.find((x) => x.id === walletId);
+  const out = new Map<string, Cents>();
+  if (!w) return out;
+  let bal = w.initialBalance;
+  const mine = db.txns.filter((t) => t.walletId === walletId || t.toWalletId === walletId).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  for (const t of mine) {
+    bal += txnDelta(t, walletId);
+    out.set(t.id, bal);
+  }
+  return out;
+}
+
+export type GapHint =
+  | { kind: "double"; txn: Txn; twin: Txn }
+  | { kind: "here"; txn: Txn }
+  | { kind: "elsewhere"; txn: Txn };
+
+/**
+ * "O saldo não bate": the app says one thing, the phone (M-Pesa, bank…) another. Looks for the
+ * usual reasons, most likely first: a movement recorded twice, one of exactly that amount here
+ * (wrong amount or not real), or one recorded in another wallet that belongs here.
+ */
+export function explainGap(db: Db, walletId: string, actual: Cents, day: ISODate): { gap: Cents; hints: GapHint[] } {
+  const gap = actual - balanceOf(db, walletId);
+  if (!gap) return { gap, hints: [] };
+  const from = addDays(day, -45);
+  const recent = db.txns.filter((t) => !t.adjust && t.date >= from);
+  const here = recent.filter((t) => t.walletId === walletId || t.toWalletId === walletId);
+  const hints: GapHint[] = [];
+  // app has MORE than the phone → spending missing or income counted twice; LESS → the opposite
+  const want = Math.abs(gap);
+  // the same movement twice (same amount, kind, day, category)
+  for (const [i, t] of here.entries()) {
+    // the later of the two (records are kept in the order they were made)
+    const twin = here.slice(i + 1).find((x) => x.amount === t.amount && x.kind === t.kind && x.date === t.date && x.categoryId === t.categoryId);
+    if (twin && t.amount === want && txnDelta(twin, walletId) === -gap) hints.push({ kind: "double", txn: t, twin });
+  }
+  // one of exactly that amount here whose removal would fix it
+  for (const t of here) if (t.amount === want && txnDelta(t, walletId) === -gap && !hints.some((h) => h.kind === "double" && (h.twin.id === t.id || h.txn.id === t.id))) hints.push({ kind: "here", txn: t });
+  // one of exactly that amount in another wallet that, moved here, would fix it
+  for (const t of recent) {
+    if (t.kind === "transferencia" || t.walletId === walletId || t.amount !== want) continue;
+    const moved = t.kind === "despesa" ? -t.amount : t.amount;
+    if (moved === gap) hints.push({ kind: "elsewhere", txn: t });
+  }
+  return { gap, hints: hints.slice(0, 4) };
+}

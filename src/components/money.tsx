@@ -8,7 +8,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Search, Trash
 import type { Category, CategoryKind, FixedBill, Income, IncomeKind, Person, Txn, TxnKind, Wallet } from "../../shared/types.ts";
 import { INCOME_KINDS, WALLET_KINDS } from "../../shared/types.ts";
 import { formatDate, formatMT, parseMT, today } from "../../shared/format.ts";
-import { balanceOf, compensatingAdjust, txnDelta, walletViews } from "../../shared/money.ts";
+import { balanceOf, compensatingAdjust, runningBalance, txnDelta, walletViews } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { Button, Field, Segmented, Sheet } from "./ui.tsx";
 import { Picker } from "./Picker.tsx";
@@ -717,7 +717,7 @@ export function PersonSheet({ open, onClose, person, onSaved }: { open: boolean;
 
 /* ───────── movement row ───────── */
 
-export function TxnRow({ t, onClick, showDate = true }: { t: Txn; onClick?: () => void; showDate?: boolean }) {
+export function TxnRow({ t, onClick, showDate = true, after }: { t: Txn; onClick?: () => void; showDate?: boolean; after?: number }) {
   const { db } = useData();
   const cat = db.categories.find((c) => c.id === t.categoryId);
   const wallet = db.wallets.find((w) => w.id === t.walletId);
@@ -742,9 +742,12 @@ export function TxnRow({ t, onClick, showDate = true }: { t: Txn; onClick?: () =
           <span className="block truncate font-semibold">{title}</span>
           <span className="block truncate text-xs text-muted">{sub}</span>
         </span>
-        <span className={`shrink-0 font-bold tabular-nums ${t.kind === "despesa" ? "text-ink" : t.kind === "receita" ? "text-leaf-dark" : "text-muted"}`}>
-          {t.kind === "despesa" ? "−" : t.kind === "receita" ? "+" : ""}
-          {formatMT(t.amount)}
+        <span className="shrink-0 text-right">
+          <span className={`block font-bold tabular-nums ${t.kind === "despesa" ? "text-ink" : t.kind === "receita" ? "text-leaf-dark" : "text-muted"}`}>
+            {t.kind === "despesa" ? "−" : t.kind === "receita" ? "+" : ""}
+            {formatMT(t.amount)}
+          </span>
+          {after !== undefined && <span className={`block text-xs tabular-nums ${after < 0 ? "text-coral-dark" : "text-muted"}`}>fica {formatMT(after)}</span>}
         </span>
       </button>
     </li>
@@ -752,7 +755,10 @@ export function TxnRow({ t, onClick, showDate = true }: { t: Txn; onClick?: () =
 }
 
 /** Movements grouped by day, newest first. */
-export function TxnList({ txns, onPick, empty }: { txns: Txn[]; onPick: (t: Txn) => void; empty?: ReactNode }) {
+export function TxnList({ txns, onPick, empty, walletId }: { txns: Txn[]; onPick: (t: Txn) => void; empty?: ReactNode; walletId?: string }) {
+  const { db } = useData();
+  // one wallet: show what was left after each movement, like a bank statement
+  const after = useMemo(() => (walletId ? runningBalance(db, walletId) : undefined), [db, walletId]);
   const groups = useMemo(() => {
     const sorted = [...txns].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
     const out: [string, Txn[]][] = [];
@@ -771,7 +777,7 @@ export function TxnList({ txns, onPick, empty }: { txns: Txn[]; onPick: (t: Txn)
           <p className="mb-1.5 px-1 text-xs font-semibold tracking-wide text-muted uppercase">{d === today() ? "Hoje" : formatDate(d, { weekday: "long", day: "numeric", month: "long" })}</p>
           <ul className="card divide-y divide-line overflow-hidden">
             {ts.map((t) => (
-              <TxnRow key={t.id} t={t} onClick={() => onPick(t)} showDate={false} />
+              <TxnRow key={t.id} t={t} onClick={() => onPick(t)} showDate={false} after={after?.get(t.id)} />
             ))}
           </ul>
         </section>

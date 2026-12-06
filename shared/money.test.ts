@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyDb } from "./types.ts";
 import { applyMutation, lastIds } from "../server/mutations.ts";
-import { balanceOf, billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, pickWallet, totalBalance, walletViews } from "./money.ts";
+import { balanceOf, explainGap, runningBalance, billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, pickWallet, totalBalance, walletViews } from "./money.ts";
 
 describe("personal finance", () => {
   it("wallets, movements, fixed bills, salary, commissions and people", () => {
@@ -155,5 +155,30 @@ describe("personal finance", () => {
     // an id already in use, or not an id at all, is never taken
     expect(applyMutation(server, "txn.upsert", { kind: "receita", date: "2026-12-06", amount: 100, walletId: w }, [id])).not.toBe(id);
     expect(applyMutation(server, "txn.upsert", { kind: "receita", date: "2026-12-06", amount: 100, walletId: w }, ["x"])).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("statement balance after each movement, and why the balance does not match", () => {
+    const db = emptyDb();
+    applyMutation(db, "setup.personal", { wallets: [{ provider: "mpesa", balance: 50_000 }, { provider: "emola", balance: 11_000 }] });
+    const [mpesa, emola] = db.wallets.map((w) => w.id);
+    const a = applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-12-01", amount: 6_000, walletId: mpesa })!;
+    const b = applyMutation(db, "txn.upsert", { kind: "receita", date: "2026-12-02", amount: 10_000, walletId: mpesa })!;
+    const c = applyMutation(db, "txn.upsert", { kind: "transferencia", date: "2026-12-03", amount: 4_000, walletId: mpesa, toWalletId: emola })!;
+    const run = runningBalance(db, mpesa);
+    expect([run.get(a), run.get(b), run.get(c)]).toEqual([44_000, 54_000, 50_000]);
+    expect(runningBalance(db, emola).get(c)).toBe(15_000);
+    // the phone says M-Pesa has 500: nothing to explain
+    expect(explainGap(db, mpesa, 50_000, "2026-12-05")).toEqual({ gap: 0, hints: [] });
+    // the 60 was really paid by e-Mola, recorded on M-Pesa: M-Pesa shows 60 more than the app
+    const h = explainGap(db, mpesa, 56_000, "2026-12-05");
+    expect(h.gap).toBe(6_000);
+    expect(h.hints[0]).toMatchObject({ kind: "here", txn: { id: a } });
+    // a spending recorded twice
+    const d1 = applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-12-04", amount: 3_000, walletId: emola })!;
+    const d2 = applyMutation(db, "txn.upsert", { kind: "despesa", date: "2026-12-04", amount: 3_000, walletId: emola })!;
+    const e = explainGap(db, emola, balanceOf(db, emola) + 3_000, "2026-12-05");
+    expect(e.hints[0]).toMatchObject({ kind: "double", txn: { id: d1 }, twin: { id: d2 } });
+    // money in recorded in the wrong wallet: it belongs to e-Mola
+    expect(explainGap(db, emola, balanceOf(db, emola) + 10_000, "2026-12-05").hints).toContainEqual(expect.objectContaining({ kind: "elsewhere", txn: expect.objectContaining({ id: b }) }));
   });
 });

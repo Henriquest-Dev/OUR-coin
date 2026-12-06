@@ -29,6 +29,7 @@ import { useData } from "../lib/store.tsx";
 import { useQuick } from "../components/forms.tsx";
 import { FirstWallets, StepsCard } from "../components/FirstSteps.tsx";
 import { QuickBox } from "../components/QuickBox.tsx";
+import { ReconcileSheet } from "../components/Reconcile.tsx";
 import { TxnList, TxnRow, WalletDot } from "../components/money.tsx";
 import { CatIcon } from "../components/icons.tsx";
 import { PanelSwitch } from "../components/Layout.tsx";
@@ -520,6 +521,7 @@ export function WalletsPage() {
   };
   const txns = db.txns.filter((t) => monthOf(t.date) === month && (!filter || t.walletId === filter || t.toWalletId === filter) && (kind === "todos" || t.kind === kind));
   const sel = views.find((v) => v.wallet.id === filter);
+  const [check, setCheck] = useState(false);
 
   return (
     <div className="space-y-6">
@@ -614,7 +616,7 @@ export function WalletsPage() {
                 })
               }
             >
-              <ArrowDownLeft className="size-4 text-leaf" /> Receita
+              <ArrowDownLeft className="size-4 text-leaf" /> Recebi
             </Button>
             <Button
               small
@@ -624,7 +626,7 @@ export function WalletsPage() {
                 })
               }
             >
-              <ArrowUpRight className="size-4" /> Despesa
+              <ArrowUpRight className="size-4" /> Gastei
             </Button>
           </div>
         </div>
@@ -643,8 +645,18 @@ export function WalletsPage() {
             </button>
           ))}
         </div>
-        <TxnList txns={txns} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">Sem movimentos neste mês.</p>} />
+        {sel && (
+          <button type="button" onClick={() => setCheck(true)} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#fff4d6] text-[#6b4e00]">?</span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">O saldo não bate com o {sel.wallet.name}?</span>
+              <span className="block text-sm text-muted">Diz quanto vês lá e eu procuro a diferença</span>
+            </span>
+          </button>
+        )}
+        <TxnList txns={txns} walletId={sel?.wallet.id} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">Sem movimentos neste mês.</p>} />
       </section>
+      {sel && check && <ReconcileSheet open onClose={() => setCheck(false)} wallet={sel.wallet} />}
     </div>
   );
 }
