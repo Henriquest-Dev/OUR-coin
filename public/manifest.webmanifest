@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "OurCoin — finanças e cobranças",
+  "short_name": "OurCoin",
+  "description": "Finanças pessoais, empréstimos e cobranças, com lembretes e documentos para o WhatsApp.",
+  "lang": "pt",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f1ec",
+  "theme_color": "#12382b",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Lembretes", "url": "/lembretes", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Novo empréstimo", "url": "/emprestimos/novo", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Assistente", "url": "/assistente", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

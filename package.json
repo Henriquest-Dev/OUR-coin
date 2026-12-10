@@ -1,0 +1,42 @@
+{
+  "name": "ourcoin",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "@fortawesome/fontawesome-common-types": "^6.7.2",
+    "@fortawesome/free-brands-svg-icons": "^6.7.2",
+    "@fortawesome/free-regular-svg-icons": "^6.7.2",
+    "@fortawesome/free-solid-svg-icons": "^6.7.2",
+    "@netlify/blobs": "11.1.9",
+    "jspdf": "^4.2.1",
+    "motion": "^12.43.0",
+    "postgres": "3.4.9",
+    "react": "19.1",
+    "react-dom": "19.1",
+    "react-router": "^7.18.7",
+    "web-push": "^3.6.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@netlify/functions": "6.1.1",
+    "@tailwindcss/vite": "4.1",
+    "@types/node": "^22.20.7",
+    "@types/react": "19.1",
+    "@types/react-dom": "19.1",
+    "@types/web-push": "^3.6.4",
+    "@vitejs/plugin-react": "^4.7.0",
+    "tailwindcss": "4.1",
+    "typescript": "5.8",
+    "vite": "^6.4.6",
+    "vitest": "3.2"
+  }
+}
