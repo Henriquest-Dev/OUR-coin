@@ -57,11 +57,11 @@ export function DebtToolCard({ name, input: i, state, mark, auto, runKey }: { na
   const run = async () => {
     try {
       if (name === "propose_debt") {
-        const id = await mutate("debt.create", { name: who, amount: cents, toReturn: back > cents ? back : undefined, date, dueDate: day(i.due_date) >= date ? day(i.due_date) : "", notes: String(i.note ?? "").slice(0, 500), walletId: wallet?.id ?? "" }, "Registado ✓");
+        const id = await mutate("debt.create", { name: who, amount: cents, toReturn: back > cents ? back : undefined, date, dueDate: day(i.due_date) >= date ? day(i.due_date) : "", notes: String(i.note ?? "").slice(0, 500), walletId: wallet?.id ?? "", fee: wallet && toCents(i.fee_mt) < cents ? toCents(i.fee_mt) || undefined : undefined }, "Registado ✓");
         if (id) made.current = { op: "debt.delete", debtId: id };
         mark(`Confirmado: ${who} emprestou ${formatMT(cents)}${wallet ? `, entrou em ${wallet.name}` : ""}; a devolver ${formatMT(back)}.`);
       } else if (dv) {
-        const id = await mutate("debt.pay", { debtId: dv.debt.id, amount: pay, date, note: String(i.note ?? "").slice(0, 200), walletId: wallet?.id ?? "" }, "Pagamento registado ✓");
+        const id = await mutate("debt.pay", { debtId: dv.debt.id, amount: pay, date, note: String(i.note ?? "").slice(0, 200), walletId: wallet?.id ?? "", fee: wallet ? toCents(i.fee_mt) || undefined : undefined }, "Pagamento registado ✓");
         if (id) made.current = { op: "debt.unpay", debtId: dv.debt.id, paymentId: id };
         mark(`Confirmado: paguei ${formatMT(pay)} a ${dv.debt.name}${wallet ? `, saiu de ${wallet.name}` : ""}; falta ${formatMT(dv.left - pay)}.`);
       }

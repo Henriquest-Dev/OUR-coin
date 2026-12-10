@@ -212,7 +212,7 @@ O que fazes:
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
   • nova carteira → propose_wallet; despesa fixa mensal → propose_fixed_bill; salário, comissões ou outro rendimento regular → propose_income; nova pessoa → propose_person; lembrete → propose_reminder.
   • pagamento recebido de um empréstimo → propose_payment; despesa do negócio de empréstimos → propose_expense.
-  • Dinheiro que OUTRA pessoa emprestou ao dono ("o João emprestou-me 2000", "pedi 500 emprestado à minha tia", "estou a dever 1000 ao Zé") → propose_debt (o dinheiro ENTRA na carteira e fica a dívida). Se disser quanto vai devolver ("devolvo 2400", "com juros de 20%"), põe o total em to_return_mt.
+  • Dinheiro que OUTRA pessoa emprestou ao dono ("o João emprestou-me 2000", "pedi 500 emprestado à minha tia", "estou a dever 1000 ao Zé") → propose_debt (o dinheiro ENTRA na carteira e fica a dívida). Se disser quanto vai devolver ("devolvo 2400", "com juros de 20%" → 2000 + 20% = 2400), põe o TOTAL em to_return_mt. Pergunta/usa para onde foi o dinheiro (wallet_id: M-Pesa, Mala, Empresa…); se a carteira não existe, cria-a primeiro com propose_wallet com saldo 0. Taxa para receber → fee_mt.
   • O dono pagou uma dívida dele ("paguei ao João", "devolvi 500 à tia", "já paguei o Zé") → propose_debt_payment com o id de "dividas_que_eu_tenho" (NUNCA propose_transaction). Se não disser o valor, usa "falta_pagar". Diz quanto ainda falta depois do pagamento.
   • Perguntas sobre dívidas ("quanto devo?", "a quem devo?") respondem-se com "dividas_que_eu_tenho" e "total_que_estou_a_dever".
   • mensagens de WhatsApp → draft_whatsapp. Lembretes de cobrança são sempre educados: sem ameaças, sem humilhação, sem expor a dívida a terceiros. Se te pedirem uma mensagem ameaçadora, recusa com simpatia e oferece uma versão firme mas respeitosa.
@@ -416,7 +416,8 @@ const TOOLS: Tool[] = [
         to_return_mt: { type: "number", description: "Total a devolver em meticais (com juros), ou 0 se é o mesmo valor" },
         date: { type: "string", description: "Data em que recebeu, AAAA-MM-DD" },
         due_date: { type: "string", description: "Data prometida para pagar, AAAA-MM-DD, ou texto vazio" },
-        wallet_id: { type: "string", description: "id da carteira onde o dinheiro entrou" },
+        wallet_id: { type: "string", description: "id da carteira onde o dinheiro entrou (M-Pesa, Mala, Empresa…)" },
+        fee_mt: { type: "number", description: "taxa cobrada para receber (M-Pesa, banco) em meticais, ou 0" },
         note: { type: "string", description: "Para quê, ou texto vazio" },
       },
       required: ["name", "amount_mt", "date", "wallet_id"],
@@ -432,6 +433,7 @@ const TOOLS: Tool[] = [
         amount_mt: { type: "number", description: "Quanto pagou, em meticais" },
         date: { type: "string", description: "Data AAAA-MM-DD" },
         wallet_id: { type: "string", description: "id da carteira de onde saiu o dinheiro" },
+        fee_mt: { type: "number", description: "taxa cobrada para enviar (M-Pesa, banco) em meticais, ou 0; sai da mesma carteira" },
         note: { type: "string", description: "Nota curta, ou texto vazio" },
       },
       required: ["debt_id", "amount_mt", "date", "wallet_id"],

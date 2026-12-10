@@ -139,7 +139,10 @@ const schemas = {
       dueDate: date.optional().or(z.literal("").transform(() => undefined)),
       notes: opt(500),
       walletId: optId,
+      /** fee charged to receive it (M-Pesa, bank): what stays in the wallet is amount − fee */
+      fee: z.number().int().min(0).max(1e13).optional(),
     })
+    .refine((d) => !d.fee || d.fee < d.amount, { message: "a taxa não pode ser maior do que o valor", path: ["fee"] })
     .refine((d) => d.toReturn === undefined || d.toReturn >= d.amount, { message: "o valor a devolver não pode ser menor do que o que recebeste", path: ["toReturn"] }),
   "debt.update": z.object({
     id,
@@ -150,7 +153,8 @@ const schemas = {
     notes: text(500).optional(),
   }),
   /** I paid back (part of) a debt: it leaves a wallet ("" = do not touch the wallets) */
-  "debt.pay": z.object({ debtId: id, amount: cents, date, note: opt(200), walletId: optId }),
+  /** fee: what the wallet charged to send it; it leaves the same wallet, on top of the amount */
+  "debt.pay": z.object({ debtId: id, amount: cents, date, note: opt(200), walletId: optId, fee: z.number().int().min(0).max(1e13).optional() }),
   "debt.unpay": z.object({ debtId: id, paymentId: id }),
   "debt.delete": z.object({ id }),
   "expense.upsert": z.object({ id: id.optional(), date, amount: cents, category, description: text(200).min(1) }),
@@ -473,14 +477,14 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       return id;
     }
     case "debt.create": {
-      const { walletId, ...v } = d as unknown as z.output<(typeof schemas)["debt.create"]>;
+      const { walletId, fee, ...v } = d as unknown as z.output<(typeof schemas)["debt.create"]>;
       if (v.personId) find(db.people, v.personId, "Pessoa");
       if (walletId) find(db.wallets, walletId, "Carteira");
       db.debts ??= [];
       const debt = { ...v, toReturn: v.toReturn && v.toReturn !== v.amount ? v.toReturn : undefined, payments: [], id: newId(), createdAt: now() };
       db.debts.push(debt);
       if (walletId)
-        db.txns.push({ id: newId(), kind: "receita", date: v.date, amount: v.amount, walletId, categoryId: namedCategory(db, "receita", "Dinheiro emprestado", "fa:handshake"), personId: v.personId, debtId: debt.id, note: `Emprestado por ${v.name}`, createdAt: now() });
+        db.txns.push({ id: newId(), kind: "receita", date: v.date, amount: v.amount, walletId, categoryId: namedCategory(db, "receita", "Dinheiro emprestado", "fa:handshake"), personId: v.personId, debtId: debt.id, note: `Emprestado por ${v.name}`, ...(fee ? { fee } : {}), createdAt: now() });
       return debt.id;
     }
     case "debt.update": {
@@ -505,7 +509,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       const p = { id: newId(), date: v.date, amount: v.amount, note: v.note };
       debt.payments.push(p);
       if (v.walletId)
-        db.txns.push({ id: newId(), kind: "despesa", date: v.date, amount: v.amount, walletId: v.walletId, categoryId: namedCategory(db, "despesa", "Dívidas pagas", "fa:handshake"), personId: debt.personId, debtId: debt.id, debtPaymentId: p.id, note: v.note || `Paguei a ${debt.name}`, createdAt: now() });
+        db.txns.push({ id: newId(), kind: "despesa", date: v.date, amount: v.amount, walletId: v.walletId, categoryId: namedCategory(db, "despesa", "Dívidas pagas", "fa:handshake"), personId: debt.personId, debtId: debt.id, debtPaymentId: p.id, note: v.note || `Paguei a ${debt.name}`, ...(v.fee ? { fee: v.fee } : {}), createdAt: now() });
       return p.id;
     }
     case "debt.unpay": {

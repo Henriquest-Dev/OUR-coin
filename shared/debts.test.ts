@@ -65,4 +65,14 @@ describe("Estou a dever", () => {
     applyMutation(db, "debt.update", { id, toReturn: 12_000, dueDate: "2026-12-20" });
     expect(debtView(db.debts[0], "2026-12-10")).toMatchObject({ owed: 12_000, interest: 2_000 });
   });
+
+  it("fees: receiving keeps amount − fee in the wallet; paying takes amount + fee; the debt counts only the amount", () => {
+    const db = base();
+    const id = applyMutation(db, "debt.create", { name: "Banco amigo", amount: 300_000, toReturn: 330_000, date: "2026-12-01", walletId: "m", fee: 1_500 }) as string;
+    expect(balanceOf(db, "m")).toBe(100_000 + 300_000 - 1_500);
+    applyMutation(db, "debt.pay", { debtId: id, amount: 330_000, date: "2026-12-09", walletId: "m", fee: 2_000 });
+    expect(balanceOf(db, "m")).toBe(100_000 + 300_000 - 1_500 - 330_000 - 2_000);
+    expect(debtView(db.debts[0], "2026-12-10")).toMatchObject({ paid: 330_000, left: 0, done: true });
+    expect(() => applyMutation(db, "debt.create", { name: "X", amount: 1_000, date: "2026-12-01", walletId: "m", fee: 1_000 })).toThrow(/taxa/);
+  });
 });
