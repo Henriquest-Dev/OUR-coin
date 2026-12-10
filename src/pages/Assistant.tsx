@@ -14,6 +14,7 @@ import { VoiceMode } from "../components/VoiceMode.tsx";
 import { Button, LinkButton, Money, Sheet } from "../components/ui.tsx";
 import { MAX_WORDS, wordCount } from "../../server/guard.ts";
 import { PERSONAL_TOOLS, PersonalToolCard } from "../components/aiCards.tsx";
+import { DEBT_TOOLS, DebtToolCard } from "../components/debtAiCard.tsx";
 import { useDictation } from "../lib/dictation.ts";
 import { ask } from "../components/Confirm.tsx";
 
@@ -720,6 +721,7 @@ export function Assistant() {
   function toolCard(block: Extract<Block, { type: "tool_use" }>) {
     const state = tools[block.id];
     const i = block.input;
+    if (DEBT_TOOLS.includes(block.name)) return <DebtToolCard name={block.name} input={i} state={state} mark={(o) => mark(block.id, o)} auto={isFresh(block.id)} runKey={block.id} />;
     if (PERSONAL_TOOLS.includes(block.name)) return <PersonalToolCard name={block.name} input={i} state={state} mark={(o) => mark(block.id, o)} auto={isFresh(block.id)} runKey={block.id} />;
     if (block.name === "draft_whatsapp") {
       return (

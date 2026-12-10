@@ -15,6 +15,7 @@ import { DocButton, ReminderSheet, WhatsAppSheet, type ReminderPreset } from "./
 import { receiptDoc } from "../lib/docs.ts";
 import { CloseDaySheet, ProductSheet, SaleSheet, ShopCustomerSheet, ShopMoveSheet, ShopPaySheet, ShopTaskSheet, StockSheet } from "./shopForms.tsx";
 import type { Product, ShopCustomer, ShopMove, ShopTask } from "../../shared/types.ts";
+import { DebtPaySheet, DebtSheet } from "./debtForms.tsx";
 import { BillSheet, CategorySheet, IncomeSheet, PersonSheet, SettleSheet, TxnSheet, WalletSheet, type TxnPreset } from "./money.tsx";
 
 /* ───────── shared bits ───────── */
@@ -384,9 +385,11 @@ export function CollectorSheet({ open, onClose, collector }: { open: boolean; on
 
 type QuickKind =
   | "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp" | "txn" | "wallet" | "category" | "bill" | "income" | "person" | "settle"
-  | "sale" | "shopCustomer" | "shopPay" | "shopMove" | "product" | "stock" | "shopTask" | "closeDay";
+  | "sale" | "shopCustomer" | "shopPay" | "shopMove" | "product" | "stock" | "shopTask" | "closeDay"
+  | "debt" | "debtPay";
 interface QuickOpts {
   loanId?: string;
+  debtId?: string;
   amount?: number;
   reminder?: ReminderPreset;
   phone?: string;
@@ -426,6 +429,8 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       {children}
       {state?.kind === "payment" && <PaymentSheet key={state.n} open onClose={close} loanId={state.loanId} presetAmount={state.amount} />}
       {state?.kind === "client" && <ClientSheet key={state.n} open onClose={close} />}
+      {state?.kind === "debt" && <DebtSheet key={state.n} open onClose={close} />}
+      {state?.kind === "debtPay" && <DebtPaySheet key={state.n} open onClose={close} debtId={state.debtId} />}
       {state?.kind === "expense" && <ExpenseSheet key={state.n} open onClose={close} />}
       {state?.kind === "cash" && <CashSheet key={state.n} open onClose={close} />}
       {state?.kind === "reminder" && <ReminderSheet key={state.n} open onClose={close} preset={state.reminder} />}

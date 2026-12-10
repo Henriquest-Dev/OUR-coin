@@ -11,6 +11,15 @@ import { customerView, itemsTotal, shopOf, tillExpected } from "../shared/shop.t
 import type { Product, SaleItem, Sale, ShopCustomer, ShopMove, ShopPay } from "../shared/types.ts";
 
 /** the category lending goes in (Empréstimos / Empréstimos recebidos), made the first time it is needed */
+/** a money category found by name (or made the first time it is needed) */
+function namedCategory(db: Db, kind: "despesa" | "receita", name: string, icon: string): string {
+  const found = db.categories.find((c) => c.kind === kind && c.name.trim().toLowerCase() === name.toLowerCase());
+  if (found) return found.id;
+  const c = { id: newId(), name, kind, icon, createdAt: now() };
+  db.categories.push(c);
+  return c.id;
+}
+
 function lendingCategory(db: Db, kind: "despesa" | "receita"): string {
   const want = kind === "despesa" ? "Empréstimos" : "Empréstimos recebidos";
   const found = db.categories.find((c) => c.kind === kind && c.name.trim().toLowerCase() === want.toLowerCase()) ?? (kind === "despesa" ? db.categories.find((c) => c.kind === kind && /^empr[eé]stimos?$/i.test(c.name.trim())) : undefined);
@@ -118,6 +127,32 @@ const schemas = {
     walletId: z.string().max(40).optional(),
   }),
   "payment.delete": z.object({ id }),
+  /** someone lent me money: it comes into a wallet ("" = do not touch the wallets) */
+  "debt.create": z
+    .object({
+      name: text(100).min(1, "nome obrigatório"),
+      personId: optId,
+      phone: z.union([z.literal(""), phone]).optional().transform((v) => v || undefined),
+      amount: cents,
+      toReturn: cents.optional(),
+      date,
+      dueDate: date.optional().or(z.literal("").transform(() => undefined)),
+      notes: opt(500),
+      walletId: optId,
+    })
+    .refine((d) => d.toReturn === undefined || d.toReturn >= d.amount, { message: "o valor a devolver não pode ser menor do que o que recebeste", path: ["toReturn"] }),
+  "debt.update": z.object({
+    id,
+    name: text(100).min(1).optional(),
+    phone: z.union([z.literal(""), phone]).optional(),
+    toReturn: cents.optional(),
+    dueDate: date.optional().or(z.literal("")),
+    notes: text(500).optional(),
+  }),
+  /** I paid back (part of) a debt: it leaves a wallet ("" = do not touch the wallets) */
+  "debt.pay": z.object({ debtId: id, amount: cents, date, note: opt(200), walletId: optId }),
+  "debt.unpay": z.object({ debtId: id, paymentId: id }),
+  "debt.delete": z.object({ id }),
   "expense.upsert": z.object({ id: id.optional(), date, amount: cents, category, description: text(200).min(1) }),
   "expense.delete": z.object({ id }),
   "cash.create": z.object({ date, type: z.enum(["aporte", "retirada"]), amount: cents, note: opt(200) }),
@@ -437,6 +472,58 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       db.txns = db.txns.filter((t) => t.paymentId !== id);
       return id;
     }
+    case "debt.create": {
+      const { walletId, ...v } = d as unknown as z.output<(typeof schemas)["debt.create"]>;
+      if (v.personId) find(db.people, v.personId, "Pessoa");
+      if (walletId) find(db.wallets, walletId, "Carteira");
+      db.debts ??= [];
+      const debt = { ...v, toReturn: v.toReturn && v.toReturn !== v.amount ? v.toReturn : undefined, payments: [], id: newId(), createdAt: now() };
+      db.debts.push(debt);
+      if (walletId)
+        db.txns.push({ id: newId(), kind: "receita", date: v.date, amount: v.amount, walletId, categoryId: namedCategory(db, "receita", "Dinheiro emprestado", "fa:handshake"), personId: v.personId, debtId: debt.id, note: `Emprestado por ${v.name}`, createdAt: now() });
+      return debt.id;
+    }
+    case "debt.update": {
+      const v = d as unknown as z.output<(typeof schemas)["debt.update"]>;
+      const debt = find(db.debts ?? [], v.id, "Dívida");
+      const paid = debt.payments.reduce((s, p) => s + p.amount, 0);
+      if (v.toReturn !== undefined && (v.toReturn < debt.amount || v.toReturn < paid)) throw new HttpError(400, "O valor a devolver não pode ser menor do que o recebido nem do que já pagaste.");
+      if (v.name) debt.name = v.name;
+      if (v.phone !== undefined) debt.phone = v.phone ? normalizePhone(v.phone) : undefined;
+      if (v.toReturn !== undefined) debt.toReturn = v.toReturn === debt.amount ? undefined : v.toReturn;
+      if (v.dueDate !== undefined) debt.dueDate = v.dueDate || undefined;
+      if (v.notes !== undefined) debt.notes = v.notes || undefined;
+      return debt.id;
+    }
+    case "debt.pay": {
+      const v = d as unknown as z.output<(typeof schemas)["debt.pay"]>;
+      const debt = find(db.debts ?? [], v.debtId, "Dívida");
+      const left = Math.max(debt.toReturn ?? debt.amount, debt.amount) - debt.payments.reduce((s, p) => s + p.amount, 0);
+      if (left <= 0) throw new HttpError(400, "Esta dívida já está paga.");
+      if (v.amount > left) throw new HttpError(400, `O valor é maior do que falta pagar (${formatMT(left)}).`);
+      if (v.walletId) find(db.wallets, v.walletId, "Carteira");
+      const p = { id: newId(), date: v.date, amount: v.amount, note: v.note };
+      debt.payments.push(p);
+      if (v.walletId)
+        db.txns.push({ id: newId(), kind: "despesa", date: v.date, amount: v.amount, walletId: v.walletId, categoryId: namedCategory(db, "despesa", "Dívidas pagas", "fa:handshake"), personId: debt.personId, debtId: debt.id, debtPaymentId: p.id, note: v.note || `Paguei a ${debt.name}`, createdAt: now() });
+      return p.id;
+    }
+    case "debt.unpay": {
+      const v = d as { debtId: string; paymentId: string };
+      const debt = find(db.debts ?? [], v.debtId, "Dívida");
+      find(debt.payments, v.paymentId, "Pagamento");
+      debt.payments = debt.payments.filter((p) => p.id !== v.paymentId);
+      db.txns = db.txns.filter((t) => t.debtPaymentId !== v.paymentId);
+      return v.paymentId;
+    }
+    case "debt.delete": {
+      const { id } = d as { id: string };
+      find(db.debts ?? [], id, "Dívida");
+      db.debts = db.debts.filter((x) => x.id !== id);
+      // the money that came in for it, and what was paid back from the wallets, are undone
+      db.txns = db.txns.filter((t) => t.debtId !== id);
+      return id;
+    }
     case "expense.upsert": {
       const v = d as unknown as z.output<(typeof schemas)["expense.upsert"]>;
       if (v.id) {
@@ -677,6 +764,8 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       // a correction typed only to cancel this record goes with it, or the money would come back twice
       const pair = compensatingAdjust(db, t);
       db.txns = db.txns.filter((x) => x.id !== id && x.id !== pair?.id);
+      // deleting the movement of a "Paguei" takes that payment off the debt too, so both agree
+      if (t.debtPaymentId) for (const debt of db.debts ?? []) debt.payments = debt.payments.filter((p) => p.id !== t.debtPaymentId);
       return id;
     }
     case "shop.settings": {
@@ -868,7 +957,7 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       const incoming = (d as unknown as { db: Partial<Db> }).db;
       const lists = ["clients", "loans", "payments", "expenses", "cash", "collectors"] as const;
       for (const k of lists) if (!Array.isArray(incoming[k])) throw new HttpError(400, `Cópia de segurança inválida: falta “${k}”.`);
-      const extra = ["reminders", "wallets", "categories", "people", "bills", "incomes", "txns"] as const;
+      const extra = ["reminders", "wallets", "categories", "people", "bills", "incomes", "txns", "debts"] as const;
       // only the known parts of a backup are taken (nothing else, e.g. "__proto__", gets into the data)
       const src = incoming as Record<string, unknown>;
       const into = db as unknown as Record<string, unknown>;

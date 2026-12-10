@@ -19,7 +19,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("rest storage (gateway function)", () => {
   it("accounts, isolation, full flow, concurrency, jobs, wrong token", async () => {
     const admin = postgres(url!, { max: 4, onnotice: () => {} });
-    await admin.unsafe("drop table if exists transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, account_secrets, app_config, app_secret, account_settings, account_meta, accounts cascade");
+    await admin.unsafe("drop table if exists account_data, transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, account_secrets, app_config, app_secret, account_settings, account_meta, accounts cascade");
     await admin.unsafe(`do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
       do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
       do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;`);
@@ -111,6 +111,19 @@ describe.skipIf(!url)("rest storage (gateway function)", () => {
     const chat = { id: "chat-1", title: "Lucro", messages: [{ role: "user", content: "olá" }], tools: { t1: "ok" }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     await store.forAccount(accA).putChat(chat);
     await store.forAccount(accA).putChat({ ...chat, title: "Lucro do mês" });
+    // fields added after the table columns (fee, links, justification), the shop and the debts survive a save
+    const wl = await call("/mutate", { op: "wallet.upsert", data: { name: "M-Pesa", kind: "mpesa", initialBalance: 100000 } }, ta);
+    await call("/mutate", { op: "txn.upsert", data: { kind: "despesa", amount: 10000, fee: 500, walletId: wl.data.id, date: "2026-12-01", note: "renda" } }, ta);
+    const dbt = await call("/mutate", { op: "debt.create", data: { name: "Tio Zé", amount: 50000, toReturn: 60000, date: "2026-12-02", walletId: wl.data.id } }, ta);
+    expect(dbt.status).toBe(200);
+    expect((await call("/mutate", { op: "debt.pay", data: { debtId: dbt.data.id, amount: 20000, date: "2026-12-05", walletId: wl.data.id } }, ta)).status).toBe(200);
+    await call("/mutate", { op: "shop.customer.upsert", data: { name: "Dona Rosa" } }, ta);
+    const back = (await call("/db", undefined, ta)).data.db;
+    expect(back.txns.find((t: { note?: string }) => t.note === "renda")).toMatchObject({ fee: 500, amount: 10000 });
+    expect(back.debts).toMatchObject([{ name: "Tio Zé", amount: 50000, toReturn: 60000, payments: [{ amount: 20000 }] }]);
+    expect(back.txns.filter((t: { debtId?: string }) => t.debtId === dbt.data.id).map((t: { kind: string }) => t.kind).sort()).toEqual(["despesa", "receita"]);
+    expect(back.shop.customers.map((x: { name: string }) => x.name)).toEqual(["Dona Rosa"]);
+    expect((await call("/db", undefined, tb)).data.db.debts).toEqual([]);
     expect(await store.forAccount(accA).listChats()).toMatchObject([{ id: "chat-1", title: "Lucro do mês", count: 1 }]);
     expect((await store.forAccount(accA).getChat("chat-1"))?.tools).toEqual({ t1: "ok" });
     expect(await store.forAccount("someone-else").getChat("chat-1")).toBeNull();

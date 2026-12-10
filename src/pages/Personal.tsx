@@ -26,6 +26,7 @@ import { INCOME_KINDS } from "../../shared/types.ts";
 import { addDays, formatDate, formatMonth, formatMT, formatPhone, initials, monthOf, relativeDay, waLink } from "../../shared/format.ts";
 import { billsOfMonth, dailySpend, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews, type BillView, type DueState } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
+import { debtTotals } from "../../shared/debts.ts";
 import { useQuick } from "../components/forms.tsx";
 import { FirstWallets, StepsCard } from "../components/FirstSteps.tsx";
 import { QuickBox } from "../components/QuickBox.tsx";
@@ -148,6 +149,7 @@ export function PersonalHome() {
   const overBudget = mm.expenses.filter((e) => e.used !== undefined && e.used >= 0.9);
   const owner = db.settings.ownerName;
   const hasLending = db.loans.length > 0 || db.clients.length > 0;
+  const owe = debtTotals(db, pf.today);
   const openTxn = (t: Txn) => quick.open("txn", { txn: t });
   // from the evening notification: straight to "Nova despesa"
   const [params, setParams] = useSearchParams();
@@ -478,16 +480,21 @@ export function PersonalHome() {
             </section>
           )}
 
-          {hasLending ? (
-            <Link to="/emprestimos" className="card flex items-center gap-4 p-5 transition hover:bg-white/70">
+          {hasLending || owe.open > 0 ? (
+            <Link to={hasLending ? "/emprestimos" : "/emprestimos?ver=devo"} className="card flex items-center gap-4 p-5 transition hover:bg-white/70">
               <span className="grid size-12 shrink-0 place-items-center rounded-full bg-forest text-lime">
                 <HandCoins className="size-6" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-bold">Empréstimos</span>
                 <span className="block text-sm text-muted">
-                  A receber {formatMT(k.receivable, { compact: true })}
-                  {k.lateClients ? ` · ${k.lateClients} em atraso` : ""}
+                  {[
+                    k.receivable ? `A receber ${formatMT(k.receivable, { compact: true })}` : "",
+                    k.lateClients ? `${k.lateClients} em atraso` : "",
+                    owe.left ? `Devo ${formatMT(owe.left, { compact: true })}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Tudo em dia"}
                 </span>
               </span>
               <ChevronRight className="text-muted" />

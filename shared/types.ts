@@ -192,6 +192,10 @@ export interface Txn {
   loanId?: string;
   /** a loan payment that came into this wallet */
   paymentId?: string;
+  /** money someone lent me (Estou a dever): it came into this wallet, or I paid part of it back */
+  debtId?: string;
+  /** which payment of that debt, when this movement is me paying it back */
+  debtPaymentId?: string;
   note?: string;
   /**
    * fee charged by the wallet (M-Pesa, e-Mola, bank) for this movement. It leaves the wallet the
@@ -407,6 +411,31 @@ export interface Shop {
 
 export const emptyShop = (): Shop => ({ name: "", customers: [], products: [], sales: [], payments: [], moves: [], tasks: [], closings: [] });
 
+/** Money someone lent ME ("Estou a dever"): what I received, what I must give back, what I paid. */
+export interface Debt {
+  id: string;
+  /** who lent it */
+  name: string;
+  personId?: string;
+  phone?: string;
+  /** what I received */
+  amount: Cents;
+  /** what I agreed to give back in total (with interest); absent = the same as amount */
+  toReturn?: Cents;
+  date: ISODate;
+  /** when I promised to pay it back */
+  dueDate?: ISODate;
+  notes?: string;
+  payments: DebtPayment[];
+  createdAt: string;
+}
+export interface DebtPayment {
+  id: string;
+  date: ISODate;
+  amount: Cents;
+  note?: string;
+}
+
 export interface Db {
   version: 1;
   settings: Settings;
@@ -425,6 +454,8 @@ export interface Db {
   txns: Txn[];
   /** Negócio panel (shop CRM); older data may not have it */
   shop: Shop;
+  /** money people lent me; older data may not have it */
+  debts: Debt[];
   updatedAt: string;
 }
 
@@ -458,6 +489,7 @@ export function emptyDb(): Db {
     incomes: [],
     txns: [],
     shop: emptyShop(),
+    debts: [],
     updatedAt: new Date().toISOString(),
   };
 }

@@ -368,5 +368,5 @@ export async function fileStorage(dir: string): Promise<Storage> {
 /** Fills fields added in later versions so old data keeps loading. */
 export function migrate(db: Db): Db {
   const base = emptyDb();
-  return { ...base, ...db, settings: { ...base.settings, ...db.settings }, shop: { ...base.shop, ...(db.shop ?? {}) } };
+  return { ...base, ...db, settings: { ...base.settings, ...db.settings }, shop: { ...base.shop, ...(db.shop ?? {}) }, debts: Array.isArray(db.debts) ? db.debts : [] };
 }

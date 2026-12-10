@@ -11,6 +11,7 @@ import type { AccountStore, AiJob } from "./storage.ts";
 import { INCOME_KINDS, REPEATS, WALLET_KINDS } from "../shared/types.ts";
 import { billsOfMonth, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews } from "../shared/money.ts";
 import { shopOf, shopReport, shopSummary } from "../shared/shop.ts";
+import { debtTotals, debtViews } from "../shared/debts.ts";
 
 /** Defaults — all overridable with environment variables (see README). */
 export const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
@@ -57,6 +58,10 @@ export function buildSnapshot(db: Db): string {
       .map((c) => ({ id: c.id, nome: c.name, limite_mensal: c.budget ? mt(c.budget) : null, gasto_mes: mt(mm.expenses.find((e) => e.category?.id === c.id)?.amount ?? 0) })),
     campos_de_receita: db.categories.filter((c) => c.kind === "receita").map((c) => ({ id: c.id, nome: c.name })),
     despesas_fixas: billsOfMonth(db, month, pf.today).map((b) => ({ id: b.bill.id, nome: b.bill.name, valor: mt(b.bill.amount), dia: b.bill.day, vence: b.due, estado: b.state, carteira: b.bill.walletId ? walletName.get(b.bill.walletId) : null })),
+    dividas_que_eu_tenho: debtViews(db, pf.today)
+      .slice(0, 100)
+      .map((v) => ({ id: v.debt.id, quem_me_emprestou: v.debt.name, recebi: mt(v.debt.amount), tenho_de_devolver: mt(v.owed), juros: mt(v.interest), ja_paguei: mt(v.paid), falta_pagar: mt(v.left), recebido_em: v.debt.date, prometi_pagar_ate: v.debt.dueDate ?? null, atrasada_dias: v.late ? v.daysLate : 0, paga: v.done, nota: v.debt.notes ?? null })),
+    total_que_estou_a_dever: mt(debtTotals(db, pf.today).left),
     rendimentos: incomesOfMonth(db, month, pf.today).map((i) => ({ id: i.income.id, nome: i.income.name, justificacao: i.income.notes ?? null, tipo: INCOME_KINDS[i.income.kind], valor_esperado: mt(i.income.amount), dia: i.income.day ?? null, recebido_mes: mt(i.received), estado: i.state })),
     pessoas: db.people.map((p) => {
       const t = personTotals(db, p.id);
@@ -207,6 +212,9 @@ O que fazes:
   • criar ou organizar campos de despesa, ou pôr limites mensais → propose_categories (vários de uma vez).
   • nova carteira → propose_wallet; despesa fixa mensal → propose_fixed_bill; salário, comissões ou outro rendimento regular → propose_income; nova pessoa → propose_person; lembrete → propose_reminder.
   • pagamento recebido de um empréstimo → propose_payment; despesa do negócio de empréstimos → propose_expense.
+  • Dinheiro que OUTRA pessoa emprestou ao dono ("o João emprestou-me 2000", "pedi 500 emprestado à minha tia", "estou a dever 1000 ao Zé") → propose_debt (o dinheiro ENTRA na carteira e fica a dívida). Se disser quanto vai devolver ("devolvo 2400", "com juros de 20%"), põe o total em to_return_mt.
+  • O dono pagou uma dívida dele ("paguei ao João", "devolvi 500 à tia", "já paguei o Zé") → propose_debt_payment com o id de "dividas_que_eu_tenho" (NUNCA propose_transaction). Se não disser o valor, usa "falta_pagar". Diz quanto ainda falta depois do pagamento.
+  • Perguntas sobre dívidas ("quanto devo?", "a quem devo?") respondem-se com "dividas_que_eu_tenho" e "total_que_estou_a_dever".
   • mensagens de WhatsApp → draft_whatsapp. Lembretes de cobrança são sempre educados: sem ameaças, sem humilhação, sem expor a dívida a terceiros. Se te pedirem uma mensagem ameaçadora, recusa com simpatia e oferece uma versão firme mas respeitosa.
 - Relatórios e avisos automáticos ("manda-me o relatório às 6h", "lembra-me todos os meses de pagar a renda") → propose_reminder. A pessoa recebe o aviso na hora, mesmo com a app fechada, e envia para o WhatsApp com um toque. Diz isto numa frase, sem prometer que a mensagem é enviada sozinha.
 - Rapidez: a cumprimentos, agradecimentos e perguntas simples responde logo, numa ou duas frases. Só te alongas quando pedem análise, plano ou explicação.
@@ -395,6 +403,38 @@ const TOOLS: Tool[] = [
         phone: { type: "string", description: "número de quem recebe, se houver" },
       },
       required: ["title", "date"],
+    },
+  },
+  {
+    name: "propose_debt",
+    description: "Regista logo que alguém emprestou dinheiro ao dono (Estou a dever): o valor entra na carteira escolhida e fica a dívida para pagar depois. A app mostra o botão Desfazer.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Quem emprestou (nome da pessoa)" },
+        amount_mt: { type: "number", description: "Quanto o dono recebeu, em meticais" },
+        to_return_mt: { type: "number", description: "Total a devolver em meticais (com juros), ou 0 se é o mesmo valor" },
+        date: { type: "string", description: "Data em que recebeu, AAAA-MM-DD" },
+        due_date: { type: "string", description: "Data prometida para pagar, AAAA-MM-DD, ou texto vazio" },
+        wallet_id: { type: "string", description: "id da carteira onde o dinheiro entrou" },
+        note: { type: "string", description: "Para quê, ou texto vazio" },
+      },
+      required: ["name", "amount_mt", "date", "wallet_id"],
+    },
+  },
+  {
+    name: "propose_debt_payment",
+    description: "Regista logo que o dono pagou (toda ou parte de) uma dívida dele: o valor sai da carteira escolhida. A app mostra o botão Desfazer.",
+    parameters: {
+      type: "object",
+      properties: {
+        debt_id: { type: "string", description: "id da dívida (de dividas_que_eu_tenho)" },
+        amount_mt: { type: "number", description: "Quanto pagou, em meticais" },
+        date: { type: "string", description: "Data AAAA-MM-DD" },
+        wallet_id: { type: "string", description: "id da carteira de onde saiu o dinheiro" },
+        note: { type: "string", description: "Nota curta, ou texto vazio" },
+      },
+      required: ["debt_id", "amount_mt", "date", "wallet_id"],
     },
   },
   {

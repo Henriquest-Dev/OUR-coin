@@ -113,8 +113,25 @@ const NUMERIC = new Set(["principal", "amount", "installments", "commission_perc
 const DATE_COLS = new Set(["date", "start_date", "first_due_date", "closed_at"]);
 const TIME_COLS = new Set(["created_at", "last_sent_at", "done_at"]);
 
+/** jsonb columns: written with an explicit cast / tx.json */
+export const JSON_COLS = new Set(["charges", "extra"]);
+
+/** the parts of a Db kept whole per account (account_data), not in their own tables */
+export const dataOf = (db: Db) => ({ shop: db.shop, debts: db.debts ?? [] });
+export function applyData(db: Db, data: unknown) {
+  if (!data || typeof data !== "object") return;
+  const d = data as { shop?: Partial<Db["shop"]>; debts?: Db["debts"] };
+  if (d.shop && typeof d.shop === "object") db.shop = { ...db.shop, ...d.shop };
+  if (Array.isArray(d.debts)) db.debts = d.debts;
+}
+
 export function toRow(table: TableName, obj: Row): Row {
   const out: Row = {};
+  const known = TABLES[table].cols as Record<string, string>;
+  // fields without a column of their own (added in later versions) are kept in "extra"
+  const extra: Row = {};
+  for (const [k, v] of Object.entries(obj)) if (!(k in known) && v !== undefined && v !== null && v !== "") extra[k] = v;
+  out.extra = Object.keys(extra).length ? extra : null;
   for (const [field, col] of Object.entries(TABLES[table].cols)) {
     let v = obj[field];
     if (v === undefined || v === "") v = null;
@@ -139,6 +156,15 @@ export function fromRow(table: TableName, row: Row): Row {
     out[field] = v;
   }
   if (table === "loans" && !out.charges) out.charges = [];
+  let extra = row.extra;
+  if (typeof extra === "string") {
+    try {
+      extra = JSON.parse(extra);
+    } catch {
+      extra = null;
+    }
+  }
+  if (extra && typeof extra === "object" && !Array.isArray(extra)) for (const [k, v] of Object.entries(extra as Row)) if (!(k in out) && k !== "__proto__") out[k] = v;
   return out;
 }
 
@@ -177,6 +203,8 @@ export async function pgStorage(url: string): Promise<Storage> {
           ...ORDER.map((t) => sql.unsafe(`select * from ${t} where account_id = $1 order by created_at, id`, [acc])),
         ]);
         if (settings[0]) db.settings = { ...db.settings, ...settings[0].data };
+        const [data] = await sql<{ data: unknown }[]>`select data from account_data where account_id = ${acc}`;
+        applyData(db, data?.data);
         snapshot = {} as Record<TableName, Map<string, string>>;
         ORDER.forEach((t, i) => {
           const objs = (lists[i] as Row[]).map((r) => fromRow(t, r));
@@ -194,6 +222,7 @@ export async function pgStorage(url: string): Promise<Storage> {
             const bumped = await tx`update account_meta set version = version + 1 where account_id = ${acc} and version = ${etag ?? "0"} returning version`;
             if (bumped.length === 0) throw new Conflict();
             await tx`insert into account_settings (account_id, data) values (${acc}, ${tx.json(db.settings as never)}) on conflict (account_id) do update set data = excluded.data`;
+            await tx`insert into account_data (account_id, data) values (${acc}, ${tx.json(dataOf(db) as never)}) on conflict (account_id) do update set data = excluded.data`;
 
             const next = {} as Record<TableName, Map<string, Row>>;
             for (const t of ORDER) next[t] = new Map(((db as unknown as Record<string, Row[]>)[TABLES[t].key] ?? []).map((o) => [String(o.id), toRow(t, o)]));
@@ -207,12 +236,12 @@ export async function pgStorage(url: string): Promise<Storage> {
             for (const t of ORDER) {
               const changed = [...next[t].values()].filter((r) => before?.[t]?.get(String(r.id)) !== stable(r));
               if (!changed.length) continue;
-              const cols = Object.values(TABLES[t].cols);
+              const cols = [...Object.values(TABLES[t].cols), "extra"];
               const update = cols.filter((c) => c !== "id").map((c) => `${c} = excluded.${c}`).join(", ");
-              const ph = cols.map((c, i) => (c === "charges" ? `$${i + 2}::jsonb` : `$${i + 2}`)).join(", ");
+              const ph = cols.map((c, i) => (JSON_COLS.has(c) ? `$${i + 2}::jsonb` : `$${i + 2}`)).join(", ");
               const q = `insert into ${t} (account_id, ${cols.join(", ")}) values ($1, ${ph}) on conflict (id) do update set ${update} where ${t}.account_id = excluded.account_id`;
               for (const r of changed) {
-                const values = cols.map((c) => (c === "charges" ? tx.json(r[c] as never) : r[c]));
+                const values = cols.map((c) => (JSON_COLS.has(c) ? (r[c] == null ? null : tx.json(r[c] as never)) : r[c]));
                 await tx.unsafe(q, [acc, ...values] as never[]);
               }
             }

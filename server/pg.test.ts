@@ -16,7 +16,7 @@ describe.skipIf(!url)("postgres storage", () => {
   it("accounts, isolation, full flow, concurrency, import, legacy claim", async () => {
     const admin = postgres(url!, { max: 1, onnotice: () => {} });
     await admin.unsafe(
-      "drop table if exists transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, accounts cascade",
+      "drop table if exists account_data, transactions, incomes, bills, people, categories, wallets, chats, reminders, ai_jobs, cash_entries, expenses, payments, loans, clients, collectors, settings, ourcoin_meta, account_settings, account_meta, accounts cascade",
     );
     // a database left by the single-owner version, with one client and its settings
     await admin.unsafe(`
@@ -78,6 +78,19 @@ describe.skipIf(!url)("postgres storage", () => {
     expect(dba.db.payments).toHaveLength(0);
     expect((await call("/db", undefined, tb)).data.db.settings.businessName).toBe("Bia Crédito");
 
+    // fields added after the table columns (fee, links, justification), the shop and the debts survive a save
+    const wl = await call("/mutate", { op: "wallet.upsert", data: { name: "M-Pesa", kind: "mpesa", initialBalance: 100000 } }, ta);
+    await call("/mutate", { op: "txn.upsert", data: { kind: "despesa", amount: 10000, fee: 500, walletId: wl.data.id, date: "2026-12-01", note: "renda" } }, ta);
+    const dbt = await call("/mutate", { op: "debt.create", data: { name: "Tio Zé", amount: 50000, toReturn: 60000, date: "2026-12-02", walletId: wl.data.id } }, ta);
+    expect(dbt.status).toBe(200);
+    expect((await call("/mutate", { op: "debt.pay", data: { debtId: dbt.data.id, amount: 20000, date: "2026-12-05", walletId: wl.data.id } }, ta)).status).toBe(200);
+    await call("/mutate", { op: "shop.customer.upsert", data: { name: "Dona Rosa" } }, ta);
+    const back = (await call("/db", undefined, ta)).data.db;
+    expect(back.txns.find((t: { note?: string }) => t.note === "renda")).toMatchObject({ fee: 500, amount: 10000 });
+    expect(back.debts).toMatchObject([{ name: "Tio Zé", amount: 50000, toReturn: 60000, payments: [{ amount: 20000 }] }]);
+    expect(back.txns.filter((t: { debtId?: string }) => t.debtId === dbt.data.id).map((t: { kind: string }) => t.kind).sort()).toEqual(["despesa", "receita"]);
+    expect(back.shop.customers.map((x: { name: string }) => x.name)).toEqual(["Dona Rosa"]);
+    expect((await call("/db", undefined, tb)).data.db.debts).toEqual([]);
     // ai jobs are per account
     await store.forAccount(accA).setJob({ id: "job-1", status: "pronto", createdAt: new Date().toISOString(), result: { content: [] } });
     expect((await store.forAccount(accA).getJob("job-1"))?.result).toEqual({ content: [] });

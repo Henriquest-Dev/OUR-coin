@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { motion } from "motion/react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ArrowLeft, Bell, BookOpen, Check, FileText, HandCoins, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, XCircle } from "../components/fa.tsx";
 import { annualRate, isOpen, type InstallmentState, type LoanStatus } from "../../shared/finance.ts";
@@ -11,12 +12,17 @@ import { DocButton } from "../components/whatsapp.tsx";
 import { statementDoc } from "../lib/docs.ts";
 import { Avatar, Button, Empty, LinkButton, Money, ProgressBar, SectionTitle, StateIcon, StatusChip } from "../components/ui.tsx";
 import { ask } from "../components/Confirm.tsx";
+import { DebtsPanel } from "./Debts.tsx";
+import { debtTotals } from "../../shared/debts.ts";
 
 type Filter = "abertos" | "atrasado" | "quitado" | "fechados" | "todos";
 
 export function Loans() {
-  const { pf, k } = useData();
+  const { db, pf, k } = useData();
   const quick = useQuick();
+  const [params0, setParams] = useSearchParams();
+  const side = params0.get("ver") === "devo" ? "devo" : "emprestei";
+  const owe = debtTotals(db, pf.today);
   const nav = useNavigate();
   const [params] = useSearchParams();
   const clientId = params.get("cliente");
@@ -39,6 +45,35 @@ export function Loans() {
   );
   const total = list.reduce((s, l) => s + l.balance, 0);
 
+  /** Emprestei (money I lent) | Estou a dever (money people lent me) */
+  const sideSwitch = !clientId && (
+    <div role="tablist" aria-label="Empréstimos" className="grid grid-cols-2 rounded-full bg-[#ebe9e2] p-1 text-sm font-semibold">
+      {(
+        [
+          ["emprestei", "Emprestei", k.receivable],
+          ["devo", "Estou a dever", owe.left],
+        ] as const
+      ).map(([key, label, amount]) => (
+        <button key={key} type="button" role="tab" aria-selected={side === key} onClick={() => setParams(key === "devo" ? { ver: "devo" } : {}, { replace: true })} className="relative rounded-full px-3 py-2">
+          {side === key && <motion.span layoutId="loan-side" className="absolute inset-0 rounded-full bg-forest shadow-sm" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}
+          <span className={`relative block leading-tight transition-colors ${side === key ? "text-white" : "text-muted"}`}>
+            {label}
+            {amount > 0 && <span className={`block text-xs ${side === key ? "text-lime" : ""}`}>{formatMT(amount, { compact: true })}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+
+  if (side === "devo" && !clientId)
+    return (
+      <div className="space-y-5">
+        <h1 className="text-3xl font-bold">Empréstimos</h1>
+        {sideSwitch}
+        <DebtsPanel />
+      </div>
+    );
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -57,6 +92,7 @@ export function Loans() {
           </Button>
         </div>
       </div>
+      {sideSwitch}
       {!clientId && pf.loans.some(isOpen) && (
         <section className="grid grid-cols-2 gap-2">
           <div className="rounded-[22px] bg-leaf-soft p-3">

@@ -3,7 +3,7 @@ import { emptyDb } from "../shared/types.ts";
 import type { Account, AccountStore, AiJob, Storage } from "./storage.ts";
 import { normEmail, randomSecret } from "./storage.ts";
 import { SCHEMA } from "./schema.ts";
-import { ORDER, TABLES, fromRow, stable, toRow, type TableName } from "./pgStorage.ts";
+import { ORDER, TABLES, applyData, dataOf, fromRow, stable, toRow, type TableName } from "./pgStorage.ts";
 
 /*
  * Same tables as pgStorage, reached over HTTPS instead of a PostgreSQL connection: every call
@@ -75,13 +75,15 @@ export function restStorage(exec: Exec): Storage {
     let snapshot: Record<TableName, Map<string, string>> | null = null;
     return {
       async readDb() {
-        const [meta, settings, ...lists] = await exec([
+        const [meta, settings, data, ...lists] = await exec([
           { q: `select version::text as version from account_meta where account_id = ${ACC}`, p: [acc] },
           { q: `select data from account_settings where account_id = ${ACC}`, p: [acc] },
+          { q: `select data from account_data where account_id = ${ACC}`, p: [acc] },
           ...ORDER.map((t) => ({ q: `select * from ${t} where account_id = ${ACC} order by created_at, id`, p: [acc] })),
         ]);
         const db = emptyDb();
         if (settings[0]) db.settings = { ...db.settings, ...(settings[0].data as Db["settings"]) };
+        applyData(db, data[0]?.data);
         snapshot = {} as Record<TableName, Map<string, string>>;
         ORDER.forEach((t, i) => {
           const objs = lists[i].map((r) => fromRow(t, r));
@@ -103,6 +105,10 @@ export function restStorage(exec: Exec): Storage {
             q: `insert into account_settings (account_id, data) values (${ACC}, $1->1) on conflict (account_id) do update set data = excluded.data returning 1`,
             p: [acc, db.settings],
           },
+          {
+            q: `insert into account_data (account_id, data) values (${ACC}, $1->1) on conflict (account_id) do update set data = excluded.data returning 1`,
+            p: [acc, dataOf(db)],
+          },
         ];
         for (const t of [...ORDER].reverse()) {
           const gone = [...(before?.[t]?.keys() ?? [])].filter((id) => !next[t].has(id));
@@ -112,7 +118,7 @@ export function restStorage(exec: Exec): Storage {
         for (const t of ORDER) {
           const changed = [...next[t].values()].filter((r) => before?.[t]?.get(String(r.id)) !== stable(r)).map((r) => ({ ...r, account_id: acc }));
           if (!changed.length) continue;
-          const cols = ["account_id", ...Object.values(TABLES[t].cols)];
+          const cols = ["account_id", ...Object.values(TABLES[t].cols), "extra"];
           const update = cols.filter((c) => c !== "id" && c !== "account_id").map((c) => `${c} = excluded.${c}`).join(", ");
           stmts.push({
             q: `insert into ${t} (${cols.join(", ")}) select ${cols.join(", ")} from jsonb_populate_recordset(null::${t}, $1->0)

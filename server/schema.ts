@@ -269,6 +269,29 @@ create index if not exists expenses_account_idx     on expenses (account_id, dat
 create index if not exists cash_entries_account_idx on cash_entries (account_id);
 create index if not exists ai_jobs_account_idx      on ai_jobs (account_id);
 
+-- ───────────── Campos novos ─────────────
+-- Campos acrescentados depois das colunas acima (taxa, acerto, ligação a empréstimos e dívidas,
+-- justificação…) ficam em "extra", para nunca se perderem ao gravar.
+alter table collectors   add column if not exists extra jsonb;
+alter table clients      add column if not exists extra jsonb;
+alter table loans        add column if not exists extra jsonb;
+alter table payments     add column if not exists extra jsonb;
+alter table expenses     add column if not exists extra jsonb;
+alter table cash_entries add column if not exists extra jsonb;
+alter table reminders    add column if not exists extra jsonb;
+alter table wallets      add column if not exists extra jsonb;
+alter table categories   add column if not exists extra jsonb;
+alter table people       add column if not exists extra jsonb;
+alter table bills        add column if not exists extra jsonb;
+alter table incomes      add column if not exists extra jsonb;
+alter table transactions add column if not exists extra jsonb;
+
+-- partes guardadas inteiras por conta: o Negócio (loja) e o que eu devo (dívidas)
+create table if not exists account_data (
+  account_id text primary key references accounts(id) on delete cascade,
+  data       jsonb not null default '{}'
+);
+
 -- ───────────── Segurança (Supabase) ─────────────
 -- A chave pública do Supabase dá acesso às tabelas pela API REST. RLS ativa e sem políticas
 -- bloqueia essa API por completo; o servidor da app liga-se como dono das tabelas e não é afetado.
@@ -293,4 +316,5 @@ alter table people           enable row level security;
 alter table bills            enable row level security;
 alter table incomes          enable row level security;
 alter table transactions     enable row level security;
+alter table account_data     enable row level security;
 `;

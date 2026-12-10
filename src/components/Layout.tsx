@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { History } from "./fa.tsx";
+import { Handshake, History } from "./fa.tsx";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Banknote, Bell, Briefcase, CalendarClock, Contact, Home, LogOut, Menu, MessageCircle, Plus, Receipt, Settings, ShoppingCart, Package, Store, UserPlus, Users, Wallet, HandCoins, WifiOff, Zap } from "./fa.tsx";
 import { dueReminders, reminderRecipient } from "../../shared/reminders.ts";
 import { enablePush, notify, pushActive, setBadge } from "../lib/pwa.ts";
@@ -94,6 +94,7 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
   const { panel } = usePanel();
   const { db } = useData();
   const hasLoans = db.loans.length > 0;
+  const owes = (db.debts ?? []).some((d) => d.payments.reduce((a, p) => a + p.amount, 0) < Math.max(d.toReturn ?? d.amount, d.amount));
   const all: { title: string; items: { label: string; sub: string; icon: ReactNode; run: () => void; lime?: boolean }[] }[] = [
     {
       title: "O meu dinheiro",
@@ -103,6 +104,8 @@ function ActionMenu({ onClose }: { onClose: () => void }) {
         { label: "Passei entre carteiras", sub: "Ex.: do banco para o M-Pesa", icon: <ArrowLeftRight />, run: () => quick.open("txn", { txnPreset: { kind: "transferencia" } }) },
         { label: "Emprestei dinheiro", sub: "Sai de uma carteira, com prazos", icon: <Banknote />, run: () => nav("/emprestimos/novo") },
         ...(hasLoans ? [{ label: "Recebi pagamento de empréstimo", sub: "Entra numa carteira, com recibo", icon: <HandCoins />, run: () => quick.open("payment") }] : []),
+        { label: "Alguém me emprestou", sub: "Entra numa carteira; fico a dever", icon: <Handshake />, run: () => quick.open("debt") },
+        ...(owes ? [{ label: "Paguei uma dívida", sub: "Sai de uma carteira, num toque", icon: <Handshake />, run: () => quick.open("debtPay") }] : []),
         { label: "Despesa fixa", sub: "Renda, luz, escola…", icon: <CalendarClock />, run: () => quick.open("bill") },
         { label: "Lembrete", sub: "Conta a pagar, cobrança, mensagem", icon: <Bell />, run: () => quick.open("reminder") },
         { label: "Mensagem WhatsApp", sub: "Para qualquer número", icon: <MessageCircle />, run: () => quick.open("whatsapp") },
