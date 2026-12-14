@@ -16,6 +16,7 @@ import { receiptDoc } from "../lib/docs.ts";
 import { CloseDaySheet, ProductSheet, SaleSheet, ShopCustomerSheet, ShopMoveSheet, ShopPaySheet, ShopTaskSheet, StockSheet } from "./shopForms.tsx";
 import type { Product, ShopCustomer, ShopMove, ShopTask } from "../../shared/types.ts";
 import { DebtPaySheet, DebtSheet } from "./debtForms.tsx";
+import { HistorySheet, type HistorySubject } from "./historySheet.tsx";
 import { BillSheet, CategorySheet, IncomeSheet, PersonSheet, SettleSheet, TxnSheet, WalletSheet, type TxnPreset } from "./money.tsx";
 
 /* ───────── shared bits ───────── */
@@ -386,8 +387,11 @@ export function CollectorSheet({ open, onClose, collector }: { open: boolean; on
 type QuickKind =
   | "payment" | "client" | "expense" | "cash" | "reminder" | "whatsapp" | "txn" | "wallet" | "category" | "bill" | "income" | "person" | "settle"
   | "sale" | "shopCustomer" | "shopPay" | "shopMove" | "product" | "stock" | "shopTask" | "closeDay"
-  | "debt" | "debtPay";
+  | "debt" | "debtPay" | "history";
 interface QuickOpts {
+  history?: HistorySubject;
+  /** sheet to reopen when this one closes (e.g. back to an item's history after editing a movement) */
+  back?: { kind: QuickKind } & Omit<QuickOpts, "back">;
   loanId?: string;
   debtId?: string;
   amount?: number;
@@ -423,12 +427,14 @@ export const useQuick = () => useContext(Quick)!;
 export function QuickActionsProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<({ kind: QuickKind; n: number } & QuickOpts) | null>(null);
   const value = useMemo<QuickCtx>(() => ({ open: (kind, opts) => setState({ kind, ...opts, n: Date.now() }) }), []);
-  const close = () => setState(null);
+  const close = () => setState((s) => (s?.back ? { ...s.back, n: Date.now() } : null));
+  const openRaw = (kind: string, opts: Record<string, unknown>) => setState({ kind: kind as QuickKind, ...(opts as QuickOpts), n: Date.now() });
   return (
     <Quick.Provider value={value}>
       {children}
       {state?.kind === "payment" && <PaymentSheet key={state.n} open onClose={close} loanId={state.loanId} presetAmount={state.amount} />}
       {state?.kind === "client" && <ClientSheet key={state.n} open onClose={close} />}
+      {state?.kind === "history" && state.history && <HistorySheet key={state.n} subject={state.history} onClose={close} open={openRaw} />}
       {state?.kind === "debt" && <DebtSheet key={state.n} open onClose={close} />}
       {state?.kind === "debtPay" && <DebtPaySheet key={state.n} open onClose={close} debtId={state.debtId} />}
       {state?.kind === "expense" && <ExpenseSheet key={state.n} open onClose={close} />}

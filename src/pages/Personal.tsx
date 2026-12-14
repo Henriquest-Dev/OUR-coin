@@ -30,7 +30,6 @@ import { debtTotals } from "../../shared/debts.ts";
 import { useQuick } from "../components/forms.tsx";
 import { FirstWallets, StepsCard } from "../components/FirstSteps.tsx";
 import { QuickBox } from "../components/QuickBox.tsx";
-import { ReconcileSheet } from "../components/Reconcile.tsx";
 import { TxnList, TxnRow, WalletDot } from "../components/money.tsx";
 import { CatIcon } from "../components/icons.tsx";
 import { PanelSwitch } from "../components/Layout.tsx";
@@ -106,7 +105,7 @@ function BillRow({ b }: { b: BillView }) {
   const cat = db.categories.find((c) => c.id === b.bill.categoryId);
   return (
     <li className="flex items-center gap-3 px-4 py-3">
-      <button type="button" onClick={() => quick.open("bill", { bill: b.bill })} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+      <button type="button" onClick={() => quick.open("history", { history: { type: "bill", id: b.bill.id } })} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">{cat ? <CatIcon category={cat} /> : <Receipt className="size-5" />}</span>
         <span className="min-w-0">
           <span className="block truncate font-semibold">{b.bill.name}</span>
@@ -235,17 +234,22 @@ export function PersonalHome() {
             {views.length > 0 ? (
               <div className="relative -mx-5 mt-4 flex gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
                 {views.map((v) => (
-                  <Link
+                  <button
                     key={v.wallet.id}
-                    to={`/carteiras?w=${v.wallet.id}`}
-                    className="flex min-w-36 shrink-0 items-center gap-2.5 rounded-[20px] bg-white/10 p-3 transition hover:bg-white/15"
+                    type="button"
+                    onClick={() =>
+                      quick.open("history", {
+                        history: { type: "wallet", id: v.wallet.id },
+                      })
+                    }
+                    className="flex min-w-36 shrink-0 items-center gap-2.5 rounded-[20px] bg-white/10 p-3 text-left transition hover:bg-white/15"
                   >
                     <WalletDot wallet={v.wallet} size={34} />
                     <span className="min-w-0">
                       <span className="block truncate text-xs text-white/70">{v.wallet.name}</span>
                       <span className={`block font-bold tabular-nums ${v.balance < 0 ? "text-coral" : ""}`}>{hidden ? "•••" : formatMT(v.balance, { compact: true })}</span>
                     </span>
-                  </Link>
+                  </button>
                 ))}
                 <button
                   type="button"
@@ -310,7 +314,12 @@ export function PersonalHome() {
                 <p className={`font-bold tabular-nums ${mm.net < 0 ? "text-coral-dark" : ""}`}>{formatMT(mm.net, { compact: true })}</p>
               </div>
             </div>
-            {mm.adjust !== 0 && <p className="mt-2 text-center text-xs text-muted">A sobra inclui acertos de saldo de {mm.adjust > 0 ? "+" : "−"}{formatMT(Math.abs(mm.adjust))}.</p>}
+            {mm.adjust !== 0 && (
+              <p className="mt-2 text-center text-xs text-muted">
+                A sobra inclui acertos de saldo de {mm.adjust > 0 ? "+" : "−"}
+                {formatMT(Math.abs(mm.adjust))}.
+              </p>
+            )}
             <div className="mt-4">
               <div className="mb-2 flex items-baseline justify-between text-sm">
                 <span className="font-semibold text-muted">Gastos dos últimos 14 dias</span>
@@ -336,16 +345,28 @@ export function PersonalHome() {
                   .slice(0, 4)
                   .map((e) => (
                     <li key={e.category?.id ?? "sem"}>
-                      <div className="mb-1 flex justify-between text-sm">
-                        <span className="flex items-center gap-1.5 font-semibold">
-                          <CatIcon category={e.category} className="size-4 text-forest" /> {e.category?.name ?? "Sem categoria"}
-                        </span>
-                        <span className="tabular-nums text-muted">
-                          {formatMT(e.amount)}
-                          {e.budget ? ` de ${formatMT(e.budget)}` : ""}
-                        </span>
-                      </div>
-                      {e.budget ? <ProgressBar value={Math.min(1, e.used ?? 0)} tone={(e.used ?? 0) >= 1 ? "coral" : (e.used ?? 0) >= 0.8 ? "sun" : "leaf"} /> : null}
+                      <button
+                        type="button"
+                        disabled={!e.category}
+                        onClick={() =>
+                          e.category &&
+                          quick.open("history", {
+                            history: { type: "category", id: e.category.id },
+                          })
+                        }
+                        className="block w-full text-left"
+                      >
+                        <div className="mb-1 flex justify-between text-sm">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            <CatIcon category={e.category} className="size-4 text-forest" /> {e.category?.name ?? "Sem categoria"}
+                          </span>
+                          <span className="tabular-nums text-muted">
+                            {formatMT(e.amount)}
+                            {e.budget ? ` de ${formatMT(e.budget)}` : ""}
+                          </span>
+                        </div>
+                        {e.budget ? <ProgressBar value={Math.min(1, e.used ?? 0)} tone={(e.used ?? 0) >= 1 ? "coral" : (e.used ?? 0) >= 0.8 ? "sun" : "leaf"} /> : null}
+                      </button>
                     </li>
                   ))}
               </ul>
@@ -437,15 +458,25 @@ export function PersonalHome() {
               <ul className="-mt-2 divide-y divide-line">
                 {incomes.slice(0, 4).map((i) => (
                   <li key={i.income.id} className="flex items-center gap-3 px-4 py-3">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-leaf-soft text-leaf-dark">
-                      <Briefcase className="size-5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{i.income.name}</span>
-                      <span className="block text-xs text-muted">
-                        {i.income.kind === "comissao" ? `${formatMT(i.received)} este mês` : i.due ? `Entra ${relativeDay(i.due)}` : INCOME_KINDS[i.income.kind]}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        quick.open("history", {
+                          history: { type: "income", id: i.income.id },
+                        })
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      <span className="grid size-11 shrink-0 place-items-center rounded-full bg-leaf-soft text-leaf-dark">
+                        <Briefcase className="size-5" />
                       </span>
-                    </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">{i.income.name}</span>
+                        <span className="block text-xs text-muted">
+                          {i.income.kind === "comissao" ? `${formatMT(i.received)} este mês` : i.due ? `Entra ${relativeDay(i.due)}` : INCOME_KINDS[i.income.kind]}
+                        </span>
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => quick.open("settle", { income: i.income })}
@@ -513,22 +544,21 @@ export function PersonalHome() {
 export function WalletsPage() {
   const { db, pf } = useData();
   const quick = useQuick();
-  const [params, setParams] = useState(() => new URLSearchParams(window.location.search));
   const [month, setMonth] = useState(monthOf(pf.today));
   const [kind, setKind] = useState<"todos" | "despesa" | "receita" | "transferencia">("todos");
-  const filter = params.get("w") ?? "";
   const views = walletViews(db, month);
   const live = views.filter((v) => !v.wallet.archived);
-  const pick = (id: string) => {
-    const p = new URLSearchParams(params);
-    if (!id || id === filter) p.delete("w");
-    else p.set("w", id);
-    window.history.replaceState(null, "", `${window.location.pathname}${p.size ? `?${p}` : ""}`);
-    setParams(p);
-  };
-  const txns = db.txns.filter((t) => monthOf(t.date) === month && (!filter || t.walletId === filter || t.toWalletId === filter) && (kind === "todos" || t.kind === kind));
-  const sel = views.find((v) => v.wallet.id === filter);
-  const [check, setCheck] = useState(false);
+  const pick = (id: string) => quick.open("history", { history: { type: "wallet", id } });
+  // links like /carteiras?w=<id> open that wallet's history
+  useEffect(() => {
+    const w = new URLSearchParams(window.location.search).get("w");
+    if (w) {
+      window.history.replaceState(null, "", window.location.pathname);
+      pick(w);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const txns = db.txns.filter((t) => monthOf(t.date) === month && (kind === "todos" || t.kind === kind));
 
   return (
     <div className="space-y-6">
@@ -547,7 +577,6 @@ export function WalletsPage() {
               quick.open("txn", {
                 txnPreset: {
                   kind: "transferencia",
-                  walletId: filter || undefined,
                 },
               })
             }
@@ -569,22 +598,17 @@ export function WalletsPage() {
       ) : (
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {live.map((v) => (
-            <motion.button
-              layout
-              key={v.wallet.id}
-              type="button"
-              onClick={() => pick(v.wallet.id)}
-              aria-pressed={filter === v.wallet.id}
-              className={`relative rounded-[24px] p-4 text-left transition ${filter === v.wallet.id ? "bg-forest text-white" : "card"}`}
-            >
+            <motion.button layout key={v.wallet.id} type="button" onClick={() => pick(v.wallet.id)} className={`relative rounded-[24px] p-4 text-left transition card`}>
               <div className="flex items-center gap-2 pr-9">
                 <WalletDot wallet={v.wallet} size={30} />
-                <span className={`truncate text-sm font-semibold ${filter === v.wallet.id ? "text-white/80" : "text-muted"}`}>{v.wallet.name}</span>
+                <span className={`truncate text-sm font-semibold text-muted`}>{v.wallet.name}</span>
               </div>
               <p className={`mt-3 text-xl font-bold tabular-nums ${v.balance < 0 ? "text-coral" : ""}`}>{formatMT(v.balance)}</p>
-              <p className={`text-xs ${filter === v.wallet.id ? "text-white/65" : "text-muted"}`}>
+              <p className={`text-xs text-muted`}>
                 {v.inMonth || v.outMonth
-                  ? [v.inMonth ? `entrou ${formatMT(v.inMonth, { compact: true })}` : "", v.outMonth ? `saiu ${formatMT(v.outMonth, { compact: true })}` : ""].filter(Boolean).join(" · ")
+                  ? [v.inMonth ? `entrou ${formatMT(v.inMonth, { compact: true })}` : "", v.outMonth ? `saiu ${formatMT(v.outMonth, { compact: true })}` : ""]
+                      .filter(Boolean)
+                      .join(" · ")
                   : "nada este mês"}
               </p>
               <span
@@ -601,7 +625,7 @@ export function WalletsPage() {
                     quick.open("wallet", { wallet: v.wallet });
                   }
                 }}
-                className={`absolute top-3 right-3 grid size-8 place-items-center rounded-full ${filter === v.wallet.id ? "bg-white/10" : "bg-[#f0eee8] text-muted"}`}
+                className={`absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-[#f0eee8] text-muted`}
               >
                 <Pencil className="size-3.5" />
               </span>
@@ -612,14 +636,14 @@ export function WalletsPage() {
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <SectionTitle>{sel ? `Movimentos · ${sel.wallet.name}` : "Movimentos"}</SectionTitle>
+          <SectionTitle>Movimentos</SectionTitle>
           <div className="flex gap-2">
             <Button
               small
               tone="white"
               onClick={() =>
                 quick.open("txn", {
-                  txnPreset: { kind: "receita", walletId: filter || undefined },
+                  txnPreset: { kind: "receita" },
                 })
               }
             >
@@ -629,7 +653,7 @@ export function WalletsPage() {
               small
               onClick={() =>
                 quick.open("txn", {
-                  txnPreset: { kind: "despesa", walletId: filter || undefined },
+                  txnPreset: { kind: "despesa" },
                 })
               }
             >
@@ -652,18 +676,8 @@ export function WalletsPage() {
             </button>
           ))}
         </div>
-        {sel && (
-          <button type="button" onClick={() => setCheck(true)} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#fff4d6] text-[#6b4e00]">?</span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">O saldo não bate com o {sel.wallet.name}?</span>
-              <span className="block text-sm text-muted">Diz quanto vês lá e eu procuro a diferença</span>
-            </span>
-          </button>
-        )}
-        <TxnList txns={txns} walletId={sel?.wallet.id} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">Sem movimentos neste mês.</p>} />
+        <TxnList txns={txns} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">Sem movimentos neste mês.</p>} />
       </section>
-      {sel && check && <ReconcileSheet open onClose={() => setCheck(false)} wallet={sel.wallet} />}
     </div>
   );
 }
@@ -734,7 +748,16 @@ export function ExpensesPage() {
               {mm.expenses.length === 0 && <li className="p-5 text-muted">Nada registado.</li>}
               {mm.expenses.map((e) => (
                 <li key={e.category?.id ?? "sem"} className="px-4 py-3">
-                  <button type="button" className="w-full text-left" onClick={() => e.category && e.category.id !== "__taxas" && quick.open("category", { category: e.category })}>
+                  <button
+                    type="button"
+                    className="w-full text-left"
+                    onClick={() =>
+                      e.category &&
+                      quick.open("history", {
+                        history: { type: "category", id: e.category.id },
+                      })
+                    }
+                  >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2 font-semibold">
                         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
@@ -798,7 +821,15 @@ export function ExpensesPage() {
               <ul className="card divide-y divide-line overflow-hidden">
                 {inactive.map((b) => (
                   <li key={b.id}>
-                    <button type="button" onClick={() => quick.open("bill", { bill: b })} className="flex w-full items-center justify-between px-4 py-3 text-left text-muted">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        quick.open("history", {
+                          history: { type: "bill", id: b.id },
+                        })
+                      }
+                      className="flex w-full items-center justify-between px-4 py-3 text-left text-muted"
+                    >
                       {b.name} <span>{formatMT(b.amount)}</span>
                     </button>
                   </li>
@@ -833,7 +864,15 @@ export function ExpensesPage() {
                     const spent = mm.expenses.find((e) => e.category?.id === c.id)?.amount ?? 0;
                     return (
                       <li key={c.id}>
-                        <button type="button" onClick={() => quick.open("category", { category: c })} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            quick.open("history", {
+                              history: { type: "category", id: c.id },
+                            })
+                          }
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg"
+                        >
                           <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
                             <CatIcon category={c} />
                           </span>
@@ -845,7 +884,7 @@ export function ExpensesPage() {
                               </span>
                             )}
                           </span>
-                          <Pencil className="size-4 text-muted" />
+                          <ChevronRight className="size-4 text-muted" />
                         </button>
                       </li>
                     );
@@ -898,10 +937,19 @@ export function IncomePage() {
             return (
               <div key={inc.id} className={`card p-5 ${inc.active ? "" : "opacity-60"}`}>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      quick.open("history", {
+                        history: { type: "income", id: inc.id },
+                      })
+                    }
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <p className="text-xs font-semibold tracking-wide text-muted uppercase">{INCOME_KINDS[inc.kind]}</p>
                     <p className="truncate text-lg font-bold">{inc.name}</p>
-                  </div>
+                    <p className="text-xs font-semibold text-muted underline">Ver histórico</p>
+                  </button>
                   <button
                     type="button"
                     aria-label={`Editar ${inc.name}`}
@@ -943,7 +991,11 @@ export function IncomePage() {
         <div className="mb-3">
           <MonthPicker month={shown} setMonth={setShown} max={month} />
         </div>
-        <TxnList txns={received} onPick={(t) => quick.open("txn", { txn: t })} empty={<p className="card p-6 text-center text-muted">{shown === month ? "Ainda sem receitas este mês." : "Sem receitas neste mês."}</p>} />
+        <TxnList
+          txns={received}
+          onPick={(t) => quick.open("txn", { txn: t })}
+          empty={<p className="card p-6 text-center text-muted">{shown === month ? "Ainda sem receitas este mês." : "Sem receitas neste mês."}</p>}
+        />
       </section>
     </div>
   );
@@ -1018,7 +1070,15 @@ export function PersonDetail() {
   const txns = db.txns.filter((x) => x.personId === p.id);
   const bills = db.bills.filter((b) => b.personId === p.id);
   const remove = async () => {
-    if (!(await ask({ title: `Apagar ${p.name}?`, text: "Os movimentos ficam registados, sem o nome.", danger: true, ok: "Apagar" }))) return;
+    if (
+      !(await ask({
+        title: `Apagar ${p.name}?`,
+        text: "Os movimentos ficam registados, sem o nome.",
+        danger: true,
+        ok: "Apagar",
+      }))
+    )
+      return;
     await mutate("person.delete", { id: p.id }, "Pessoa apagada").catch(() => {});
     nav("/pessoas");
   };
@@ -1094,7 +1154,15 @@ export function PersonDetail() {
           <ul className="card divide-y divide-line overflow-hidden">
             {bills.map((b) => (
               <li key={b.id}>
-                <button type="button" onClick={() => quick.open("bill", { bill: b })} className="flex w-full items-center justify-between px-4 py-3 text-left">
+                <button
+                  type="button"
+                  onClick={() =>
+                    quick.open("history", {
+                      history: { type: "bill", id: b.id },
+                    })
+                  }
+                  className="flex w-full items-center justify-between px-4 py-3 text-left"
+                >
                   <span className="flex items-center gap-2 font-semibold">
                     <CalendarClock className="size-4 text-muted" /> {b.name} · dia {b.day}
                   </span>
