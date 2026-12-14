@@ -14,6 +14,9 @@ import { Avatar, Button, Empty, ProgressBar, Sheet } from "./ui.tsx";
 import { ArrowDownLeft, ArrowUpRight, Briefcase, HandCoins, Pencil, Receipt } from "./fa.tsx";
 import { ReconcileSheet } from "./Reconcile.tsx";
 
+/** Category id that stands for "spending with no category". */
+export const NO_CATEGORY = "__none";
+
 export type HistorySubject =
   | { type: "wallet"; id: string }
   | { type: "category"; id: string }
@@ -49,6 +52,19 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
           match: (t: Txn) => t.walletId === w.id || t.toWalletId === w.id,
         }
       );
+    }
+    if (s.type === "category" && s.id === NO_CATEGORY) {
+      const known = new Set(db.categories.map((c) => c.id));
+      return {
+        title: "Sem categoria",
+        icon: (
+          <Round>
+            <CatIcon category={null} />
+          </Round>
+        ),
+        sub: "Despesas registadas sem categoria. Toca numa para lhe dar uma.",
+        match: (t: Txn) => t.kind === "despesa" && !t.adjust && !(t.categoryId && known.has(t.categoryId)),
+      };
     }
     if (s.type === "category") {
       const c = s.id === FEES_CATEGORY.id ? FEES_CATEGORY : db.categories.find((x) => x.id === s.id);
@@ -131,6 +147,10 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
       } else if (subject.type === "wallet" && t.kind === "transferencia") {
         if (t.toWalletId === subject.id) i = t.amount;
         else o = t.amount + feeOf(t);
+      } else if (subject.type === "category") {
+        // like the Despesas page: a category counts the amount; its fees are counted under Taxas
+        if (t.kind === "receita") i = t.amount;
+        else if (t.kind === "despesa") o = t.amount;
       } else if (t.kind === "receita") {
         i = t.amount;
         o = feeOf(t);
@@ -324,7 +344,11 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
               <p className="font-bold tabular-nums">{txns.length}</p>
             </div>
           </section>
-          {!fees && totals.fee > 0 && <p className="-mt-3 text-xs text-muted">Inclui {formatMT(totals.fee)} de taxas.</p>}
+          {!fees && totals.fee > 0 && (
+            <p className="-mt-3 text-xs text-muted">
+              {subject.type === "category" ? `Houve mais ${formatMT(totals.fee)} de taxas, que contam em Taxas.` : `Inclui ${formatMT(totals.fee)} de taxas.`}
+            </p>
+          )}
 
           {totals.months.length > 1 && (
             <section>

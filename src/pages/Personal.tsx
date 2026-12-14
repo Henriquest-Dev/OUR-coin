@@ -28,6 +28,7 @@ import { billsOfMonth, dailySpend, incomesOfMonth, monthMoney, personTotals, tot
 import { useData } from "../lib/store.tsx";
 import { debtTotals } from "../../shared/debts.ts";
 import { useQuick } from "../components/forms.tsx";
+import { NO_CATEGORY } from "../components/historySheet.tsx";
 import { FirstWallets, StepsCard } from "../components/FirstSteps.tsx";
 import { QuickBox } from "../components/QuickBox.tsx";
 import { TxnList, TxnRow, WalletDot } from "../components/money.tsx";
@@ -347,11 +348,9 @@ export function PersonalHome() {
                     <li key={e.category?.id ?? "sem"}>
                       <button
                         type="button"
-                        disabled={!e.category}
                         onClick={() =>
-                          e.category &&
                           quick.open("history", {
-                            history: { type: "category", id: e.category.id },
+                            history: { type: "category", id: e.category?.id ?? NO_CATEGORY },
                           })
                         }
                         className="block w-full text-left"
@@ -752,9 +751,8 @@ export function ExpensesPage() {
                     type="button"
                     className="w-full text-left"
                     onClick={() =>
-                      e.category &&
                       quick.open("history", {
-                        history: { type: "category", id: e.category.id },
+                        history: { type: "category", id: e.category?.id ?? NO_CATEGORY },
                       })
                     }
                   >
