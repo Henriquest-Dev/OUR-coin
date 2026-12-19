@@ -15,6 +15,19 @@ const loan = (db: Db, walletId?: string) => {
 };
 
 describe("lending lives in the wallets", () => {
+  it("a sending fee leaves the same wallet on top of the loan, but the client does not owe it", () => {
+    const db = base();
+    const clientId = applyMutation(db, "client.upsert", { name: "Rui", phone: "841234500" }) as string;
+    const id = applyMutation(db, "loan.create", { clientId, principal: 500_000, interestMode: "total", rate: 20, frequency: "mensal", installments: 1, startDate: "2026-12-01", firstDueDate: "2026-12-31", walletId: "m", fee: 2_500 }) as string;
+    expect(balanceOf(db, "m")).toBe(1_000_000 - 500_000 - 2_500);
+    expect(db.txns.find((t) => t.loanId === id)).toMatchObject({ amount: 500_000, fee: 2_500 });
+    expect(db.loans.find((l) => l.id === id)?.principal).toBe(500_000);
+    expect(monthMoney(db, "2026-12", "2026-12-06").expense).toBe(502_500);
+    // deleting the loan gives the fee back too
+    applyMutation(db, "loan.delete", { id });
+    expect(balanceOf(db, "m")).toBe(1_000_000);
+  });
+
   it("money lent leaves the chosen wallet as a spending, and a payment comes back in", () => {
     const db = base();
     const id = loan(db, "m");

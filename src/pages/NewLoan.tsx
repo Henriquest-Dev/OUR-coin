@@ -11,6 +11,7 @@ import { useData } from "../lib/store.tsx";
 import { ClientSheet } from "../components/forms.tsx";
 import { Picker } from "../components/Picker.tsx";
 import { WalletMark } from "../components/icons.tsx";
+import { FeeField } from "../components/money.tsx";
 import { balanceOf, pickWallet } from "../../shared/money.ts";
 import { Avatar, Button, Field, GradeBadge, LinkButton, Money, ProgressBar, Segmented, StateIcon } from "../components/ui.tsx";
 
@@ -40,6 +41,9 @@ export function NewLoan() {
   const [doneId, setDoneId] = useState<string | null>(null);
 
   const principal = parseMT(amount) ?? 0;
+  const [feeText, setFeeText] = useState("");
+  const feeParsed = feeText.trim() ? parseMT(feeText) : 0;
+  const fee = feeParsed ?? 0;
   const installments = Math.max(1, Math.min(365, Number(n) || 1));
   const rateNum = Math.max(0, Number(rate.replace(",", ".")) || 0);
   const due = firstDue ?? addPeriods(startDate, freq, 1);
@@ -57,11 +61,11 @@ export function NewLoan() {
     .filter((c) => !q || `${c.client.name} ${c.client.phone} ${c.client.nickname ?? ""}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.client.name.localeCompare(b.client.name));
 
-  const canNext = [!!client, principal > 0, rateNum >= 0 && installments >= 1 && due >= startDate, true][step];
+  const canNext = [!!client, principal > 0 && feeParsed !== null, rateNum >= 0 && installments >= 1 && due >= startDate, true][step];
   const save = async () => {
     setBusy(true);
     try {
-      const id = await mutate("loan.create", { clientId, ...terms, collateral, walletId: fromWallet || undefined }, "Empréstimo registado ✓");
+      const id = await mutate("loan.create", { clientId, ...terms, collateral, walletId: fromWallet || undefined, ...(fromWallet && fee ? { fee } : {}) }, "Empréstimo registado ✓");
       setDoneId(id ?? null);
     } catch {
       /* toast shown */
@@ -180,7 +184,13 @@ export function NewLoan() {
                       { value: "", label: "Não tirar de nenhuma carteira", hint: "Só registar o empréstimo" },
                     ]}
                   />
-                  {fromW && principal > balanceOf(db, fromW.id) && <p className="text-sm font-bold text-coral-dark">Saldo em {fromW.name}: {formatMT(balanceOf(db, fromW.id))}. Fica negativo.</p>}
+                  {fromW && principal + fee > balanceOf(db, fromW.id) && <p className="text-sm font-bold text-coral-dark">Saldo em {fromW.name}: {formatMT(balanceOf(db, fromW.id))}. Fica negativo.</p>}
+                  {fromW && (
+                    <div className="mt-1 grid">
+                      <FeeField value={feeText} onChange={setFeeText} amount={principal || null} kind="despesa" walletName={fromW.name} />
+                    </div>
+                  )}
+                  {fromW && fee > 0 && <p className="text-xs text-muted">A taxa é custo teu: o cliente só te deve o empréstimo e os juros.</p>}
                 </div>
               ) : (
                 <p className={`text-sm font-bold ${principal > k.cash ? "text-coral-dark" : "text-muted"}`}>
@@ -254,7 +264,11 @@ export function NewLoan() {
                     <Money cents={principal + interest} className="font-bold" />
                   </div>
                 </div>
-                <p className="mt-3 text-sm font-semibold text-muted">{fromW ? `Sai da carteira ${fromW.name} como despesa.` : "Não sai de nenhuma carteira."}</p>
+                <p className="mt-3 text-sm font-semibold text-muted">{fromW
+                    ? fee > 0
+                      ? `Sai de ${fromW.name}: ${formatMT(principal + fee)} (${formatMT(principal)} + taxa ${formatMT(fee)}).`
+                      : `Sai da carteira ${fromW.name} como despesa.`
+                    : "Não sai de nenhuma carteira."}</p>
                 <ul className="mt-4 divide-y divide-line">
                   {schedule.map((i) => (
                     <li key={i.n} className="flex justify-between py-2 font-bold">

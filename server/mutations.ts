@@ -109,6 +109,8 @@ const schemas = {
       notes: opt(2000),
       /** the wallet the money left from ("" = do not touch the wallets) */
       walletId: optId,
+      /** fee to send it (M-Pesa, bank): leaves the same wallet on top of the loan; the client does not owe it */
+      fee: z.number().int().min(0).max(1e13).optional(),
     })
     .refine((l) => l.firstDueDate >= l.startDate, { message: "a primeira prestação não pode ser antes do empréstimo" }),
   "loan.update": z.object({ id, collateral: opt(300), notes: opt(2000) }),
@@ -403,14 +405,14 @@ function apply(db: Db, op: string, raw: unknown): string | undefined {
       return id;
     }
     case "loan.create": {
-      const { walletId, ...v } = d as unknown as z.output<(typeof schemas)["loan.create"]>;
+      const { walletId, fee, ...v } = d as unknown as z.output<(typeof schemas)["loan.create"]>;
       const client = find(db.clients, v.clientId, "Cliente");
       if (walletId) find(db.wallets, walletId, "Carteira");
       const loan = { ...v, id: newId(), charges: [], createdAt: now() };
       db.loans.push(loan);
       // lending is money leaving the wallet (it comes back with the payments)
       if (walletId)
-        db.txns.push({ id: newId(), kind: "despesa", date: v.startDate, amount: v.principal, walletId, categoryId: lendingCategory(db, "despesa"), loanId: loan.id, note: `Empréstimo a ${client.name}`, createdAt: now() });
+        db.txns.push({ id: newId(), kind: "despesa", date: v.startDate, amount: v.principal, walletId, categoryId: lendingCategory(db, "despesa"), loanId: loan.id, note: `Empréstimo a ${client.name}`, ...(fee ? { fee } : {}), createdAt: now() });
       return loan.id;
     }
     case "loan.update": {
