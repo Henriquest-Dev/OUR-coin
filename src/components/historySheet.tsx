@@ -1,10 +1,12 @@
 /*
- * Histórico de uma coisa: toca numa carteira, categoria, renda/despesa fixa, rendimento ou dívida e
- * vê tudo o que já aconteceu com ela — totais, mês a mês e cada movimento (que se pode abrir e corrigir).
+ * Histórico de uma coisa: toca numa carteira, categoria, pessoa, renda/despesa fixa, rendimento ou dívida
+ * e vê tudo o que já aconteceu com ela — totais, mês a mês, por pessoa / por categoria e cada movimento
+ * (que se pode abrir e corrigir).
  */
 import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import type { Txn } from "../../shared/types.ts";
-import { FEES_CATEGORY, balanceOf, feeOf } from "../../shared/money.ts";
+import { FEES_CATEGORY, balanceOf, feeOf, personTxns } from "../../shared/money.ts";
 import { debtView } from "../../shared/debts.ts";
 import { addMonths, formatDate, formatMT, formatMonth, monthOf } from "../../shared/format.ts";
 import { useData } from "../lib/store.tsx";
@@ -22,7 +24,8 @@ export type HistorySubject =
   | { type: "category"; id: string }
   | { type: "bill"; id: string }
   | { type: "income"; id: string }
-  | { type: "debt"; id: string };
+  | { type: "debt"; id: string }
+  | { type: "person"; id: string };
 
 type Period = "tudo" | "mes" | "3" | "ano";
 const PERIODS: [Period, string][] = [
@@ -33,7 +36,7 @@ const PERIODS: [Period, string][] = [
 ];
 
 /** Opens another quick sheet; when that sheet closes, this history opens again. */
-type Open = (kind: "txn" | "wallet" | "category" | "bill" | "income" | "settle" | "debtPay", opts: Record<string, unknown>) => void;
+type Open = (kind: "txn" | "wallet" | "category" | "bill" | "income" | "settle" | "debtPay" | "person" | "history", opts: Record<string, unknown>) => void;
 
 export function HistorySheet({ subject, onClose, open: openQuick }: { subject: HistorySubject; onClose: () => void; open: Open }) {
   const { db, pf } = useData();
@@ -114,6 +117,18 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
         }
       );
     }
+    if (s.type === "person") {
+      const p = db.people.find((x) => x.id === s.id);
+      if (!p) return undefined;
+      // movements naming them, plus money they lent me and what I paid back
+      const mine = new Set(personTxns(db, p.id).map((t) => t.id));
+      return {
+        title: p.name,
+        icon: <Avatar name={p.name} size={48} />,
+        sub: [p.relation, p.phone ? `+${p.phone}` : ""].filter(Boolean).join(" · ") || "Pessoa",
+        match: (t: Txn) => mine.has(t.id),
+      };
+    }
     const d = db.debts.find((x) => x.id === s.id);
     return (
       d && {
@@ -147,7 +162,7 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
       } else if (subject.type === "wallet" && t.kind === "transferencia") {
         if (t.toWalletId === subject.id) i = t.amount;
         else o = t.amount + feeOf(t);
-      } else if (subject.type === "category") {
+      } else if (subject.type === "category" || subject.type === "person") {
         // like the Despesas page: a category counts the amount; its fees are counted under Taxas
         if (t.kind === "receita") i = t.amount;
         else if (t.kind === "despesa") o = t.amount;
@@ -178,7 +193,21 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
     }
     const list = [...months.entries()].sort((a, b) => b[0].localeCompare(a[0]));
     const peak = Math.max(1, ...list.map(([, m]) => Math.max(m.inn, m.out)));
-    return { inn, out, fee, months: list, peak };
+    // a category splits by person (Família → tio, primo…); a person splits by category
+    const groups = new Map<string, { inn: number; out: number; n: number }>();
+    if ((subject.type === "category" && !fees) || subject.type === "person") {
+      for (const t of txns) {
+        if (t.adjust || t.kind === "transferencia") continue;
+        const key = subject.type === "category" ? (t.personId ?? "") : (t.categoryId ?? "");
+        const g = groups.get(key) ?? { inn: 0, out: 0, n: 0 };
+        if (t.kind === "receita") g.inn += t.amount;
+        else g.out += t.amount;
+        g.n += 1;
+        groups.set(key, g);
+      }
+    }
+    const split = [...groups.entries()].sort((a, b) => b[1].inn + b[1].out - (a[1].inn + a[1].out));
+    return { inn, out, fee, months: list, peak, split };
   }, [txns, subject, fees, db, since]);
 
   if (!info)
@@ -283,6 +312,25 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
         </>
       );
     }
+    if (s.type === "person") {
+      const p = db.people.find((x) => x.id === s.id)!;
+      return (
+        <>
+          <Button small tone="white" onClick={() => openQuick("txn", { txnPreset: { kind: "receita", personId: p.id }, ...back })}>
+            <ArrowDownLeft className="size-4 text-leaf" /> Recebi
+          </Button>
+          <Button small onClick={() => openQuick("txn", { txnPreset: { kind: "despesa", personId: p.id }, ...back })}>
+            <ArrowUpRight className="size-4" /> Dei / paguei
+          </Button>
+          <Button small tone="white" onClick={() => openQuick("person", { person: p, ...back })}>
+            <Pencil className="size-4" /> Editar
+          </Button>
+          <Link to={`/pessoas/${p.id}`} onClick={onClose} className="btn border-2 border-line-strong bg-white !px-3 !py-2 text-sm text-ink">
+            Ficha
+          </Link>
+        </>
+      );
+    }
     return dv && !dv.done ? (
       <Button small onClick={() => openQuick("debtPay", { debtId: s.id, ...back })}>
         <HandCoins className="size-4" /> Paguei
@@ -290,8 +338,11 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
     ) : null;
   })();
 
-  const inLabel = subject.type === "bill" || fees ? null : subject.type === "debt" ? "Recebi" : "Entrou";
-  const outLabel = subject.type === "income" ? null : subject.type === "debt" ? "Já paguei" : subject.type === "bill" ? "Paguei" : fees ? "Taxas" : "Saiu";
+  const inLabel = subject.type === "bill" || fees ? null : subject.type === "debt" || subject.type === "person" ? "Recebi" : "Entrou";
+  const outLabel =
+    subject.type === "income" ? null : subject.type === "debt" ? "Já paguei" : subject.type === "bill" ? "Paguei" : subject.type === "person" ? "Dei" : fees ? "Taxas" : "Saiu";
+  const byPerson = subject.type === "category";
+  const named = totals.split.filter(([k]) => k);
 
   return (
     <>
@@ -346,7 +397,9 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
           </section>
           {!fees && totals.fee > 0 && (
             <p className="-mt-3 text-xs text-muted">
-              {subject.type === "category" ? `Houve mais ${formatMT(totals.fee)} de taxas, que contam em Taxas.` : `Inclui ${formatMT(totals.fee)} de taxas.`}
+              {subject.type === "category" || subject.type === "person"
+                ? `Houve mais ${formatMT(totals.fee)} de taxas, que contam em Taxas.`
+                : `Inclui ${formatMT(totals.fee)} de taxas.`}
             </p>
           )}
 
@@ -385,6 +438,57 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
             </section>
           )}
 
+          {named.length > 0 && (byPerson ? true : totals.split.length > 1) && (
+            <section>
+              <p className="mb-2 text-sm font-bold">{byPerson ? "Por pessoa" : "Por categoria"}</p>
+              <ul className="card divide-y divide-line overflow-hidden">
+                {totals.split.map(([k, g]) => {
+                  const person = byPerson ? db.people.find((x) => x.id === k) : undefined;
+                  const cat = !byPerson ? db.categories.find((x) => x.id === k) : undefined;
+                  const label = byPerson ? (person?.name ?? "Sem nome") : (cat?.name ?? "Sem categoria");
+                  const target = person ? { type: "person" as const, id: person.id } : cat ? { type: "category" as const, id: cat.id } : undefined;
+                  const body = (
+                    <>
+                      {byPerson ? (
+                        <Avatar name={label} size={36} />
+                      ) : (
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0eee8] text-forest">
+                          <CatIcon category={cat} className="size-4" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className={`block truncate font-semibold ${target ? "" : "text-muted"}`}>{label}</span>
+                        <span className="block text-xs text-muted">
+                          {g.n} movimento(s){person?.relation && person.relation !== info.title ? ` · ${person.relation}` : ""}
+                        </span>
+                      </span>
+                      <span className="text-right text-sm tabular-nums">
+                        {g.inn > 0 && <span className="block font-semibold text-leaf-dark">+{formatMT(g.inn)}</span>}
+                        {g.out > 0 && <span className="block font-semibold">−{formatMT(g.out)}</span>}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li key={k || "none"}>
+                      {target ? (
+                        <button
+                          type="button"
+                          onClick={() => openQuick("history", { history: target, ...back })}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg"
+                        >
+                          {body}
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-3 px-4 py-3">{body}</div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {byPerson && totals.split.some(([k]) => !k) && <p className="mt-1.5 text-xs text-muted">Para ver quem foi, abre um movimento e escolhe “Para quem” / “De quem”.</p>}
+            </section>
+          )}
+
           {debt && debt.payments.some((p) => !db.txns.some((t) => t.debtPaymentId === p.id)) && (
             <section>
               <p className="mb-2 text-sm font-bold">Pagamentos fora das carteiras</p>
@@ -409,7 +513,7 @@ export function HistorySheet({ subject, onClose, open: openQuick }: { subject: H
             <TxnList
               txns={txns}
               walletId={subject.type === "wallet" ? subject.id : undefined}
-              dayTotals={subject.type === "category" || subject.type === "bill"}
+              dayTotals={subject.type === "category" || subject.type === "bill" || subject.type === "person"}
               onPick={(t) => openQuick("txn", { txn: t, ...back })}
               empty={<p className="rounded-[22px] bg-bg p-6 text-center text-muted">{all.length ? "Nada neste período." : "Ainda sem movimentos."}</p>}
             />

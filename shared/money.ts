@@ -192,8 +192,22 @@ export interface PersonTotals {
   last?: Txn;
 }
 
+const plain = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+
+/** Everything with one person: movements naming them, plus money they lent me ("Estou a dever") and what I paid back. */
+export function personTxns(db: Db, personId: string): Txn[] {
+  const p = db.people.find((x) => x.id === personId);
+  const debts = new Set((db.debts ?? []).filter((d) => d.personId === personId || (p && plain(d.name) === plain(p.name))).map((d) => d.id));
+  return db.txns.filter((t) => !t.adjust && (t.personId === personId || (!!t.debtId && debts.has(t.debtId))));
+}
+
 export function personTotals(db: Db, personId: string): PersonTotals {
-  const txs = db.txns.filter((t) => t.personId === personId).sort((a, b) => a.date.localeCompare(b.date));
+  const txs = personTxns(db, personId).sort((a, b) => a.date.localeCompare(b.date));
   return {
     received: txs.filter((t) => t.kind === "receita").reduce((s, t) => s + t.amount, 0),
     given: txs.filter((t) => t.kind === "despesa").reduce((s, t) => s + t.amount, 0),

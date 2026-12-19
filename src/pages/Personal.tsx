@@ -24,7 +24,7 @@ import {
 import type { IncomeKind, Txn } from "../../shared/types.ts";
 import { INCOME_KINDS } from "../../shared/types.ts";
 import { addDays, formatDate, formatMonth, formatMT, formatPhone, initials, monthOf, relativeDay, waLink } from "../../shared/format.ts";
-import { billsOfMonth, dailySpend, incomesOfMonth, monthMoney, personTotals, totalBalance, walletViews, type BillView, type DueState } from "../../shared/money.ts";
+import { billsOfMonth, dailySpend, incomesOfMonth, monthMoney, personTotals, personTxns, totalBalance, walletViews, type BillView, type DueState } from "../../shared/money.ts";
 import { useData } from "../lib/store.tsx";
 import { debtTotals } from "../../shared/debts.ts";
 import { useQuick } from "../components/forms.tsx";
@@ -1013,6 +1013,16 @@ export function PeoplePage() {
         .sort((a, b) => (b.t.last?.date ?? b.p.createdAt).localeCompare(a.t.last?.date ?? a.p.createdAt)),
     [db, q],
   );
+  // like categories: Família → tio, primo…; people without a relation go last
+  const groups = useMemo(() => {
+    const by = new Map<string, typeof people>();
+    for (const x of people) {
+      const rel = x.p.relation?.trim() || "Outros";
+      const key = [...by.keys()].find((k) => k.toLowerCase() === rel.toLowerCase()) ?? rel;
+      by.set(key, [...(by.get(key) ?? []), x]);
+    }
+    return [...by.entries()].sort((a, b) => (a[0] === "Outros" ? 1 : b[0] === "Outros" ? -1 : a[0].localeCompare(b[0])));
+  }, [people]);
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1032,26 +1042,45 @@ export function PeoplePage() {
           </Button>
         </Empty>
       ) : (
-        <ul className="card divide-y divide-line overflow-hidden">
-          {people.map(({ p, t }) => (
-            <li key={p.id}>
-              <Link to={`/pessoas/${p.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-bg">
-                <Avatar name={p.name} size={44} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{p.name}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {[p.relation, t.last ? `último ${formatDate(t.last.date)}` : "sem movimentos"].filter(Boolean).join(" · ")}
+        <div className="space-y-5">
+          {groups.map(([rel, list]) => (
+            <section key={rel}>
+              {groups.length > 1 && (
+                <p className="mb-1.5 flex justify-between px-1 text-xs font-semibold tracking-wide text-muted uppercase">
+                  <span>{rel}</span>
+                  <span className="normal-case tabular-nums">
+                    {list.length} pessoa(s)
+                    {list.some((x) => x.t.given) ? ` · −${formatMT(list.reduce((s, x) => s + x.t.given, 0), { compact: true })}` : ""}
                   </span>
-                </span>
-                <span className="text-right text-xs tabular-nums">
-                  <span className="block font-semibold text-leaf-dark">+{formatMT(t.received, { compact: true })}</span>
-                  <span className="block text-muted">−{formatMT(t.given, { compact: true })}</span>
-                </span>
-                <ChevronRight className="size-4 text-muted" />
-              </Link>
-            </li>
+                </p>
+              )}
+              <ul className="card divide-y divide-line overflow-hidden">
+                {list.map(({ p, t }) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onClick={() => quick.open("history", { history: { type: "person", id: p.id } })}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg"
+                    >
+                      <Avatar name={p.name} size={44} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">{p.name}</span>
+                        <span className="block truncate text-xs text-muted">
+                          {[groups.length > 1 ? "" : p.relation, t.last ? `último ${formatDate(t.last.date)}` : "sem movimentos"].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span className="text-right text-xs tabular-nums">
+                        <span className="block font-semibold text-leaf-dark">+{formatMT(t.received, { compact: true })}</span>
+                        <span className="block text-muted">−{formatMT(t.given, { compact: true })}</span>
+                      </span>
+                      <ChevronRight className="size-4 text-muted" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
@@ -1065,7 +1094,7 @@ export function PersonDetail() {
   const p = db.people.find((x) => x.id === id);
   if (!p) return <Empty title="Pessoa não encontrada" />;
   const t = personTotals(db, p.id);
-  const txns = db.txns.filter((x) => x.personId === p.id);
+  const txns = personTxns(db, p.id);
   const bills = db.bills.filter((b) => b.personId === p.id);
   const remove = async () => {
     if (

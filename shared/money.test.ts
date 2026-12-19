@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyDb } from "./types.ts";
 import { applyMutation, lastIds } from "../server/mutations.ts";
-import { balanceOf, explainGap, runningBalance, billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, pickWallet, totalBalance, walletViews } from "./money.ts";
+import { balanceOf, explainGap, runningBalance, billsOfMonth, dueIn, incomesOfMonth, monthMoney, personTotals, personTxns, pickWallet, totalBalance, walletViews } from "./money.ts";
 
 describe("personal finance", () => {
   it("wallets, movements, fixed bills, salary, commissions and people", () => {
@@ -48,6 +48,13 @@ describe("personal finance", () => {
     expect(mm.net).toBe(totalBalance(views));
     expect(mm.expenses.find((e) => e.category?.id === food)).toMatchObject({ amount: 120_000, budget: 300_000, used: 0.4 });
     expect(mm.incomes.find((e) => e.category?.name === "Salário")?.amount).toBe(3_000_000);
+    expect(personTotals(db, mana)).toMatchObject({ received: 20_000, given: 50_000 });
+    // money she lent me (Estou a dever, typed by name) and what I paid back count under her name too
+    const debt = applyMutation(db, "debt.create", { name: "mana rosa", amount: 100_000, toReturn: 110_000, date: "2026-12-05", walletId: cash })!;
+    applyMutation(db, "debt.pay", { debtId: debt, amount: 110_000, date: "2026-12-20", walletId: cash });
+    expect(personTxns(db, mana)).toHaveLength(4);
+    expect(personTotals(db, mana)).toMatchObject({ received: 120_000, given: 160_000 });
+    applyMutation(db, "debt.delete", { id: debt });
     expect(personTotals(db, mana)).toMatchObject({ received: 20_000, given: 50_000 });
 
     // wallet with history is archived, not deleted; person delete keeps the movements
